@@ -254,6 +254,17 @@
     margin-bottom: 0.55rem;
 }
 
+/* 모든 멀티라인 입력칸(textarea) 줄 단위 높이·줄간격 정렬 (글자 중간 잘림 방지) */
+div[data-testid="stTextArea"] textarea {
+    font-size: 0.94rem !important;
+    line-height: 24px !important;
+    padding: 12px 14px !important;
+    min-height: 96px !important;
+    max-height: 600px !important;
+    box-sizing: border-box !important;
+    overflow-y: auto !important;
+}
+
 /* 모바일 반응형 (스마트폰 화면 최적화) */
 @media (max-width: 768px) {
     .block-container {

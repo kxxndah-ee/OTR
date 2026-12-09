@@ -415,9 +415,9 @@ if st.session_state.get("show_admin_panel", False):
         with st.expander("홍보 가이드라인 편집 (금지 표현 · 핵심 메시지 · 대응 기조)", expanded=True):
             gl = db.get_guidelines(crypto)
             with st.form("admin_guidelines_form"):
-                gl_forbid = st.text_area("금지 표현 및 차단 프레임", value=gl.get("forbidden_expressions", ""), height=110)
-                gl_core = st.text_area("핵심 메시지", value=gl.get("core_messages", ""), height=110)
-                gl_stance = st.text_area("언론 대응 기조", value=gl.get("response_stance", ""), height=110)
+                gl_forbid = st.text_area("금지 표현 및 차단 프레임", value=gl.get("forbidden_expressions", ""), height="content")
+                gl_core = st.text_area("핵심 메시지", value=gl.get("core_messages", ""), height="content")
+                gl_stance = st.text_area("언론 대응 기조", value=gl.get("response_stance", ""), height="content")
                 gl_save = st.form_submit_button("가이드라인 암호화 저장", type="primary", use_container_width=True)
             if gl_save:
                 db.save_guidelines(
@@ -445,17 +445,17 @@ if st.session_state.get("show_admin_panel", False):
                 g_comm = st.text_area(
                     "코멘트 작성 가이드",
                     value=gl_w.get("guide_comment", DEFAULT_GUIDE_COMMENT),
-                    height=180,
+                    height="content",
                 )
                 g_pr = st.text_area(
                     "보도자료 작성 가이드",
                     value=gl_w.get("guide_press_release", DEFAULT_GUIDE_PRESS_RELEASE),
-                    height=180,
+                    height="content",
                 )
                 g_pb = st.text_area(
                     "밀어내기 자료 작성 가이드 (포털 상위 노출 알고리즘 포함)",
                     value=gl_w.get("guide_pushback", DEFAULT_GUIDE_PUSHBACK),
-                    height=220,
+                    height="content",
                 )
                 wg_c1, wg_c2 = st.columns([2, 1])
                 with wg_c1:
@@ -747,7 +747,7 @@ with tab_comment:
 
     query_text = st.text_area(
         "이슈",
-        height=120,
+        height="content",
         key="tab1_query_input",
     )
 
@@ -1144,12 +1144,12 @@ with tab_press:
     pr_selected_disc = st.selectbox("참고할 최근 공시 연결 (선택)", disc_options, key="pr_disc_sel")
     pr_topic = st.text_area(
         "초안",
-        height=130,
+        height="content",
         key="pr_topic",
     )
     pr_points = st.text_area(
         "강조 메시지",
-        height=85,
+        height="content",
         key="pr_points",
     )
 
@@ -1296,7 +1296,7 @@ with tab_pushback:
     pb_neg = st.text_area(
         "이슈",
         value=st.session_state.get("pb_neg_text", ""),
-        height=110,
+        height="content",
         key="pb_neg",
     )
     pb_c1, pb_c2 = st.columns(2)
@@ -1309,7 +1309,7 @@ with tab_pushback:
     with pb_msg_col:
         pb_pos = st.text_area(
             "강조 메시지",
-            height=95,
+            height="content",
             key="pb_pos",
         )
     with pb_auto_col:
@@ -1508,7 +1508,7 @@ with tab_factcheck:
     fc_body = st.text_area(
         "기사 본문",
         value=st.session_state.get("fc_article_body", ""),
-        height=220,
+        height="content",
         key="fc_body_edit",
     )
 
@@ -1643,7 +1643,7 @@ with tab_archive:
 
     with st.expander("AI 없이 수동 Q&A 직접 등록", expanded=False):
         with st.form("manual_qa_create_form", clear_on_submit=True):
-            m_query = st.text_area("이슈 / 기자 질의 *", height=75)
+            m_query = st.text_area("이슈 / 기자 질의 *", height="content")
             mc1, mc2, mc3 = st.columns(3)
             with mc1:
                 m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag")
@@ -1651,11 +1651,11 @@ with tab_archive:
                 m_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=1, key="m_tone")
             with mc3:
                 m_status = st.selectbox("상태", ARCHIVE_STATUSES, index=1, key="m_status")
-            m_basic = st.text_area("1. 기본형 코멘트 *", height=90)
-            m_short = st.text_area("2. 축약형 (단신·인용용)", height=65)
-            m_risk = st.text_area("3. 리스크 방어형", height=80)
-            m_check = st.text_area("4. 리스크 관리 체크포인트", height=60)
-            m_cite = st.text_area("5. 인용 근거 및 출처 (DART 링크 포함 가능)", height=60)
+            m_basic = st.text_area("1. 기본형 코멘트 *", height="content")
+            m_short = st.text_area("2. 축약형 (단신·인용용)", height="content")
+            m_risk = st.text_area("3. 리스크 방어형", height="content")
+            m_check = st.text_area("4. 리스크 관리 체크포인트", height="content")
+            m_cite = st.text_area("5. 인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
             m_memo = st.text_input("내부 메모")
             m_pin = st.checkbox("상단 고정(Pin)", value=False)
             m_submit = st.form_submit_button("수동 Q&A 암호화 등록", type="primary", use_container_width=True)
@@ -1818,7 +1818,7 @@ with tab_archive:
                 edit_open = st.checkbox("이 답변 내용 직접 수정", key=f"arch_edit_chk_{aid}")
                 if edit_open:
                     with st.form(f"arch_edit_form_{aid}"):
-                        e_query = st.text_area("질의 원문", value=item["query"], height=70)
+                        e_query = st.text_area("질의 원문", value=item["query"], height="content")
                         ec1, ec2, ec3 = st.columns(3)
                         with ec1:
                             e_tag = st.selectbox(
@@ -1838,12 +1838,12 @@ with tab_archive:
                                 ARCHIVE_STATUSES,
                                 index=ARCHIVE_STATUSES.index(item["status"]) if item["status"] in ARCHIVE_STATUSES else 0,
                             )
-                        e_basic = st.text_area("1. 기본형", value=item["basic_comment"], height=90)
-                        e_short = st.text_area("2. 축약형", value=item["short_comment"], height=65)
-                        e_risk = st.text_area("3. 리스크 방어형", value=item["risk_comment"], height=80)
-                        e_check = st.text_area("4. 체크포인트", value=item["checkpoints"], height=65)
-                        e_cite = st.text_area("5. 인용 근거", value=item["citations"], height=65)
-                        e_fq = st.text_area("예상 후속 Q&A", value=item["followup_qa"], height=75)
+                        e_basic = st.text_area("1. 기본형", value=item["basic_comment"], height="content")
+                        e_short = st.text_area("2. 축약형", value=item["short_comment"], height="content")
+                        e_risk = st.text_area("3. 리스크 방어형", value=item["risk_comment"], height="content")
+                        e_check = st.text_area("4. 체크포인트", value=item["checkpoints"], height="content")
+                        e_cite = st.text_area("5. 인용 근거", value=item["citations"], height="content")
+                        e_fq = st.text_area("예상 후속 Q&A", value=item["followup_qa"], height="content")
                         e_memo = st.text_input("메모", value=item["memo"])
                         e_pin = st.checkbox("상단 고정", value=item["is_pinned"])
                         e_save = st.form_submit_button("변경사항 암호화 저장", type="primary", use_container_width=True)
@@ -1971,7 +1971,7 @@ with tab_db:
         with du_c2:
             du_type = st.selectbox("자료 유형", ["보도자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
         du_file = st.file_uploader("파일 업로드 (PDF, TXT, MD, CSV, XLSX)", type=["pdf", "txt", "md", "csv", "xlsx", "xls"])
-        du_pasted = st.text_area("또는 텍스트 직접 붙여넣기 (파일 미첨부 시 사용)", height=90)
+        du_pasted = st.text_area("또는 텍스트 직접 붙여넣기 (파일 미첨부 시 사용)", height="content")
         du_auto_brief = st.checkbox(
             "업로드 즉시 4대 매체(더벨·딜사이트·한국경제·매일경제) 관점 이슈 브리핑 및 예상 Q&A 자동 작성",
             value=True,
@@ -2133,7 +2133,7 @@ with tab_db:
                 with mm_col2:
                     mm_date = st.date_input("보도일", value=date.today(), key="mm_date").strftime("%Y-%m-%d")
                 mm_title = st.text_input("기사 제목 *")
-                mm_snippet = st.text_area("기사 핵심 요지 / 기자 질의 포인트", height=80)
+                mm_snippet = st.text_area("기사 핵심 요지 / 기자 질의 포인트", height="content")
                 mm_url = st.text_input("기사 URL (선택)")
                 mm_ok = st.form_submit_button("스터디 목록에 추가", type="primary", use_container_width=True)
             if mm_ok:

@@ -1,0 +1,1139 @@
+"""
+OTR (On The Record) SQLite 데이터베이스 관리 모듈.
+
+보안 원칙:
+1. 모든 SQL 쿼리는 반드시 파라미터 바인딩(?)만 사용 (SQL 인젝션 원천 차단)
+2. 답변 아카이브, 홍보 가이드라인, 업로드 참고자료 원문은 CryptoManager로 암호화 저장
+3. 조회 API는 페이지당 최대 30건(MAX_PAGE_SIZE)으로 제한해 대량 스크래핑 차단
+4. DB 파일은 data/otr.db에 보관하며 static/ 정적 경로에 절대 노출하지 않음
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Any, Iterator, Optional
+
+from config import (
+    DB_PATH,
+    DEFAULT_AI_PROVIDER,
+    DEFAULT_COMPANY_NAME,
+    DEFAULT_FLASH_MODEL,
+    DEFAULT_GUIDELINES,
+    DEFAULT_PRICING,
+    DEFAULT_PRO_MODEL,
+    DEFAULT_STOCK_CODE,
+    MAX_PAGE_SIZE,
+)
+from security import CryptoManager
+
+KST = timezone(timedelta(hours=9))
+
+
+def now_kst_str() -> str:
+    return datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def current_month_key() -> str:
+    return datetime.now(KST).strftime("%Y-%m")
+
+
+def clamp_limit(limit: int) -> int:
+    return max(1, min(int(limit), MAX_PAGE_SIZE))
+
+
+class OTRDatabase:
+    """암호화 지원 SQLite 저장소."""
+
+    def __init__(self, db_path: Path | str = DB_PATH):
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _init_schema(self) -> None:
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS disclosures (
+                    rcept_no TEXT PRIMARY KEY,
+                    stock_code TEXT NOT NULL,
+                    corp_name TEXT NOT NULL,
+                    report_nm TEXT NOT NULL,
+                    rcept_dt TEXT NOT NULL,
+                    flr_nm TEXT DEFAULT '',
+                    pblntf_ty TEXT DEFAULT '',
+                    rm TEXT DEFAULT '',
+                    summary TEXT DEFAULT '',
+                    dart_url TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_disclosures_stock_dt
+                    ON disclosures (stock_code, rcept_dt DESC);
+
+                CREATE TABLE IF NOT EXISTS financials (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    stock_code TEXT NOT NULL,
+                    bsns_year TEXT NOT NULL,
+                    reprt_code TEXT NOT NULL,
+                    period_label TEXT NOT NULL,
+                    fs_div TEXT NOT NULL,
+                    account_nm TEXT NOT NULL,
+                    amount_krw REAL,
+                    amount_display TEXT NOT NULL,
+                    unit TEXT NOT NULL DEFAULT '억원',
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(stock_code, bsns_year, reprt_code, fs_div, account_nm)
+                );
+                CREATE INDEX IF NOT EXISTS idx_financials_stock_year
+                    ON financials (stock_code, bsns_year DESC);
+
+                CREATE TABLE IF NOT EXISTS qa_archive (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    issue_tag TEXT NOT NULL,
+                    tone TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT '검토 초안',
+                    is_pinned INTEGER NOT NULL DEFAULT 0,
+                    view_count INTEGER NOT NULL DEFAULT 0,
+                    query_enc TEXT NOT NULL,
+                    basic_comment_enc TEXT NOT NULL,
+                    short_comment_enc TEXT NOT NULL,
+                    risk_comment_enc TEXT NOT NULL,
+                    checkpoints_enc TEXT NOT NULL,
+                    citations_enc TEXT NOT NULL,
+                    followup_qa_enc TEXT NOT NULL DEFAULT '',
+                    memo_enc TEXT NOT NULL DEFAULT '',
+                    author_role TEXT NOT NULL DEFAULT 'member'
+                );
+                CREATE INDEX IF NOT EXISTS idx_qa_archive_meta
+                    ON qa_archive (is_pinned DESC, updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS guidelines (
+                    key TEXT PRIMARY KEY,
+                    content_enc TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    updated_by TEXT NOT NULL DEFAULT 'system'
+                );
+
+                CREATE TABLE IF NOT EXISTS reference_docs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    doc_type TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    content_enc TEXT NOT NULL,
+                    char_count INTEGER NOT NULL DEFAULT 0,
+                    uploaded_at TEXT NOT NULL,
+                    uploaded_by TEXT NOT NULL DEFAULT 'member'
+                );
+
+                CREATE TABLE IF NOT EXISTS api_usage_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    month_key TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    model_tier TEXT NOT NULL,
+                    model_id TEXT NOT NULL,
+                    task_type TEXT NOT NULL,
+                    input_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens INTEGER NOT NULL DEFAULT 0,
+                    cost_usd REAL NOT NULL DEFAULT 0.0,
+                    actor_role TEXT NOT NULL DEFAULT 'member'
+                );
+                CREATE INDEX IF NOT EXISTS idx_usage_month
+                    ON api_usage_logs (month_key, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    actor_role TEXT NOT NULL,
+                    success INTEGER NOT NULL,
+                    detail TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_audit_created
+                    ON audit_logs (created_at DESC);
+                """
+            )
+        self._ensure_default_settings()
+
+    def _ensure_default_settings(self) -> None:
+        defaults = {
+            "company_name": DEFAULT_COMPANY_NAME,
+            "stock_code": DEFAULT_STOCK_CODE,
+            "corp_code": "",
+            "ai_provider": DEFAULT_AI_PROVIDER,
+            "flash_model": DEFAULT_FLASH_MODEL,
+            "pro_model": DEFAULT_PRO_MODEL,
+            "flash_input_price": str(DEFAULT_PRICING["flash"]["input_per_1m"]),
+            "flash_output_price": str(DEFAULT_PRICING["flash"]["output_per_1m"]),
+            "pro_input_price": str(DEFAULT_PRICING["pro"]["input_per_1m"]),
+            "pro_output_price": str(DEFAULT_PRICING["pro"]["output_per_1m"]),
+            "hardcap_override_month": "",
+            "hardcap_override_until": "",
+            "last_dart_sync": "",
+            "last_vault_sync": "",
+        }
+        now = now_kst_str()
+        with self._connect() as conn:
+            for k, v in defaults.items():
+                conn.execute(
+                    "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                    (k, v, now),
+                )
+
+    def ensure_default_guidelines(self, crypto: CryptoManager) -> None:
+        """가이드라인이 비어 있으면 기본 PR 가드레일을 암호화해 초기 저장합니다."""
+        now = now_kst_str()
+        with self._connect() as conn:
+            for key, text in DEFAULT_GUIDELINES.items():
+                row = conn.execute(
+                    "SELECT key FROM guidelines WHERE key = ?",
+                    (key,),
+                ).fetchone()
+                if row is None:
+                    conn.execute(
+                        "INSERT INTO guidelines (key, content_enc, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+                        (key, crypto.encrypt_str(text), now, "system"),
+                    )
+
+    # ------------------------------------------------------------------
+    # App Settings
+    # ------------------------------------------------------------------
+    def get_setting(self, key: str, default: str = "") -> str:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = ?",
+                (key,),
+            ).fetchone()
+            return str(row["value"]) if row is not None else default
+
+    def get_all_settings(self) -> dict[str, str]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
+            return {str(r["key"]): str(r["value"]) for r in rows}
+
+    def set_setting(self, key: str, value: str) -> None:
+        now = now_kst_str()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO app_settings (key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                """,
+                (key, str(value), now),
+            )
+
+    # ------------------------------------------------------------------
+    # Disclosures & Financials (Open DART)
+    # ------------------------------------------------------------------
+    def count_disclosures(self, stock_code: Optional[str] = None) -> int:
+        with self._connect() as conn:
+            if stock_code:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM disclosures WHERE stock_code = ?",
+                    (stock_code,),
+                ).fetchone()
+            else:
+                row = conn.execute("SELECT COUNT(*) AS cnt FROM disclosures").fetchone()
+            return int(row["cnt"]) if row else 0
+
+    def count_financials(self, stock_code: Optional[str] = None) -> int:
+        with self._connect() as conn:
+            if stock_code:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM financials WHERE stock_code = ?",
+                    (stock_code,),
+                ).fetchone()
+            else:
+                row = conn.execute("SELECT COUNT(*) AS cnt FROM financials").fetchone()
+            return int(row["cnt"]) if row else 0
+
+    def upsert_disclosures(self, items: list[dict[str, Any]]) -> int:
+        if not items:
+            return 0
+        now = now_kst_str()
+        inserted = 0
+        with self._connect() as conn:
+            for item in items:
+                rcept_no = str(item.get("rcept_no", "")).strip()
+                if not rcept_no:
+                    continue
+                exists = conn.execute(
+                    "SELECT 1 FROM disclosures WHERE rcept_no = ?",
+                    (rcept_no,),
+                ).fetchone()
+                dart_url = item.get("dart_url") or f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rcept_no}"
+                conn.execute(
+                    """
+                    INSERT INTO disclosures (
+                        rcept_no, stock_code, corp_name, report_nm, rcept_dt,
+                        flr_nm, pblntf_ty, rm, summary, dart_url, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(rcept_no) DO UPDATE SET
+                        report_nm = excluded.report_nm,
+                        flr_nm = excluded.flr_nm,
+                        pblntf_ty = excluded.pblntf_ty,
+                        rm = excluded.rm,
+                        summary = CASE
+                            WHEN excluded.summary != '' THEN excluded.summary
+                            ELSE disclosures.summary
+                        END,
+                        dart_url = excluded.dart_url
+                    """,
+                    (
+                        rcept_no,
+                        str(item.get("stock_code", "")).strip(),
+                        str(item.get("corp_name", "")).strip(),
+                        str(item.get("report_nm", "")).strip(),
+                        str(item.get("rcept_dt", "")).strip(),
+                        str(item.get("flr_nm", "")).strip(),
+                        str(item.get("pblntf_ty", "")).strip(),
+                        str(item.get("rm", "")).strip(),
+                        str(item.get("summary", "")).strip(),
+                        dart_url,
+                        now,
+                    ),
+                )
+                if not exists:
+                    inserted += 1
+        return inserted
+
+    def update_disclosure_summary(self, rcept_no: str, summary: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE disclosures SET summary = ? WHERE rcept_no = ?",
+                (summary.strip(), rcept_no),
+            )
+
+    def search_disclosures(
+        self,
+        stock_code: str,
+        keyword: str = "",
+        pblntf_ty: str = "",
+        start_date: str = "",
+        end_date: str = "",
+        page: int = 1,
+        page_size: int = MAX_PAGE_SIZE,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """공시 목록을 페이지네이션(최대 30건)으로 안전하게 조회합니다."""
+        limit = clamp_limit(page_size)
+        offset = max(0, (max(1, int(page)) - 1) * limit)
+
+        clauses = ["stock_code = ?"]
+        params: list[Any] = [stock_code]
+
+        if keyword.strip():
+            like = f"%{keyword.strip()}%"
+            clauses.append("(report_nm LIKE ? OR summary LIKE ? OR flr_nm LIKE ?)")
+            params.extend([like, like, like])
+        if pblntf_ty and pblntf_ty != "전체":
+            clauses.append("pblntf_ty = ?")
+            params.append(pblntf_ty)
+        if start_date:
+            clauses.append("rcept_dt >= ?")
+            params.append(start_date.replace("-", ""))
+        if end_date:
+            clauses.append("rcept_dt <= ?")
+            params.append(end_date.replace("-", ""))
+
+        where_sql = " AND ".join(clauses)
+        with self._connect() as conn:
+            total_row = conn.execute(
+                f"SELECT COUNT(*) AS cnt FROM disclosures WHERE {where_sql}",
+                tuple(params),
+            ).fetchone()
+            total = int(total_row["cnt"]) if total_row else 0
+
+            rows = conn.execute(
+                f"""
+                SELECT rcept_no, stock_code, corp_name, report_nm, rcept_dt,
+                       flr_nm, pblntf_ty, rm, summary, dart_url
+                FROM disclosures
+                WHERE {where_sql}
+                ORDER BY rcept_dt DESC, rcept_no DESC
+                LIMIT ? OFFSET ?
+                """,
+                tuple(params + [limit, offset]),
+            ).fetchall()
+        return [dict(r) for r in rows], total
+
+    def get_all_disclosures_for_admin_export(self, stock_code: str) -> list[dict[str, Any]]:
+        """관리자 인증 후 엑셀 내보내기 전용 전체 공시 조회."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT rcept_dt, report_nm, pblntf_ty, flr_nm, summary, dart_url, rcept_no
+                FROM disclosures
+                WHERE stock_code = ?
+                ORDER BY rcept_dt DESC, rcept_no DESC
+                """,
+                (stock_code,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_disclosures_for_retrieval(
+        self,
+        stock_code: str,
+        keywords: list[str],
+        years: list[str],
+        limit: int = 5,
+    ) -> list[dict[str, Any]]:
+        """선별 조회용 관련 공시 상위 N건(기본 5건)을 조회합니다."""
+        safe_limit = clamp_limit(limit)
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT rcept_no, stock_code, corp_name, report_nm, rcept_dt,
+                       flr_nm, pblntf_ty, summary, dart_url
+                FROM disclosures
+                WHERE stock_code = ?
+                ORDER BY rcept_dt DESC
+                LIMIT 300
+                """,
+                (stock_code,),
+            ).fetchall()
+
+        scored: list[tuple[float, dict[str, Any]]] = []
+        clean_kws = [k.strip().lower() for k in keywords if k and len(k.strip()) >= 2]
+        clean_years = [str(y).strip() for y in years if str(y).strip().isdigit()]
+
+        for idx, row in enumerate(rows):
+            d = dict(row)
+            haystack = f"{d['report_nm']} {d['summary']} {d['pblntf_ty']}".lower()
+            score = 0.0
+            for kw in clean_kws:
+                if kw in d["report_nm"].lower():
+                    score += 4.0
+                elif kw in haystack:
+                    score += 2.0
+            if clean_years and any(d["rcept_dt"].startswith(y) for y in clean_years):
+                score += 2.5
+            # 최신 공시 소폭 가중치
+            recency_bonus = max(0.0, 1.0 - idx * 0.01)
+            scored.append((score + recency_bonus, d))
+
+        scored.sort(key=lambda pair: (pair[0], pair[1]["rcept_dt"]), reverse=True)
+        return [d for _, d in scored[:safe_limit]]
+
+    def upsert_financials(self, items: list[dict[str, Any]]) -> int:
+        if not items:
+            return 0
+        now = now_kst_str()
+        count = 0
+        with self._connect() as conn:
+            for item in items:
+                conn.execute(
+                    """
+                    INSERT INTO financials (
+                        stock_code, bsns_year, reprt_code, period_label, fs_div,
+                        account_nm, amount_krw, amount_display, unit, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(stock_code, bsns_year, reprt_code, fs_div, account_nm)
+                    DO UPDATE SET
+                        period_label = excluded.period_label,
+                        amount_krw = excluded.amount_krw,
+                        amount_display = excluded.amount_display,
+                        unit = excluded.unit,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        str(item["stock_code"]).strip(),
+                        str(item["bsns_year"]).strip(),
+                        str(item["reprt_code"]).strip(),
+                        str(item["period_label"]).strip(),
+                        str(item["fs_div"]).strip(),
+                        str(item["account_nm"]).strip(),
+                        item.get("amount_krw"),
+                        str(item.get("amount_display", "-")),
+                        str(item.get("unit", "억원")),
+                        now,
+                    ),
+                )
+                count += 1
+        return count
+
+    def get_financials(
+        self,
+        stock_code: str,
+        years: Optional[list[str]] = None,
+        fs_div: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        clauses = ["stock_code = ?"]
+        params: list[Any] = [stock_code]
+        if years:
+            placeholders = ",".join("?" for _ in years)
+            clauses.append(f"bsns_year IN ({placeholders})")
+            params.extend([str(y) for y in years])
+        if fs_div:
+            clauses.append("fs_div = ?")
+            params.append(fs_div)
+
+        where_sql = " AND ".join(clauses)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT stock_code, bsns_year, reprt_code, period_label, fs_div,
+                       account_nm, amount_krw, amount_display, unit, updated_at
+                FROM financials
+                WHERE {where_sql}
+                ORDER BY bsns_year DESC, reprt_code DESC, account_nm ASC
+                """,
+                tuple(params),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------
+    # QA Archive (Encrypted at Rest)
+    # ------------------------------------------------------------------
+    def _decrypt_archive_row(self, row: sqlite3.Row, crypto: CryptoManager) -> dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "created_at": str(row["created_at"]),
+            "updated_at": str(row["updated_at"]),
+            "issue_tag": str(row["issue_tag"]),
+            "tone": str(row["tone"]),
+            "status": str(row["status"]),
+            "is_pinned": bool(row["is_pinned"]),
+            "view_count": int(row["view_count"]),
+            "query": crypto.decrypt_str(row["query_enc"]),
+            "basic_comment": crypto.decrypt_str(row["basic_comment_enc"]),
+            "short_comment": crypto.decrypt_str(row["short_comment_enc"]),
+            "risk_comment": crypto.decrypt_str(row["risk_comment_enc"]),
+            "checkpoints": crypto.decrypt_str(row["checkpoints_enc"]),
+            "citations": crypto.decrypt_str(row["citations_enc"]),
+            "followup_qa": crypto.decrypt_str(row["followup_qa_enc"]),
+            "memo": crypto.decrypt_str(row["memo_enc"]),
+            "author_role": str(row["author_role"]),
+        }
+
+    def add_qa_archive(
+        self,
+        crypto: CryptoManager,
+        *,
+        query: str,
+        issue_tag: str,
+        tone: str,
+        status: str,
+        basic_comment: str,
+        short_comment: str,
+        risk_comment: str,
+        checkpoints: str = "",
+        citations: str = "",
+        followup_qa: str = "",
+        memo: str = "",
+        is_pinned: bool = False,
+        author_role: str = "member",
+    ) -> int:
+        now = now_kst_str()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO qa_archive (
+                    created_at, updated_at, issue_tag, tone, status, is_pinned, view_count,
+                    query_enc, basic_comment_enc, short_comment_enc, risk_comment_enc,
+                    checkpoints_enc, citations_enc, followup_qa_enc, memo_enc, author_role
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now,
+                    now,
+                    issue_tag,
+                    tone,
+                    status,
+                    1 if is_pinned else 0,
+                    crypto.encrypt_str(query),
+                    crypto.encrypt_str(basic_comment),
+                    crypto.encrypt_str(short_comment),
+                    crypto.encrypt_str(risk_comment),
+                    crypto.encrypt_str(checkpoints),
+                    crypto.encrypt_str(citations),
+                    crypto.encrypt_str(followup_qa),
+                    crypto.encrypt_str(memo),
+                    author_role,
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def update_qa_archive(
+        self,
+        archive_id: int,
+        crypto: CryptoManager,
+        *,
+        query: str,
+        issue_tag: str,
+        tone: str,
+        status: str,
+        basic_comment: str,
+        short_comment: str,
+        risk_comment: str,
+        checkpoints: str,
+        citations: str,
+        followup_qa: str,
+        memo: str,
+        is_pinned: bool,
+    ) -> None:
+        now = now_kst_str()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE qa_archive SET
+                    updated_at = ?, issue_tag = ?, tone = ?, status = ?, is_pinned = ?,
+                    query_enc = ?, basic_comment_enc = ?, short_comment_enc = ?,
+                    risk_comment_enc = ?, checkpoints_enc = ?, citations_enc = ?,
+                    followup_qa_enc = ?, memo_enc = ?
+                WHERE id = ?
+                """,
+                (
+                    now,
+                    issue_tag,
+                    tone,
+                    status,
+                    1 if is_pinned else 0,
+                    crypto.encrypt_str(query),
+                    crypto.encrypt_str(basic_comment),
+                    crypto.encrypt_str(short_comment),
+                    crypto.encrypt_str(risk_comment),
+                    crypto.encrypt_str(checkpoints),
+                    crypto.encrypt_str(citations),
+                    crypto.encrypt_str(followup_qa),
+                    crypto.encrypt_str(memo),
+                    int(archive_id),
+                ),
+            )
+
+    def toggle_archive_pin(self, archive_id: int) -> bool:
+        now = now_kst_str()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT is_pinned FROM qa_archive WHERE id = ?",
+                (int(archive_id),),
+            ).fetchone()
+            if not row:
+                return False
+            new_val = 0 if int(row["is_pinned"]) else 1
+            conn.execute(
+                "UPDATE qa_archive SET is_pinned = ?, updated_at = ? WHERE id = ?",
+                (new_val, now, int(archive_id)),
+            )
+            return bool(new_val)
+
+    def set_archive_status(self, archive_id: int, status: str) -> None:
+        now = now_kst_str()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE qa_archive SET status = ?, updated_at = ? WHERE id = ?",
+                (status, now, int(archive_id)),
+            )
+
+    def increment_archive_view(self, archive_id: int) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE qa_archive SET view_count = view_count + 1 WHERE id = ?",
+                (int(archive_id),),
+            )
+
+    def delete_qa_archive(self, archive_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM qa_archive WHERE id = ?",
+                (int(archive_id),),
+            )
+            return cur.rowcount > 0
+
+    def list_qa_archive_decrypted(
+        self,
+        crypto: CryptoManager,
+        *,
+        issue_tag: str = "전체",
+        status_filter: str = "전체",
+        tone: str = "전체",
+        start_date: str = "",
+        end_date: str = "",
+        keyword: str = "",
+        sort_by: str = "최신순",
+        page: int = 1,
+        page_size: int = MAX_PAGE_SIZE,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """
+        메타데이터 SQL 필터링 후 인증된 세션 메모리에서 복호화·키워드 검색을 수행합니다.
+        반환 결과는 페이지당 최대 30건으로 제한됩니다.
+        """
+        clauses: list[str] = ["1=1"]
+        params: list[Any] = []
+
+        if issue_tag and issue_tag != "전체":
+            clauses.append("issue_tag = ?")
+            params.append(issue_tag)
+        if status_filter == "팀 공식 확정만":
+            clauses.append("status = ?")
+            params.append("팀 공식 확정")
+        elif status_filter == "자주 쓰는 답변(고정)":
+            clauses.append("is_pinned = 1")
+        if tone and tone != "전체":
+            clauses.append("tone = ?")
+            params.append(tone)
+        if start_date:
+            clauses.append("substr(created_at, 1, 10) >= ?")
+            params.append(start_date)
+        if end_date:
+            clauses.append("substr(created_at, 1, 10) <= ?")
+            params.append(end_date)
+
+        order_sql = (
+            "is_pinned DESC, view_count DESC, updated_at DESC"
+            if sort_by == "조회순"
+            else "is_pinned DESC, updated_at DESC, id DESC"
+        )
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM qa_archive WHERE {' AND '.join(clauses)} ORDER BY {order_sql}",
+                tuple(params),
+            ).fetchall()
+
+        items = [self._decrypt_archive_row(r, crypto) for r in rows]
+
+        kw = keyword.strip().lower()
+        if kw:
+            tokens = [t for t in kw.split() if t]
+            filtered: list[dict[str, Any]] = []
+            for item in items:
+                blob = " ".join(
+                    [
+                        item["query"],
+                        item["basic_comment"],
+                        item["short_comment"],
+                        item["risk_comment"],
+                        item["checkpoints"],
+                        item["issue_tag"],
+                        item["memo"],
+                    ]
+                ).lower()
+                if all(tok in blob for tok in tokens):
+                    filtered.append(item)
+            items = filtered
+
+        total = len(items)
+        limit = clamp_limit(page_size)
+        offset = max(0, (max(1, int(page)) - 1) * limit)
+        return items[offset : offset + limit], total
+
+    def get_all_archive_for_memory_matching(self, crypto: CryptoManager) -> list[dict[str, Any]]:
+        """사전 유사 답변 매칭(세션 메모리 전용)을 위해 아카이브를 복호화해 반환합니다."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM qa_archive ORDER BY is_pinned DESC, updated_at DESC"
+            ).fetchall()
+        return [self._decrypt_archive_row(r, crypto) for r in rows]
+
+    def count_qa_archive(self) -> int:
+        with self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) AS cnt FROM qa_archive").fetchone()
+            return int(row["cnt"]) if row else 0
+
+    # ------------------------------------------------------------------
+    # Guidelines & Reference Docs (Encrypted at Rest)
+    # ------------------------------------------------------------------
+    def get_guidelines(self, crypto: CryptoManager) -> dict[str, str]:
+        self.ensure_default_guidelines(crypto)
+        with self._connect() as conn:
+            rows = conn.execute("SELECT key, content_enc FROM guidelines").fetchall()
+        return {str(r["key"]): crypto.decrypt_str(r["content_enc"]) for r in rows}
+
+    def save_guidelines(
+        self,
+        crypto: CryptoManager,
+        guidelines: dict[str, str],
+        updated_by: str = "admin",
+    ) -> None:
+        now = now_kst_str()
+        with self._connect() as conn:
+            for key, text in guidelines.items():
+                conn.execute(
+                    """
+                    INSERT INTO guidelines (key, content_enc, updated_at, updated_by)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        content_enc = excluded.content_enc,
+                        updated_at = excluded.updated_at,
+                        updated_by = excluded.updated_by
+                    """,
+                    (key, crypto.encrypt_str(text), now, updated_by),
+                )
+
+    def add_reference_doc(
+        self,
+        crypto: CryptoManager,
+        *,
+        title: str,
+        doc_type: str,
+        filename: str,
+        content: str,
+        uploaded_by: str = "member",
+    ) -> int:
+        now = now_kst_str()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO reference_docs (
+                    title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    title.strip(),
+                    doc_type.strip(),
+                    filename.strip(),
+                    crypto.encrypt_str(content),
+                    len(content),
+                    now,
+                    uploaded_by,
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def list_reference_docs(self, crypto: CryptoManager, include_content: bool = False) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
+                FROM reference_docs
+                ORDER BY uploaded_at DESC, id DESC
+                LIMIT ?
+                """,
+                (MAX_PAGE_SIZE,),
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for r in rows:
+            item = {
+                "id": int(r["id"]),
+                "title": str(r["title"]),
+                "doc_type": str(r["doc_type"]),
+                "filename": str(r["filename"]),
+                "char_count": int(r["char_count"]),
+                "uploaded_at": str(r["uploaded_at"]),
+                "uploaded_by": str(r["uploaded_by"]),
+            }
+            if include_content:
+                item["content"] = crypto.decrypt_str(r["content_enc"])
+            result.append(item)
+        return result
+
+    def delete_reference_doc(self, doc_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM reference_docs WHERE id = ?", (int(doc_id),))
+            return cur.rowcount > 0
+
+    # ------------------------------------------------------------------
+    # API Usage Logs & Audit Logs
+    # ------------------------------------------------------------------
+    def log_api_usage(
+        self,
+        *,
+        provider: str,
+        model_tier: str,
+        model_id: str,
+        task_type: str,
+        input_tokens: int,
+        output_tokens: int,
+        cost_usd: float,
+        actor_role: str = "member",
+    ) -> None:
+        now = now_kst_str()
+        month_key = current_month_key()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO api_usage_logs (
+                    created_at, month_key, provider, model_tier, model_id,
+                    task_type, input_tokens, output_tokens, cost_usd, actor_role
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    now,
+                    month_key,
+                    provider,
+                    model_tier,
+                    model_id,
+                    task_type,
+                    int(input_tokens),
+                    int(output_tokens),
+                    float(cost_usd),
+                    actor_role,
+                ),
+            )
+
+    def get_monthly_usage_summary(self, month_key: Optional[str] = None) -> dict[str, Any]:
+        mk = month_key or current_month_key()
+        with self._connect() as conn:
+            total_row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS calls,
+                    COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                    COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                    COALESCE(SUM(cost_usd), 0.0) AS total_cost_usd
+                FROM api_usage_logs
+                WHERE month_key = ?
+                """,
+                (mk,),
+            ).fetchone()
+            by_tier_rows = conn.execute(
+                """
+                SELECT model_tier, model_id,
+                       COUNT(*) AS calls,
+                       COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                       COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                       COALESCE(SUM(cost_usd), 0.0) AS cost_usd
+                FROM api_usage_logs
+                WHERE month_key = ?
+                GROUP BY model_tier, model_id
+                ORDER BY cost_usd DESC
+                """,
+                (mk,),
+            ).fetchall()
+        return {
+            "month_key": mk,
+            "calls": int(total_row["calls"]) if total_row else 0,
+            "input_tokens": int(total_row["input_tokens"]) if total_row else 0,
+            "output_tokens": int(total_row["output_tokens"]) if total_row else 0,
+            "total_cost_usd": float(total_row["total_cost_usd"]) if total_row else 0.0,
+            "by_model": [dict(r) for r in by_tier_rows],
+        }
+
+    def list_recent_usage_logs(
+        self, month_key: Optional[str] = None, limit: int = MAX_PAGE_SIZE
+    ) -> list[dict[str, Any]]:
+        mk = month_key or current_month_key()
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, created_at, model_tier, model_id, task_type,
+                       input_tokens, output_tokens, cost_usd, actor_role
+                FROM api_usage_logs
+                WHERE month_key = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (mk, clamp_limit(limit)),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def log_audit(
+        self,
+        *,
+        event_type: str,
+        actor_role: str,
+        success: bool,
+        detail: str,
+    ) -> None:
+        now = now_kst_str()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO audit_logs (created_at, event_type, actor_role, success, detail)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (now, event_type, actor_role, 1 if success else 0, detail[:500]),
+            )
+
+    def list_audit_logs(
+        self, page: int = 1, page_size: int = MAX_PAGE_SIZE
+    ) -> tuple[list[dict[str, Any]], int]:
+        limit = clamp_limit(page_size)
+        offset = max(0, (max(1, int(page)) - 1) * limit)
+        with self._connect() as conn:
+            total_row = conn.execute("SELECT COUNT(*) AS cnt FROM audit_logs").fetchone()
+            total = int(total_row["cnt"]) if total_row else 0
+            rows = conn.execute(
+                """
+                SELECT id, created_at, event_type, actor_role, success, detail
+                FROM audit_logs
+                ORDER BY created_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (limit, offset),
+            ).fetchall()
+        return [dict(r) for r in rows], total
+
+    # ------------------------------------------------------------------
+    # Encrypted Vault Snapshot Export / Import (Cloud Persistence)
+    # ------------------------------------------------------------------
+    def export_vault_payload(self, crypto: CryptoManager) -> dict[str, Any]:
+        """아카이브·가이드라인·참고자료·설정을 안전하게 스냅샷 dict로 내보냅니다."""
+        with self._connect() as conn:
+            qa_rows = conn.execute("SELECT * FROM qa_archive ORDER BY id ASC").fetchall()
+            gl_rows = conn.execute("SELECT * FROM guidelines ORDER BY key ASC").fetchall()
+            doc_rows = conn.execute("SELECT * FROM reference_docs ORDER BY id ASC").fetchall()
+            usage_rows = conn.execute("SELECT * FROM api_usage_logs ORDER BY id ASC").fetchall()
+            setting_rows = conn.execute("SELECT * FROM app_settings ORDER BY key ASC").fetchall()
+
+        return {
+            "schema_version": 1,
+            "exported_at": now_kst_str(),
+            "app_settings": [dict(r) for r in setting_rows],
+            "qa_archive": [self._decrypt_archive_row(r, crypto) for r in qa_rows],
+            "guidelines": [
+                {
+                    "key": str(r["key"]),
+                    "content": crypto.decrypt_str(r["content_enc"]),
+                    "updated_at": str(r["updated_at"]),
+                    "updated_by": str(r["updated_by"]),
+                }
+                for r in gl_rows
+            ],
+            "reference_docs": [
+                {
+                    "title": str(r["title"]),
+                    "doc_type": str(r["doc_type"]),
+                    "filename": str(r["filename"]),
+                    "content": crypto.decrypt_str(r["content_enc"]),
+                    "char_count": int(r["char_count"]),
+                    "uploaded_at": str(r["uploaded_at"]),
+                    "uploaded_by": str(r["uploaded_by"]),
+                }
+                for r in doc_rows
+            ],
+            "api_usage_logs": [dict(r) for r in usage_rows],
+        }
+
+    def import_vault_payload(
+        self, payload: dict[str, Any], crypto: CryptoManager, replace_existing: bool = True
+    ) -> dict[str, int]:
+        """복호화된 스냅샷 payload를 재암호화하여 로컬 SQLite DB에 복원합니다."""
+        counts = {"qa_archive": 0, "guidelines": 0, "reference_docs": 0, "api_usage_logs": 0}
+        with self._connect() as conn:
+            if replace_existing:
+                conn.execute("DELETE FROM qa_archive")
+                conn.execute("DELETE FROM guidelines")
+                conn.execute("DELETE FROM reference_docs")
+                conn.execute("DELETE FROM api_usage_logs")
+
+            for s in payload.get("app_settings", []):
+                conn.execute(
+                    """
+                    INSERT INTO app_settings (key, value, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                    """,
+                    (str(s["key"]), str(s["value"]), str(s.get("updated_at", now_kst_str()))),
+                )
+
+            for item in payload.get("qa_archive", []):
+                conn.execute(
+                    """
+                    INSERT INTO qa_archive (
+                        created_at, updated_at, issue_tag, tone, status, is_pinned, view_count,
+                        query_enc, basic_comment_enc, short_comment_enc, risk_comment_enc,
+                        checkpoints_enc, citations_enc, followup_qa_enc, memo_enc, author_role
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(item.get("created_at", now_kst_str())),
+                        str(item.get("updated_at", now_kst_str())),
+                        str(item.get("issue_tag", "기타")),
+                        str(item.get("tone", "중립")),
+                        str(item.get("status", "검토 초안")),
+                        1 if item.get("is_pinned") else 0,
+                        int(item.get("view_count", 0)),
+                        crypto.encrypt_str(str(item.get("query", ""))),
+                        crypto.encrypt_str(str(item.get("basic_comment", ""))),
+                        crypto.encrypt_str(str(item.get("short_comment", ""))),
+                        crypto.encrypt_str(str(item.get("risk_comment", ""))),
+                        crypto.encrypt_str(str(item.get("checkpoints", ""))),
+                        crypto.encrypt_str(str(item.get("citations", ""))),
+                        crypto.encrypt_str(str(item.get("followup_qa", ""))),
+                        crypto.encrypt_str(str(item.get("memo", ""))),
+                        str(item.get("author_role", "member")),
+                    ),
+                )
+                counts["qa_archive"] += 1
+
+            for gl in payload.get("guidelines", []):
+                conn.execute(
+                    """
+                    INSERT INTO guidelines (key, content_enc, updated_at, updated_by)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        content_enc = excluded.content_enc,
+                        updated_at = excluded.updated_at,
+                        updated_by = excluded.updated_by
+                    """,
+                    (
+                        str(gl["key"]),
+                        crypto.encrypt_str(str(gl.get("content", ""))),
+                        str(gl.get("updated_at", now_kst_str())),
+                        str(gl.get("updated_by", "restore")),
+                    ),
+                )
+                counts["guidelines"] += 1
+
+            for doc in payload.get("reference_docs", []):
+                content = str(doc.get("content", ""))
+                conn.execute(
+                    """
+                    INSERT INTO reference_docs (
+                        title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(doc.get("title", "참고자료")),
+                        str(doc.get("doc_type", "기타")),
+                        str(doc.get("filename", "unknown")),
+                        crypto.encrypt_str(content),
+                        int(doc.get("char_count", len(content))),
+                        str(doc.get("uploaded_at", now_kst_str())),
+                        str(doc.get("uploaded_by", "restore")),
+                    ),
+                )
+                counts["reference_docs"] += 1
+
+            for u in payload.get("api_usage_logs", []):
+                conn.execute(
+                    """
+                    INSERT INTO api_usage_logs (
+                        created_at, month_key, provider, model_tier, model_id,
+                        task_type, input_tokens, output_tokens, cost_usd, actor_role
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(u.get("created_at", now_kst_str())),
+                        str(u.get("month_key", current_month_key())),
+                        str(u.get("provider", "gemini")),
+                        str(u.get("model_tier", "flash")),
+                        str(u.get("model_id", "")),
+                        str(u.get("task_type", "")),
+                        int(u.get("input_tokens", 0)),
+                        int(u.get("output_tokens", 0)),
+                        float(u.get("cost_usd", 0.0)),
+                        str(u.get("actor_role", "member")),
+                    ),
+                )
+                counts["api_usage_logs"] += 1
+
+        return counts

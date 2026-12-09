@@ -11,7 +11,7 @@ toolbarMode = "minimal"
 
 [server]
 enableStaticServing = false
-maxUploadSize = 20
+maxUploadSize = 200
 
 [browser]
 gatherUsageStats = false

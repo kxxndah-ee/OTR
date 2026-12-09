@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 from pypdf import PdfReader
 
-MAX_EXTRACTED_CHARS = 150_000
+MAX_EXTRACTED_CHARS = 500_000
 
 
 def _clean_text(text: str) -> str:
@@ -74,7 +74,7 @@ def extract_text_from_bytes(filename: str, raw_bytes: bytes) -> str:
     raise ValueError(f"지원하지 않는 파일 형식입니다: {ext} (지원: PDF, TXT, CSV, XLSX)")
 
 
-def _dataframe_to_text(df: pd.DataFrame, max_rows: int = 500) -> str:
+def _dataframe_to_text(df: pd.DataFrame, max_rows: int = 2000) -> str:
     trimmed = df.head(max_rows).fillna("")
     lines: list[str] = []
     cols = [str(c).strip() for c in trimmed.columns]

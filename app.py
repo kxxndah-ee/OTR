@@ -1967,17 +1967,17 @@ with tab_db:
     with st.form("direct_data_upload_form", clear_on_submit=True):
         du_c1, du_c2 = st.columns([2, 1])
         with du_c1:
-            du_title = st.text_input("자료 제목 *")
+            du_title = st.text_input("제목")
         with du_c2:
-            du_type = st.selectbox("자료 유형", ["보도자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
+            du_type = st.selectbox("유형", ["보도자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
         du_file = st.file_uploader("파일 업로드 (PDF, TXT, MD, CSV, XLSX)", type=["pdf", "txt", "md", "csv", "xlsx", "xls"])
-        du_pasted = st.text_area("또는 텍스트 직접 붙여넣기 (파일 미첨부 시 사용)", height="content")
+        du_pasted = st.text_area("내용(파일 미첨부시)", height="content")
         du_auto_brief = st.checkbox(
-            "업로드 즉시 4대 매체(더벨·딜사이트·한국경제·매일경제) 관점 이슈 브리핑 및 예상 Q&A 자동 작성",
+            "예상 Q&A 작성",
             value=True,
             disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
         )
-        du_submit = st.form_submit_button("데이터 암호화 업로드 및 분석 실행", type="primary", use_container_width=True)
+        du_submit = st.form_submit_button("실행", type="primary", use_container_width=True)
 
     if du_submit:
         if du_file is None and not du_pasted.strip():

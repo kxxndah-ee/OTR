@@ -12,18 +12,56 @@ OTR (On The Record) — 건설·종합기업 홍보팀용 팩트 기반 언론 �
 
 from __future__ import annotations
 
+import base64
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
+from PIL import Image
 
-# 1) Streamlit 페이지 설정 (반드시 최초 호출, 이모지 미사용)
+# 1) Streamlit 페이지 설정 (반드시 최초 호출, 원형 O 파비콘 적용)
+_FAVICON_PATH = Path(__file__).resolve().parent / "assets" / "favicon.png"
+_fav_icon: Any = "O"
+_fav_b64 = ""
+if _FAVICON_PATH.exists():
+    try:
+        _fav_icon = Image.open(_FAVICON_PATH)
+        _fav_b64 = base64.b64encode(_FAVICON_PATH.read_bytes()).decode("ascii")
+    except Exception:
+        _fav_icon = "O"
+
 st.set_page_config(
-    page_title="OTR - On The Record",
+    page_title="OTR",
+    page_icon=_fav_icon,
     layout="centered",
     initial_sidebar_state="collapsed",
 )
+
+# 크롬 탭 고정 및 브라우저·모바일 홈 화면 파비콘 강제 동기화 (원형 O 아이콘)
+if _fav_b64:
+    components.html(
+        f"""
+        <script>
+            try {{
+                const head = window.parent.document.head;
+                const existing = head.querySelectorAll("link[rel*='icon'], link[rel='apple-touch-icon']");
+                existing.forEach(el => el.remove());
+                ['icon', 'shortcut icon', 'apple-touch-icon'].forEach(function(relName) {{
+                    const link = window.parent.document.createElement('link');
+                    link.type = 'image/png';
+                    link.rel = relName;
+                    link.href = 'data:image/png;base64,{_fav_b64}';
+                    head.appendChild(link);
+                }});
+            }} catch (e) {{}}
+        </script>
+        """,
+        height=0,
+        width=0,
+    )
 
 from ai_engine import (
     PREngine,

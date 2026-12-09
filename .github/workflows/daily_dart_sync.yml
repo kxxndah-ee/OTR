@@ -1,9 +1,11 @@
-name: Daily Open DART Sync (OTR)
+name: Hourly Open DART Sync (OTR, KST 08:00-18:00)
 
 on:
   schedule:
-    # 평일 오후 6시 10분 KST (UTC 09:10, 월~금)
-    - cron: "10 9 * * 1-5"
+    # 평일 오전 8시 KST (전날 UTC 23:00, 일~목)
+    - cron: "0 23 * * 0-4"
+    # 평일 오전 9시 ~ 오후 6시 KST 1시간 단위 (UTC 00:00~09:00, 월~금)
+    - cron: "0 0-9 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -27,10 +29,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run incremental Open DART sync
+      - name: Run hourly incremental Open DART & media headline sync
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
+          NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
           OTR_STOCK_CODE: ${{ vars.OTR_STOCK_CODE || '003070' }}
           OTR_COMPANY_NAME: ${{ vars.OTR_COMPANY_NAME || '코오롱글로벌' }}
         run: python auto_sync.py
@@ -42,7 +46,7 @@ jobs:
           if [ -f data/dart_public_cache.json ]; then
             git add data/dart_public_cache.json
             if ! git diff --cached --quiet; then
-              git commit -m "chore(dart): daily incremental disclosure sync"
+              git commit -m "chore(dart): hourly incremental disclosure sync"
               git push
             else
               echo "No new disclosures to commit."

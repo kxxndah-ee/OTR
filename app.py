@@ -49,6 +49,11 @@ from cost_tracker import BudgetHardCapError, CostTracker
 from dart_client import DartClient, PBLNTF_TYPE_LABELS
 from database import OTRDatabase, now_kst_str
 from doc_parser import extract_text_from_bytes
+from media_study import (
+    THEBELL_DEALSITE_PLAYBOOK,
+    build_media_study_context,
+    fetch_thebell_dealsite_articles,
+)
 from retriever import (
     build_selective_context,
     local_analyze_query,
@@ -874,7 +879,111 @@ with tab3:
 
     st.divider()
 
-    # 3-1) 최근 5개년 주요 재무제표 요약 시계열 표
+    # 3-1) 더벨·딜사이트 기사 스터디 패널 (자본시장 매체 취재 관점 학습)
+    st.markdown("#### 🗞️ 더벨 · 딜사이트 기사 스터디 & 공시 이슈 브리핑")
+    st.caption(
+        "네이버 노출 더벨(thebell)·딜사이트(dealsite) 기사를 스터디해 "
+        "사업보고서·단일판매공급계약체결 등 핵심 공시에서 질의가 들어올 쟁점을 선제 브리핑하고 예상 Q&A를 작성합니다."
+    )
+
+    media_articles = db.list_media_articles(stock_code, limit=MAX_PAGE_SIZE)
+    media_study_summary = db.get_media_study_summary(crypto)
+
+    with st.expander(
+        f"📚 더벨·딜사이트 기사 스터디 관리 (수집 기사 {len(media_articles)}건 · "
+        f"스터디 요약 {'완료' if media_study_summary else '기본 플레이북 적용'})",
+        expanded=False,
+    ):
+        ms1, ms2 = st.columns(2)
+        with ms1:
+            if st.button("🔄 더벨·딜사이트 최신 기사 수집 (무료)", use_container_width=True, key="tab3_fetch_media"):
+                with st.spinner(f"'{company_name}' 관련 더벨·딜사이트 기사를 수집하는 중..."):
+                    fetched, src_lbl = fetch_thebell_dealsite_articles(company_name, max_per_outlet=12)
+                    added = db.upsert_media_articles(stock_code, fetched)
+                if fetched:
+                    st.success(f"{src_lbl}에서 {len(fetched)}건 조회(신규 {added}건 저장)")
+                    st.rerun()
+                else:
+                    st.warning(
+                        "자동 RSS에서 최근 기사가 적게 조회되었습니다. 아래 '기사 수동 추가'로 네이버 노출 더벨·딜사이트 기사를 바로 등록하거나 "
+                        "Secrets에 `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET`을 추가해 보세요."
+                    )
+        with ms2:
+            if st.button(
+                "🧠 수집 기사로 스터디 요약 갱신 (Flash)",
+                use_container_width=True,
+                disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                key="tab3_synth_media",
+            ):
+                try:
+                    with st.spinner("Flash 모델로 더벨·딜사이트 기사 논조·핵심 쟁점을 스터디하는 중..."):
+                        study_txt, study_meta = pr_engine.synthesize_media_study(
+                            articles=media_articles,
+                            actor_role=current_role,
+                        )
+                    db.save_media_study_summary(crypto, study_txt, updated_by=current_role)
+                    sync_vault_after_mutation("update thebell/dealsite media study")
+                    st.success(f"더벨·딜사이트 스터디 요약 갱신 완료 (${study_meta['cost_usd']:.4f})")
+                    st.rerun()
+                except BudgetHardCapError as exc:
+                    st.error(str(exc))
+                except Exception as exc:
+                    st.error(f"스터디 요약 실패: {exc}")
+
+        if media_study_summary:
+            st.markdown("**📌 당사 더벨·딜사이트 스터디 요약 (암호화 저장)**")
+            st.info(media_study_summary)
+        else:
+            st.caption("기본 내장된 더벨·딜사이트 건설·종합기업 취재 체크리스트(사업보고서·단일판매공급계약체결·PF·유동성)가 자동 적용됩니다.")
+
+        with st.expander("➕ 네이버 노출 더벨·딜사이트 기사 수동 추가 (유료/최신 기사 보강)", expanded=False):
+            with st.form("tab3_manual_media_form", clear_on_submit=True):
+                mm_col1, mm_col2 = st.columns([1, 2])
+                with mm_col1:
+                    mm_outlet = st.selectbox("매체", ["더벨", "딜사이트"], key="mm_outlet")
+                with mm_col2:
+                    mm_date = st.date_input("보도일", value=date.today(), key="mm_date").strftime("%Y-%m-%d")
+                mm_title = st.text_input("기사 제목 *", placeholder="예: 코오롱글로벌, 비주택 수주 확대 속 PF 우발채무 관리 관건")
+                mm_snippet = st.text_area("기사 핵심 요지 / 기자 질의 포인트", height=80)
+                mm_url = st.text_input("네이버 뉴스 / 원문 URL (선택)", placeholder="https://n.news.naver.com/...")
+                mm_ok = st.form_submit_button("스터디 목록에 추가", type="primary", use_container_width=True)
+            if mm_ok:
+                if not mm_title.strip():
+                    st.error("기사 제목을 입력하세요.")
+                else:
+                    db.upsert_media_articles(
+                        stock_code,
+                        [
+                            {
+                                "outlet": mm_outlet,
+                                "title": mm_title.strip(),
+                                "snippet": mm_snippet.strip(),
+                                "url": mm_url.strip(),
+                                "published_at": mm_date,
+                                "source_type": "manual",
+                            }
+                        ],
+                    )
+                    st.success("스터디 기사가 등록되었습니다.")
+                    st.rerun()
+
+        if media_articles:
+            st.markdown("**수집된 더벨·딜사이트 기사 (최신순)**")
+            for ma in media_articles[:15]:
+                mc_a, mc_b = st.columns([5, 1])
+                with mc_a:
+                    link_md = f" — [기사 보기]({ma['url']})" if ma.get("url") else ""
+                    st.markdown(f"- **[{ma['published_at'] or '-'} | {ma['outlet']}]** {ma['title']}{link_md}")
+                    if ma.get("snippet"):
+                        st.caption(ma["snippet"][:180])
+                with mc_b:
+                    if st.button("삭제", key=f"del_ma_{ma['id']}", use_container_width=True):
+                        db.delete_media_article(ma["id"])
+                        st.rerun()
+
+    st.divider()
+
+    # 3-2) 최근 5개년 주요 재무제표 요약 시계열 표
     st.markdown("#### 📈 최근 5개년 주요 재무제표 요약")
     fin_rows = db.get_financials(stock_code)
     if fin_rows:
@@ -911,17 +1020,19 @@ with tab3:
 
     st.divider()
 
-    # 3-2) Open DART 공시 필터 검색 + 카드형 아코디언
-    st.markdown("#### 📑 Open DART 공시 검색")
-    d_kw = st.text_input("공시명 · 요약 키워드 검색", placeholder="예: 단일판매, 잠정실적, 사업보고서, 채무보증...", key="tab3_kw")
+    # 3-3) Open DART 공시 필터 검색 + 이슈 공시 브리핑 & 예상 Q&A
+    st.markdown("#### 📑 Open DART 공시 검색 & 이슈 브리핑 · 예상 Q&A")
+    d_kw = st.text_input("공시명 · 요약 키워드 검색", placeholder="예: 사업보고서, 단일판매, 잠정실적, 채무보증...", key="tab3_kw")
 
-    df1, df2, df3 = st.columns(3)
+    df1, df2, df3, df4 = st.columns([1.2, 1.4, 1.1, 0.9])
     with df1:
         d_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab3_ty")
     with df2:
-        d_use_dt = st.checkbox("접수일 기간 필터", value=False, key="tab3_use_dt")
+        d_only_watch = st.checkbox("🚨 이슈·고관심 공시만", value=False, key="tab3_only_watch")
     with df3:
-        d_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab3_page")
+        d_use_dt = st.checkbox("접수일 기간 필터", value=False, key="tab3_use_dt")
+    with df4:
+        d_page = st.number_input("페이지", min_value=1, value=1, step=1, key="tab3_page")
 
     d_start = ""
     d_end = ""
@@ -938,22 +1049,143 @@ with tab3:
         pblntf_ty=d_ty,
         start_date=d_start,
         end_date=d_end,
+        only_watch=d_only_watch,
         page=int(d_page),
         page_size=MAX_PAGE_SIZE,
     )
+    existing_briefings = {
+        b["rcept_no"]: b for b in db.list_disclosure_briefings(crypto, stock_code, limit=MAX_PAGE_SIZE)
+    }
     st.caption(f"공시 조회 결과: 총 **{disc_total}건** (현재 페이지 {len(disclosures)}건 · 최대 {MAX_PAGE_SIZE}건 제한)")
 
     if not disclosures:
         st.info("조건에 일치하는 공시가 없습니다.")
     else:
         for d in disclosures:
+            rno = d["rcept_no"]
             raw_dt = d["rcept_dt"]
             dt_fmt = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
-            with st.expander(f"[{dt_fmt}] [{d['pblntf_ty']}] {d['report_nm']}", expanded=False):
-                st.markdown(f"**제출인:** {d.get('flr_nm') or '-'} · **접수번호:** `{d['rcept_no']}`")
+            watch_badge = ""
+            if d.get("is_issue_watch"):
+                sev = d.get("watch_severity", "중간")
+                watch_badge = "🚨 [이슈·높음] " if sev == "높음" else "⚠️ [이슈·중간] "
+            saved_brief = existing_briefings.get(rno) or db.get_disclosure_briefing(crypto, rno)
+            brief_badge = "✅ [브리핑 완료] " if saved_brief else ""
+
+            with st.expander(f"{watch_badge}{brief_badge}[{dt_fmt}] [{d['pblntf_ty']}] {d['report_nm']}", expanded=False):
+                st.markdown(f"**제출인:** {d.get('flr_nm') or '-'} · **접수번호:** `{rno}`")
+                if d.get("watch_reason"):
+                    st.warning(f"📌 이슈 감시 사유: {d['watch_reason']}")
                 if d.get("summary"):
                     st.info(f"AI 1줄 요약: {d['summary']}")
-                st.link_button("🔗 DART 원문 보기", d["dart_url"], use_container_width=True)
+
+                bc1, bc2 = st.columns(2)
+                with bc1:
+                    st.link_button("🔗 DART 원문 보기", d["dart_url"], use_container_width=True)
+                with bc2:
+                    brief_btn_lbl = (
+                        "🔄 브리핑·예상 Q&A 재생성 (Pro)"
+                        if saved_brief
+                        else "📰 이슈 브리핑 & 예상 Q&A 작성 (Pro)"
+                    )
+                    if st.button(
+                        brief_btn_lbl,
+                        key=f"tab3_brief_btn_{rno}",
+                        type="primary",
+                        use_container_width=True,
+                        disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                    ):
+                        try:
+                            with st.spinner("DART 공시 원문 발췌 + 더벨·딜사이트 관점 브리핑 및 예상 Q&A 작성 중..."):
+                                excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"])
+                                media_ctx = build_media_study_context(media_articles, media_study_summary)
+                                guidelines = db.get_guidelines(crypto)
+                                br_result, br_meta = pr_engine.generate_disclosure_briefing_and_qa(
+                                    disclosure=d,
+                                    disclosure_excerpt=excerpt,
+                                    financials=fin_rows,
+                                    media_study_context=media_ctx,
+                                    guidelines=guidelines,
+                                    actor_role=current_role,
+                                )
+                                db.save_disclosure_briefing(
+                                    crypto,
+                                    rcept_no=rno,
+                                    stock_code=stock_code,
+                                    report_nm=d["report_nm"],
+                                    rcept_dt=d["rcept_dt"],
+                                    risk_level=br_result.get("risk_level", "중간"),
+                                    briefing=br_result.get("briefing_summary", ""),
+                                    issues_list=br_result.get("key_issues", []),
+                                    qa_items=br_result.get("expected_qa", []),
+                                )
+                                sync_vault_after_mutation(f"disclosure briefing {rno}")
+                            st.success(f"브리핑 & 예상 Q&A 저장 완료 (${br_meta['cost_usd']:.4f})")
+                            st.rerun()
+                        except BudgetHardCapError as exc:
+                            st.error(str(exc))
+                        except Exception as exc:
+                            st.error(f"공시 브리핑 생성 오류: {exc}")
+
+                # 저장된 브리핑 및 예상 Q&A 표시
+                if saved_brief:
+                    risk_lvl = saved_brief.get("risk_level", "중간")
+                    risk_icon = "🔴" if risk_lvl == "높음" else ("🟡" if risk_lvl == "중간" else "🟢")
+                    st.markdown(f"##### {risk_icon} 홍보팀 이슈 브리핑 (매체 질의 위험도: **{risk_lvl}** · `{saved_brief['updated_at']}`)")
+                    render_comment_card(
+                        title="① 공시 핵심 팩트 브리핑",
+                        subtitle="더벨·딜사이트 취재 관점 반영",
+                        body=saved_brief.get("briefing", ""),
+                        variant="basic",
+                        copy_label="📋 브리핑 요약 복사",
+                        copy_key=f"brief_sum_{rno}",
+                    )
+                    issues_list = saved_brief.get("issues", [])
+                    if issues_list:
+                        st.markdown("**② 더벨·딜사이트 예상 쟁점 & 리스크 포인트**")
+                        st.markdown("\n".join(f"- {iss}" for iss in issues_list))
+
+                    qa_list = saved_brief.get("qa_items", [])
+                    if qa_list:
+                        st.markdown("**③ 예상 기자 질의 Q&A**")
+                        for q_idx, qa in enumerate(qa_list, start=1):
+                            q_txt = qa.get("question", "")
+                            a_txt = qa.get("recommended_answer", "")
+                            c_txt = qa.get("caution", "")
+                            render_comment_card(
+                                title=f"Q{q_idx}. {q_txt}",
+                                subtitle=f"주의: {c_txt}" if c_txt else "팩트 기반 권장 답변",
+                                body=a_txt,
+                                variant="risk",
+                                copy_label=f"📋 Q{q_idx} 권장 답변 복사",
+                                copy_key=f"brief_qa_{rno}_{q_idx}",
+                            )
+                            if st.button(
+                                f"💾 Q{q_idx} 답변 아카이브에 저장",
+                                key=f"save_brief_qa_{rno}_{q_idx}",
+                                use_container_width=True,
+                            ):
+                                inferred_tag = (
+                                    "수주"
+                                    if any(k in d["report_nm"] for k in ("단일판매", "공급계약"))
+                                    else ("실적·재무" if any(k in d["report_nm"] for k in ("사업보고서", "반기", "분기", "실적")) else "리스크·이슈")
+                                )
+                                new_aid = db.add_qa_archive(
+                                    crypto,
+                                    query=f"[공시 예상질의: {d['report_nm']}] {q_txt}",
+                                    issue_tag=inferred_tag,
+                                    tone="비판·우려" if risk_lvl == "높음" else "중립",
+                                    status="검토 초안",
+                                    basic_comment=a_txt,
+                                    short_comment=a_txt[:220],
+                                    risk_comment=a_txt,
+                                    checkpoints=f"- {c_txt}" if c_txt else "",
+                                    citations=f"- {d['report_nm']} ({dt_fmt}) — [DART 원문]({d['dart_url']})",
+                                    memo="더벨·딜사이트 공시 이슈 브리핑에서 자동 등록",
+                                    author_role=current_role,
+                                )
+                                sync_vault_after_mutation(f"save briefing qa archive #{new_aid}")
+                                st.success(f"답변 아카이브(#{new_aid})에 저장되었습니다!")
 
     # 3-3) 관리자 전용 엑셀(.xlsx) 내보내기 (일반 팀원에게는 미노출/차단)
     st.divider()

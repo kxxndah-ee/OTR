@@ -116,13 +116,16 @@ def load_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
     fin_rows = data.get("financials", [])
     if fin_rows:
         db.upsert_financials(fin_rows)
+    media_rows = data.get("media_articles", [])
+    if media_rows:
+        db.upsert_media_articles(stock_code, media_rows)
     if data.get("synced_at"):
         db.set_setting("last_dart_sync", str(data["synced_at"]))
     return inserted
 
 
 def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = DART_PUBLIC_CACHE_PATH) -> None:
-    """공개 공시·재무 데이터만 JSON 캐시로 저장합니다(비공개 아카이브·가이드라인 절대 제외)."""
+    """공개 공시·재무·공개 기사 헤드라인만 JSON 캐시로 저장합니다(비공개 아카이브·가이드라인·브리핑 절대 제외)."""
     disclosures = db.get_all_disclosures_for_admin_export(stock_code)
     # stock_code, corp_name 필드 보강
     company_name = db.get_setting("company_name", "")
@@ -141,12 +144,14 @@ def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
         for d in disclosures
     ]
     financials = db.get_financials(stock_code)
+    media_articles = db.list_media_articles(stock_code, limit=30)
     payload = {
         "stock_code": stock_code,
         "company_name": company_name,
         "synced_at": now_kst_str(),
         "disclosures": normalized_disclosures,
         "financials": financials,
+        "media_articles": media_articles,
     }
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -167,6 +172,91 @@ class DartClient:
 
             self._dart = OpenDartReader(self.api_key)
         return self._dart
+
+    def fetch_disclosure_excerpt(
+        self,
+        rcept_no: str,
+        report_nm: str = "",
+        max_chars: int = 7500,
+    ) -> str:
+        """
+        공시 원문(사업보고서·단일판매공급계약체결 등)을 Open DART에서 가져와
+        토큰 절감을 위해 더벨·딜사이트 핵심 점검 키워드 구간 중심으로 압축 발췌합니다.
+        """
+        if not self.api_key or not rcept_no:
+            return ""
+        try:
+            dart = self._get_reader()
+            raw_xml = dart.document(rcept_no)
+            if not raw_xml or not isinstance(raw_xml, str):
+                return ""
+        except Exception:
+            return ""
+
+        # XML/HTML 태그 제거 및 공백 정리
+        text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw_xml, flags=re.S | re.I)
+        text = re.sub(r"<[^>]+>", " ", text)
+        text = re.sub(r"&nbsp;|&#160;", " ", text)
+        text = re.sub(r"\s+", " ", text).strip()
+
+        if len(text) <= max_chars:
+            return text
+
+        # 사업보고서 등 대용량 문서는 앞부분 개요 + 핵심 이슈 키워드 주변 구간만 압축 발췌
+        head_budget = int(max_chars * 0.35)
+        chunks: list[str] = [f"[공시 앞부분 요약]\n{text[:head_budget]}"]
+
+        focus_keywords = (
+            [
+                "계약금액",
+                "최근 매출액",
+                "계약상대방",
+                "계약기간",
+                "정정사유",
+                "정정전",
+                "정정후",
+                "선급금",
+                "대금지급",
+                "해지",
+            ]
+            if any(k in report_nm for k in ("단일판매", "공급계약"))
+            else [
+                "우발채무",
+                "채무보증",
+                "책임준공",
+                "PF",
+                "미청구공사",
+                "수주잔고",
+                "원가율",
+                "단기차입금",
+                "유동성",
+                "소송",
+                "대손충당금",
+                "특수관계자",
+            ]
+        )
+
+        body = text[head_budget:]
+        used_ranges: list[tuple[int, int]] = []
+        remaining = max_chars - len(chunks[0]) - 100
+
+        for kw in focus_keywords:
+            if remaining < 300:
+                break
+            idx = body.lower().find(kw.lower())
+            if idx == -1:
+                continue
+            start = max(0, idx - 180)
+            end = min(len(body), idx + 520)
+            if any(not (end <= s or start >= e) for s, e in used_ranges):
+                continue
+            used_ranges.append((start, end))
+            snippet = f"[{kw} 관련 발췌] ...{body[start:end].strip()}..."
+            if len(snippet) <= remaining:
+                chunks.append(snippet)
+                remaining -= len(snippet) + 2
+
+        return "\n\n".join(chunks)[:max_chars]
 
     def fetch_disclosures(
         self,

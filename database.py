@@ -89,10 +89,41 @@ class OTRDatabase:
                     rm TEXT DEFAULT '',
                     summary TEXT DEFAULT '',
                     dart_url TEXT NOT NULL,
+                    is_issue_watch INTEGER NOT NULL DEFAULT 0,
+                    watch_severity TEXT NOT NULL DEFAULT '낮음',
+                    watch_reason TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_disclosures_stock_dt
                     ON disclosures (stock_code, rcept_dt DESC);
+
+                CREATE TABLE IF NOT EXISTS media_articles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    stock_code TEXT NOT NULL,
+                    outlet TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    snippet TEXT NOT NULL DEFAULT '',
+                    url TEXT NOT NULL DEFAULT '',
+                    published_at TEXT NOT NULL DEFAULT '',
+                    source_type TEXT NOT NULL DEFAULT 'rss',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(stock_code, outlet, title)
+                );
+                CREATE INDEX IF NOT EXISTS idx_media_articles_stock
+                    ON media_articles (stock_code, published_at DESC, id DESC);
+
+                CREATE TABLE IF NOT EXISTS disclosure_briefings (
+                    rcept_no TEXT PRIMARY KEY,
+                    stock_code TEXT NOT NULL,
+                    report_nm TEXT NOT NULL,
+                    rcept_dt TEXT NOT NULL,
+                    risk_level TEXT NOT NULL DEFAULT '중간',
+                    briefing_enc TEXT NOT NULL,
+                    issues_enc TEXT NOT NULL,
+                    qa_json_enc TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
 
                 CREATE TABLE IF NOT EXISTS financials (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -179,7 +210,22 @@ class OTRDatabase:
                     ON audit_logs (created_at DESC);
                 """
             )
+        self._migrate_disclosures_watch_columns()
         self._ensure_default_settings()
+
+    def _migrate_disclosures_watch_columns(self) -> None:
+        """기존 SQLite DB에 이슈 공시 감시 컬럼이 없을 경우 안전하게 마이그레이션합니다."""
+        with self._connect() as conn:
+            cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(disclosures)").fetchall()
+            }
+            if "is_issue_watch" not in cols:
+                conn.execute("ALTER TABLE disclosures ADD COLUMN is_issue_watch INTEGER NOT NULL DEFAULT 0")
+            if "watch_severity" not in cols:
+                conn.execute("ALTER TABLE disclosures ADD COLUMN watch_severity TEXT NOT NULL DEFAULT '낮음'")
+            if "watch_reason" not in cols:
+                conn.execute("ALTER TABLE disclosures ADD COLUMN watch_reason TEXT NOT NULL DEFAULT ''")
 
     def _ensure_default_settings(self) -> None:
         defaults = {
@@ -277,6 +323,8 @@ class OTRDatabase:
     def upsert_disclosures(self, items: list[dict[str, Any]]) -> int:
         if not items:
             return 0
+        from media_study import classify_disclosure_watch
+
         now = now_kst_str()
         inserted = 0
         with self._connect() as conn:
@@ -289,12 +337,16 @@ class OTRDatabase:
                     (rcept_no,),
                 ).fetchone()
                 dart_url = item.get("dart_url") or f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rcept_no}"
+                report_nm = str(item.get("report_nm", "")).strip()
+                pblntf_ty = str(item.get("pblntf_ty", "")).strip()
+                is_watch, severity, reason = classify_disclosure_watch(report_nm, pblntf_ty)
                 conn.execute(
                     """
                     INSERT INTO disclosures (
                         rcept_no, stock_code, corp_name, report_nm, rcept_dt,
-                        flr_nm, pblntf_ty, rm, summary, dart_url, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        flr_nm, pblntf_ty, rm, summary, dart_url,
+                        is_issue_watch, watch_severity, watch_reason, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(rcept_no) DO UPDATE SET
                         report_nm = excluded.report_nm,
                         flr_nm = excluded.flr_nm,
@@ -304,19 +356,25 @@ class OTRDatabase:
                             WHEN excluded.summary != '' THEN excluded.summary
                             ELSE disclosures.summary
                         END,
-                        dart_url = excluded.dart_url
+                        dart_url = excluded.dart_url,
+                        is_issue_watch = excluded.is_issue_watch,
+                        watch_severity = excluded.watch_severity,
+                        watch_reason = excluded.watch_reason
                     """,
                     (
                         rcept_no,
                         str(item.get("stock_code", "")).strip(),
                         str(item.get("corp_name", "")).strip(),
-                        str(item.get("report_nm", "")).strip(),
+                        report_nm,
                         str(item.get("rcept_dt", "")).strip(),
                         str(item.get("flr_nm", "")).strip(),
-                        str(item.get("pblntf_ty", "")).strip(),
+                        pblntf_ty,
                         str(item.get("rm", "")).strip(),
                         str(item.get("summary", "")).strip(),
                         dart_url,
+                        1 if is_watch else 0,
+                        severity,
+                        reason,
                         now,
                     ),
                 )
@@ -338,6 +396,7 @@ class OTRDatabase:
         pblntf_ty: str = "",
         start_date: str = "",
         end_date: str = "",
+        only_watch: bool = False,
         page: int = 1,
         page_size: int = MAX_PAGE_SIZE,
     ) -> tuple[list[dict[str, Any]], int]:
@@ -350,11 +409,13 @@ class OTRDatabase:
 
         if keyword.strip():
             like = f"%{keyword.strip()}%"
-            clauses.append("(report_nm LIKE ? OR summary LIKE ? OR flr_nm LIKE ?)")
-            params.extend([like, like, like])
+            clauses.append("(report_nm LIKE ? OR summary LIKE ? OR flr_nm LIKE ? OR watch_reason LIKE ?)")
+            params.extend([like, like, like, like])
         if pblntf_ty and pblntf_ty != "전체":
             clauses.append("pblntf_ty = ?")
             params.append(pblntf_ty)
+        if only_watch:
+            clauses.append("is_issue_watch = 1")
         if start_date:
             clauses.append("rcept_dt >= ?")
             params.append(start_date.replace("-", ""))
@@ -373,7 +434,8 @@ class OTRDatabase:
             rows = conn.execute(
                 f"""
                 SELECT rcept_no, stock_code, corp_name, report_nm, rcept_dt,
-                       flr_nm, pblntf_ty, rm, summary, dart_url
+                       flr_nm, pblntf_ty, rm, summary, dart_url,
+                       is_issue_watch, watch_severity, watch_reason
                 FROM disclosures
                 WHERE {where_sql}
                 ORDER BY rcept_dt DESC, rcept_no DESC
@@ -982,19 +1044,210 @@ class OTRDatabase:
         return [dict(r) for r in rows], total
 
     # ------------------------------------------------------------------
+    # Media Study (더벨·딜사이트 기사) & Disclosure Briefings (암호화 저장)
+    # ------------------------------------------------------------------
+    def upsert_media_articles(self, stock_code: str, items: list[dict[str, Any]]) -> int:
+        if not items:
+            return 0
+        now = now_kst_str()
+        inserted = 0
+        with self._connect() as conn:
+            for item in items:
+                title = str(item.get("title", "")).strip()
+                outlet = str(item.get("outlet", "")).strip() or "더벨"
+                if not title:
+                    continue
+                exists = conn.execute(
+                    "SELECT 1 FROM media_articles WHERE stock_code = ? AND outlet = ? AND title = ?",
+                    (stock_code, outlet, title),
+                ).fetchone()
+                conn.execute(
+                    """
+                    INSERT INTO media_articles (
+                        stock_code, outlet, title, snippet, url, published_at, source_type, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(stock_code, outlet, title) DO UPDATE SET
+                        snippet = CASE WHEN excluded.snippet != '' THEN excluded.snippet ELSE media_articles.snippet END,
+                        url = CASE WHEN excluded.url != '' THEN excluded.url ELSE media_articles.url END,
+                        published_at = CASE WHEN excluded.published_at != '' THEN excluded.published_at ELSE media_articles.published_at END
+                    """,
+                    (
+                        stock_code,
+                        outlet,
+                        title,
+                        str(item.get("snippet", "")).strip()[:500],
+                        str(item.get("url", "")).strip(),
+                        str(item.get("published_at", "")).strip()[:10],
+                        str(item.get("source_type", "rss")).strip(),
+                        now,
+                    ),
+                )
+                if not exists:
+                    inserted += 1
+        return inserted
+
+    def list_media_articles(
+        self,
+        stock_code: str,
+        outlet: str = "전체",
+        limit: int = MAX_PAGE_SIZE,
+    ) -> list[dict[str, Any]]:
+        clauses = ["stock_code = ?"]
+        params: list[Any] = [stock_code]
+        if outlet and outlet != "전체":
+            clauses.append("outlet = ?")
+            params.append(outlet)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT id, stock_code, outlet, title, snippet, url, published_at, source_type, created_at
+                FROM media_articles
+                WHERE {' AND '.join(clauses)}
+                ORDER BY published_at DESC, id DESC
+                LIMIT ?
+                """,
+                tuple(params + [clamp_limit(limit)]),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_media_article(self, article_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM media_articles WHERE id = ?", (int(article_id),))
+            return cur.rowcount > 0
+
+    def get_media_study_summary(self, crypto: CryptoManager) -> str:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT content_enc FROM guidelines WHERE key = ?",
+                ("media_study_thebell_dealsite",),
+            ).fetchone()
+        return crypto.decrypt_str(row["content_enc"]) if row else ""
+
+    def save_media_study_summary(
+        self, crypto: CryptoManager, summary_text: str, updated_by: str = "member"
+    ) -> None:
+        now = now_kst_str()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO guidelines (key, content_enc, updated_at, updated_by)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    content_enc = excluded.content_enc,
+                    updated_at = excluded.updated_at,
+                    updated_by = excluded.updated_by
+                """,
+                ("media_study_thebell_dealsite", crypto.encrypt_str(summary_text), now, updated_by),
+            )
+
+    def save_disclosure_briefing(
+        self,
+        crypto: CryptoManager,
+        *,
+        rcept_no: str,
+        stock_code: str,
+        report_nm: str,
+        rcept_dt: str,
+        risk_level: str,
+        briefing: str,
+        issues_list: list[str],
+        qa_items: list[dict[str, str]],
+    ) -> None:
+        now = now_kst_str()
+        issues_json = json.dumps(issues_list, ensure_ascii=False)
+        qa_json = json.dumps(qa_items, ensure_ascii=False)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO disclosure_briefings (
+                    rcept_no, stock_code, report_nm, rcept_dt, risk_level,
+                    briefing_enc, issues_enc, qa_json_enc, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(rcept_no) DO UPDATE SET
+                    risk_level = excluded.risk_level,
+                    briefing_enc = excluded.briefing_enc,
+                    issues_enc = excluded.issues_enc,
+                    qa_json_enc = excluded.qa_json_enc,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    rcept_no,
+                    stock_code,
+                    report_nm,
+                    rcept_dt,
+                    risk_level,
+                    crypto.encrypt_str(briefing),
+                    crypto.encrypt_str(issues_json),
+                    crypto.encrypt_str(qa_json),
+                    now,
+                    now,
+                ),
+            )
+
+    def _decrypt_briefing_row(self, row: sqlite3.Row, crypto: CryptoManager) -> dict[str, Any]:
+        issues_raw = crypto.decrypt_str(row["issues_enc"])
+        qa_raw = crypto.decrypt_str(row["qa_json_enc"])
+        try:
+            issues = json.loads(issues_raw) if issues_raw else []
+        except json.JSONDecodeError:
+            issues = [issues_raw] if issues_raw else []
+        try:
+            qa_items = json.loads(qa_raw) if qa_raw else []
+        except json.JSONDecodeError:
+            qa_items = []
+        return {
+            "rcept_no": str(row["rcept_no"]),
+            "stock_code": str(row["stock_code"]),
+            "report_nm": str(row["report_nm"]),
+            "rcept_dt": str(row["rcept_dt"]),
+            "risk_level": str(row["risk_level"]),
+            "briefing": crypto.decrypt_str(row["briefing_enc"]),
+            "issues": issues,
+            "qa_items": qa_items,
+            "created_at": str(row["created_at"]),
+            "updated_at": str(row["updated_at"]),
+        }
+
+    def get_disclosure_briefing(
+        self, crypto: CryptoManager, rcept_no: str
+    ) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM disclosure_briefings WHERE rcept_no = ?",
+                (rcept_no,),
+            ).fetchone()
+        return self._decrypt_briefing_row(row, crypto) if row else None
+
+    def list_disclosure_briefings(
+        self, crypto: CryptoManager, stock_code: str, limit: int = MAX_PAGE_SIZE
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM disclosure_briefings
+                WHERE stock_code = ?
+                ORDER BY rcept_dt DESC, updated_at DESC
+                LIMIT ?
+                """,
+                (stock_code, clamp_limit(limit)),
+            ).fetchall()
+        return [self._decrypt_briefing_row(r, crypto) for r in rows]
+
+    # ------------------------------------------------------------------
     # Encrypted Vault Snapshot Export / Import (Cloud Persistence)
     # ------------------------------------------------------------------
     def export_vault_payload(self, crypto: CryptoManager) -> dict[str, Any]:
-        """아카이브·가이드라인·참고자료·설정을 안전하게 스냅샷 dict로 내보냅니다."""
+        """아카이브·가이드라인·참고자료·공시브리핑·설정을 안전하게 스냅샷 dict로 내보냅니다."""
         with self._connect() as conn:
             qa_rows = conn.execute("SELECT * FROM qa_archive ORDER BY id ASC").fetchall()
             gl_rows = conn.execute("SELECT * FROM guidelines ORDER BY key ASC").fetchall()
             doc_rows = conn.execute("SELECT * FROM reference_docs ORDER BY id ASC").fetchall()
             usage_rows = conn.execute("SELECT * FROM api_usage_logs ORDER BY id ASC").fetchall()
             setting_rows = conn.execute("SELECT * FROM app_settings ORDER BY key ASC").fetchall()
+            brief_rows = conn.execute("SELECT * FROM disclosure_briefings ORDER BY rcept_dt DESC").fetchall()
 
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "exported_at": now_kst_str(),
             "app_settings": [dict(r) for r in setting_rows],
             "qa_archive": [self._decrypt_archive_row(r, crypto) for r in qa_rows],
@@ -1019,6 +1272,7 @@ class OTRDatabase:
                 }
                 for r in doc_rows
             ],
+            "disclosure_briefings": [self._decrypt_briefing_row(r, crypto) for r in brief_rows],
             "api_usage_logs": [dict(r) for r in usage_rows],
         }
 
@@ -1026,12 +1280,19 @@ class OTRDatabase:
         self, payload: dict[str, Any], crypto: CryptoManager, replace_existing: bool = True
     ) -> dict[str, int]:
         """복호화된 스냅샷 payload를 재암호화하여 로컬 SQLite DB에 복원합니다."""
-        counts = {"qa_archive": 0, "guidelines": 0, "reference_docs": 0, "api_usage_logs": 0}
+        counts = {
+            "qa_archive": 0,
+            "guidelines": 0,
+            "reference_docs": 0,
+            "disclosure_briefings": 0,
+            "api_usage_logs": 0,
+        }
         with self._connect() as conn:
             if replace_existing:
                 conn.execute("DELETE FROM qa_archive")
                 conn.execute("DELETE FROM guidelines")
                 conn.execute("DELETE FROM reference_docs")
+                conn.execute("DELETE FROM disclosure_briefings")
                 conn.execute("DELETE FROM api_usage_logs")
 
             for s in payload.get("app_settings", []):
@@ -1112,6 +1373,35 @@ class OTRDatabase:
                     ),
                 )
                 counts["reference_docs"] += 1
+
+            for br in payload.get("disclosure_briefings", []):
+                conn.execute(
+                    """
+                    INSERT INTO disclosure_briefings (
+                        rcept_no, stock_code, report_nm, rcept_dt, risk_level,
+                        briefing_enc, issues_enc, qa_json_enc, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(rcept_no) DO UPDATE SET
+                        risk_level = excluded.risk_level,
+                        briefing_enc = excluded.briefing_enc,
+                        issues_enc = excluded.issues_enc,
+                        qa_json_enc = excluded.qa_json_enc,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        str(br["rcept_no"]),
+                        str(br.get("stock_code", "")),
+                        str(br.get("report_nm", "")),
+                        str(br.get("rcept_dt", "")),
+                        str(br.get("risk_level", "중간")),
+                        crypto.encrypt_str(str(br.get("briefing", ""))),
+                        crypto.encrypt_str(json.dumps(br.get("issues", []), ensure_ascii=False)),
+                        crypto.encrypt_str(json.dumps(br.get("qa_items", []), ensure_ascii=False)),
+                        str(br.get("created_at", now_kst_str())),
+                        str(br.get("updated_at", now_kst_str())),
+                    ),
+                )
+                counts["disclosure_briefings"] += 1
 
             for u in payload.get("api_usage_logs", []):
                 conn.execute(

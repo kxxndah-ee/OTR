@@ -65,6 +65,13 @@ class FollowupQAResultSchema(BaseModel):
     items: list[FollowupQAItemSchema] = Field(description="예상 후속 질문 Q&A 3~4건")
 
 
+class DisclosureBriefingSchema(BaseModel):
+    risk_level: Literal["높음", "중간", "낮음"] = Field(description="더벨·딜사이트 등 자본시장 매체 질의·이슈화 위험도")
+    briefing_summary: str = Field(description="홍보팀 내부 공유용 공시 핵심 팩트 브리핑 (3~5문장)")
+    key_issues: list[str] = Field(description="더벨·딜사이트 시각에서 문제가 되거나 기자 질의가 집중될 수 있는 쟁점 3~5개")
+    expected_qa: list[FollowupQAItemSchema] = Field(description="기자 예상 질의 및 팩트 기반 권장 답변 Q&A 3~5건")
+
+
 class PREngine:
     """Flash/Pro 이원화 언론 코멘트 및 공시 요약 엔진."""
 
@@ -322,6 +329,149 @@ class PREngine:
             actor_role=actor_role,
         )
         return [item.model_dump() for item in parsed.items], {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    # ------------------------------------------------------------------
+    # Flash 계층: 더벨·딜사이트 기사 스터디 요약
+    # ------------------------------------------------------------------
+    def synthesize_media_study(
+        self,
+        *,
+        articles: list[dict[str, Any]],
+        actor_role: str = "member",
+    ) -> tuple[str, dict[str, Any]]:
+        """수집된 더벨·딜사이트 기사를 분석해 당사 대상 자본시장 매체 스터디 프로파일을 생성합니다."""
+        self.cost_tracker.assert_within_budget()
+        flash_model, _ = self.get_models()
+        company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
+
+        article_lines = "\n".join(
+            f"- [{a.get('published_at', '-')}|{a.get('outlet', '')}] {a.get('title', '')} : {a.get('snippet', '')[:180]}"
+            for a in articles[:25]
+        )
+        system_instruction = (
+            f"{PROMPT_INJECTION_DEFENSE_RULES}\n\n"
+            f"당신은 {company_name} 홍보팀의 자본시장 전문지(더벨·딜사이트) 전담 미디어 애널리스트입니다. "
+            "제공된 최근 더벨·딜사이트 기사 목록만을 분석해 다음 4가지 항목으로 간결하게 정리하세요(총 700자 이내):\n"
+            "1) 반복 추적 중인 핵심 이슈(PF·유동성·원가율·수주·지배구조 등)\n"
+            "2) 기자들이 자주 파고드는 공시/재무 지표\n"
+            "3) 최근 논조 및 오독 위험 프레임\n"
+            "4) 향후 신규 공시(사업보고서·단일판매공급계약체결 등) 발생 시 선제 브리핑 포인트\n"
+            "기사에 없는 사실은 지어내지 마세요."
+        )
+        user_prompt = f"[{company_name} 관련 더벨·딜사이트 기사 목록]\n{article_lines or '(수집된 기사 없음 — 일반 건설·종합기업 취재 관점 요약)'}"
+
+        provider = self._get_provider()
+        resp = provider.generate_text(
+            model=flash_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+        )
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="flash",
+            model_id=resp.model_id,
+            task_type="media_study_synthesis",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return resp.text.strip(), {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    # ------------------------------------------------------------------
+    # Pro 계층: 신규 공시(사업보고서·단일판매공급계약체결 등) 이슈 브리핑 + 예상 Q&A
+    # ------------------------------------------------------------------
+    def generate_disclosure_briefing_and_qa(
+        self,
+        *,
+        disclosure: dict[str, Any],
+        disclosure_excerpt: str,
+        financials: list[dict[str, Any]],
+        media_study_context: str,
+        guidelines: dict[str, str],
+        actor_role: str = "member",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """
+        더벨·딜사이트 취재 문법과 스터디 결과를 반영해 신규/핵심 공시의
+        이슈 브리핑과 예상 기자 Q&A를 Pro 모델로 작성합니다.
+        """
+        self.cost_tracker.assert_within_budget()
+        _, pro_model = self.get_models()
+        company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
+        stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
+
+        fin_lines: list[str] = []
+        if financials:
+            grouped: dict[str, list[str]] = {}
+            for f in financials[:28]:
+                lbl = f"{f['period_label']} ({f['fs_div']})"
+                grouped.setdefault(lbl, []).append(f"{f['account_nm']}: {f['amount_display']}")
+            for lbl, vals in grouped.items():
+                fin_lines.append(f"- {lbl}: " + ", ".join(vals))
+        fin_block = "\n".join(fin_lines) if fin_lines else "- DB 내 재무 데이터 없음"
+
+        system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
+
+당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 공시 리스크 대응 및 자본시장 매체(더벨·딜사이트) 전담 브리핑 전문가입니다.
+제공된 공시 내용, 재무 데이터, 더벨·딜사이트 스터디 컨텍스트, 사내 홍보 가이드라인을 종합해
+신규 공시에서 이슈·문제가 되거나 날카로운 기자 질의가 들어올 수 있는 포인트를 선제 브리핑하고 예상 Q&A를 JSON으로 작성하세요.
+
+[절대 팩트·PR 가드레일]
+1. 공시 발췌문과 재무 DB에 없는 수치·계약 조건·미확정 계획은 절대 지어내지 말고 반드시 `[DB 내 근거 없음 - 내부 확인 필요]`라고 명시하세요.
+2. '탈주택'·'주택 축소' 같은 오독 프레임을 차단하고 '균형 잡힌 포트폴리오 다각화' 기조를 유지하세요.
+3. 특히 사업보고서/반기·분기보고서는 원가율·미청구공사·PF 우발채무·단기차입금 유동성·수주잔고 비중을,
+   단일판매·공급계약체결(및 정정공시)은 매출 대비 규모·발주처·수익성·기간연장/금액변동 사유를 중점 점검하세요.
+
+[회사 홍보 가이드라인]
+- 금지 표현:
+{guidelines.get('forbidden_expressions', '')}
+- 핵심 메시지:
+{guidelines.get('core_messages', '')}
+- 대응 기조:
+{guidelines.get('response_stance', '')}
+"""
+
+        raw_dt = str(disclosure.get("rcept_dt", ""))
+        dt_fmt = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
+        user_prompt = (
+            f"[분석 대상 공시]\n"
+            f"- 보고서명: {disclosure.get('report_nm', '')}\n"
+            f"- 접수일: {dt_fmt}\n"
+            f"- 공시유형: {disclosure.get('pblntf_ty', '')}\n"
+            f"- 감시 사유: {disclosure.get('watch_reason', '')}\n"
+            f"- DART 링크: {disclosure.get('dart_url', '')}\n\n"
+            f"[공시 원문 핵심 발췌]\n{disclosure_excerpt or '(원문 발췌 없음 — 공시명·재무 DB 기준으로 확인 필요 항목 중심 브리핑)'}\n\n"
+            f"[당사 최근 재무 요약]\n{fin_block}\n\n"
+            f"[더벨·딜사이트 취재 문법 및 최근 기사 스터디]\n{media_study_context}"
+        )
+
+        provider = self._get_provider()
+        resp = provider.generate_json(
+            model=pro_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            json_schema=DisclosureBriefingSchema.model_json_schema(),
+        )
+        parsed = DisclosureBriefingSchema.model_validate(resp.parsed_json)
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="pro",
+            model_id=resp.model_id,
+            task_type="disclosure_briefing_qa",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return parsed.model_dump(), {
             "model_id": resp.model_id,
             "input_tokens": resp.input_tokens,
             "output_tokens": resp.output_tokens,

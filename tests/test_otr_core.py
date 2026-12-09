@@ -16,6 +16,7 @@ from auth import LoginThrottleState, evaluate_login, is_session_expired
 from config import MAX_PAGE_SIZE, RuntimeSecrets
 from cost_tracker import BudgetHardCapError, CostTracker
 from database import OTRDatabase
+from media_study import build_media_study_context, classify_disclosure_watch
 from retriever import build_selective_context, local_analyze_query, match_similar_archives
 from security import (
     ENC_PREFIX,
@@ -73,6 +74,22 @@ class MockAIProvider(BaseAIProvider):
                         "source_name": "단일판매·공급계약체결",
                         "date_or_period": "2026-11-15",
                         "url_or_note": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261115000001",
+                    }
+                ],
+            }
+        elif "briefing_summary" in json_schema.get("properties", {}):
+            payload = {
+                "risk_level": "높음",
+                "briefing_summary": "단일판매·공급계약체결(정정) 공시로 계약기간 연장 사유와 수익성 질의가 예상됩니다.",
+                "key_issues": [
+                    "더벨 관점: 계약기간 연장이 착공 지연 또는 PF 지연 신호인지 확인 필요",
+                    "딜사이트 관점: 최근 매출액 대비 계약 비중 및 선급금 유무 확인",
+                ],
+                "expected_qa": [
+                    {
+                        "question": "계약기간 연장 사유가 분양 부진이나 PF 지연 때문인가요?",
+                        "recommended_answer": "공시 기재 사항 외 세부 사유는 [DB 내 근거 없음 - 내부 확인 필요]이며, 발주처 협의에 따라 일정을 합리적으로 조정하고 있습니다.",
+                        "caution": "확인되지 않은 공정률 수치 추정 금지",
                     }
                 ],
             }
@@ -318,6 +335,80 @@ def run_all_tests() -> None:
         )
         tracker.revoke_admin_override(actor_role="admin")
         assert tracker.is_hard_capped() is True
+
+        # 8. 더벨·딜사이트 스터디, 이슈 공시 분류, 공시 브리핑·예상 Q&A 암호화 및 볼트 복원 검증
+        w1, sev1, _ = classify_disclosure_watch("사업보고서 (2025.12)", "정기공시")
+        w2, sev2, rsn2 = classify_disclosure_watch("기재정정 단일판매ㆍ공급계약체결", "거래소공시")
+        w3, _, _ = classify_disclosure_watch("임원ㆍ주요주주특정증권등소유상황보고서", "지분공시")
+        assert w1 and sev1 == "높음"
+        assert w2 and sev2 == "높음" and "정정공시" in rsn2
+        assert w3 is False
+
+        added_m = db.upsert_media_articles(
+            "003070",
+            [
+                {
+                    "outlet": "더벨",
+                    "title": "코오롱글로벌, 비주택 수주 확대 속 PF 관리 주목",
+                    "snippet": "주택과 비주택 포트폴리오 전환 및 단기차입금 만기 대응 분석",
+                    "url": "https://example.com/thebell/1",
+                    "published_at": "2026-12-01",
+                },
+                {
+                    "outlet": "딜사이트",
+                    "title": "코오롱글로벌 사업보고서 원가율과 미청구공사 점검",
+                    "snippet": "공사미수금 및 수익성 개선 흐름 분석",
+                    "url": "https://example.com/dealsite/1",
+                    "published_at": "2026-12-02",
+                },
+            ],
+        )
+        assert added_m == 2
+        tracker.activate_admin_override(hours=24, actor_role="admin")
+        study_txt, _ = engine.synthesize_media_study(
+            articles=db.list_media_articles("003070"), actor_role="admin"
+        )
+        db.save_media_study_summary(crypto, study_txt, updated_by="admin")
+        assert db.get_media_study_summary(crypto) == study_txt
+
+        watch_rows, watch_total = db.search_disclosures("003070", only_watch=True, page=1, page_size=10)
+        assert watch_total == 45 and len(watch_rows) == 10 and watch_rows[0]["is_issue_watch"] == 1
+
+        media_ctx = build_media_study_context(db.list_media_articles("003070"), study_txt)
+        br_res, br_meta = engine.generate_disclosure_briefing_and_qa(
+            disclosure=watch_rows[0],
+            disclosure_excerpt="계약금액 2,500억원, 계약기간 변경",
+            financials=[],
+            media_study_context=media_ctx,
+            guidelines=db.get_guidelines(crypto),
+            actor_role="admin",
+        )
+        assert br_res["risk_level"] == "높음" and len(br_res["expected_qa"]) >= 1 and br_meta["cost_usd"] > 0
+
+        db.save_disclosure_briefing(
+            crypto,
+            rcept_no=watch_rows[0]["rcept_no"],
+            stock_code="003070",
+            report_nm=watch_rows[0]["report_nm"],
+            rcept_dt=watch_rows[0]["rcept_dt"],
+            risk_level=br_res["risk_level"],
+            briefing=br_res["briefing_summary"],
+            issues_list=br_res["key_issues"],
+            qa_items=br_res["expected_qa"],
+        )
+        raw_conn2 = sqlite3.connect(str(db_path))
+        raw_br = raw_conn2.execute(
+            "SELECT briefing_enc FROM disclosure_briefings WHERE rcept_no = ?",
+            (watch_rows[0]["rcept_no"],),
+        ).fetchone()
+        raw_conn2.close()
+        assert raw_br[0].startswith(ENC_PREFIX) and "단일판매" not in raw_br[0]
+
+        # 볼트 백업·복원에 공시 브리핑도 포함되는지 검증
+        enc_blob2 = sync_mgr.create_encrypted_backup_bytes()
+        restore_res2 = sync_mgr2.restore_encrypted_backup_bytes(enc_blob2, replace_existing=True)
+        assert restore_res2.ok and restore_res2.counts["disclosure_briefings"] == 1
+        assert db2.get_disclosure_briefing(crypto, watch_rows[0]["rcept_no"]) is not None
 
         # 감사 로그 기록 확인
         audits, audit_total = db.list_audit_logs(page=1, page_size=30)

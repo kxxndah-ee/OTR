@@ -19,6 +19,9 @@ from config import (
     DEFAULT_AI_PROVIDER,
     DEFAULT_COMPANY_NAME,
     DEFAULT_FLASH_MODEL,
+    DEFAULT_GUIDE_COMMENT,
+    DEFAULT_GUIDE_PRESS_RELEASE,
+    DEFAULT_GUIDE_PUSHBACK,
     DEFAULT_PRO_MODEL,
     DEFAULT_STOCK_CODE,
     RuntimeSecrets,
@@ -81,9 +84,10 @@ class PressReleaseSchema(BaseModel):
 
 
 class PushbackMaterialSchema(BaseModel):
-    strategy_summary: str = Field(description="부정 이슈 상쇄 및 긍정 프레임 전환 전략 요약 (2~4문장)")
-    headlines: list[str] = Field(description="밀어내기 자료 기사화용 제목 후보 3종")
-    body: str = Field(description="타깃 매체와 자료 성격에 맞춘 완성형 밀어내기 자료(긍정 기획기사/설명자료/브리핑노트) 본문")
+    strategy_summary: str = Field(description="부정 이슈 상쇄 및 포털 검색 상위 노출(밀어내기) 프레임 전환 전략 요약 (2~4문장)")
+    target_keywords: list[str] = Field(description="부정 기사보다 상단에 노출하기 위해 제목·리드문에 배치할 핵심 검색·대체 긍정 키워드 5~8개")
+    headlines: list[str] = Field(description="밀어내기 자료 기사화용 제목 후보 3종 (26~38자, 검색 키워드 앞쪽 배치)")
+    body: str = Field(description="타깃 매체와 자료 성격에 맞춘 완성형 밀어내기 자료 본문 (800~1,300자, 정보 밀도·신뢰도 최적화)")
     key_facts: list[str] = Field(description="기자 설득용 핵심 팩트 불릿 3~5개")
     defense_qa: list[FollowupQAItemSchema] = Field(description="밀어내기 자료 전달 시 기자가 던질 수 있는 예상 반문 및 방어 Q&A 2~4건")
     risk_warnings: list[str] = Field(description="역효과·무리한 반박·과장 표현 방지 체크포인트 2~4개")
@@ -248,29 +252,18 @@ class PREngine:
         company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
         stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
 
+        comment_guide = (guidelines.get("guide_comment") or "").strip() or DEFAULT_GUIDE_COMMENT
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
 당신은 {company_name}(종목코드 {stock_code}) 홍보팀(PR)의 시니어 대변인 겸 리스크 관리 전문가입니다.
-반드시 아래 [절대 팩트·공시·PR 코멘트 작성 가이드]와 [회사 홍보 가이드라인]을 엄수하여 JSON 형식으로만 응답하세요.
+반드시 아래 [코멘트 작성 가이드]와 [회사 홍보 가이드라인]을 엄수하여 JSON 형식으로만 응답하세요.
 출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
 
-[절대 팩트·공시·PR 코멘트 작성 가이드]
-1. 팩트 엄수 및 공정공시 준수:
-   - 제공된 [선별 공시·사업보고서 주석(Notes)·재무·아카이브·참고자료]에 없는 수치, 미확정 수주 금액,
-     미공개 실적 전망·목표치, 진행 중인 협상·소송 결과는 절대 지어내지 마세요.
-   - 근거가 없는 항목이 질의에 포함되면 반드시 `[DB 내 근거 없음 - 내부 확인 필요]`라고 명시하세요.
-   - 모든 수치 인용 시 기준 시점(예: "2025년 연결 기준", "2026년 3분기 말 기준")과 단위(억원·%)를 정확히 기재하세요.
-2. 사업보고서 주석(Notes) 정밀 반영:
-   - PF 우발채무·지급보증·채무인수·책임준공·미청구공사·단기차입금·소송·특수관계자 거래 질의 시
-     제공된 [선별 사업보고서·분기보고서 주석]의 세부 조건(약정 한도 vs 실제 대출 잔액, 브릿지론 vs 본PF 구분 등)을 정확히 반영하세요.
-3. 화자·문체·프레임 가드레일:
-   - 기사 인용에 바로 쓸 수 있도록 절제된 공식 문체("당사는 ~", "~추진하고 있습니다")를 사용하고 구어체·감정 표현을 배제하세요.
-   - '탈주택', '주택 철수/축소' 등 오독 프레임을 차단하고 '기존 사업의 선별적 관리와 비주택·신사업 확대를 통한 균형 잡힌 포트폴리오 다각화' 기조를 유지하세요.
-4. 3종 코멘트 역할 차별화:
-   - ① 기본형: 기자가 기사 본문에 바로 풀어쓸 수 있는 3~5문장 공식 설명(배경 -> 공시·주석 팩트 -> 대응 방향).
-   - ② 축약형: 단신·따옴표("...") 직접 인용용 1~2문장(70~130자 내외), 앞뒤 문맥이 잘려도 오독되지 않는 완결문.
-   - ③ 리스크 방어형: 비판·우려 기사 대응 시 감정적 반박 대신 '객관적 팩트 보완 + 리스크 통제 체계 + 중장기 건전성'을 차분히 제시.
-5. 인용 근거(⑤): 제공된 컨텍스트에 실제로 존재하는 공시명·주석 섹션·접수일·DART 원문 링크·재무 기준 시점만 기재하세요.
+[코멘트 작성 가이드]
+{comment_guide}
+
+[인용 근거 규칙]
+- 인용 근거(⑤)에는 제공된 컨텍스트에 실제로 존재하는 공시명·주석 섹션·접수일·DART 원문 링크·재무 기준 시점만 기재하세요.
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -544,27 +537,15 @@ class PREngine:
         company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
         stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
 
+        press_guide = (guidelines.get("guide_press_release") or "").strip() or DEFAULT_GUIDE_PRESS_RELEASE
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
 당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 시니어 보도자료 데스크 라이터입니다.
 실제 경제지·일간지 데스크와 출입기자가 별도 윤문 없이 기사화할 수 있는 수준의 한국어 기업 보도자료를 JSON으로 작성하세요.
 출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
 
-[보도자료 작성 전문 가이드]
-1. 역피라미드 신문 기사체 구조 엄수 (문체: '~했다', '~밝혔다', '~계획이다'):
-   - [1문단 리드문] 누가({company_name}), 언제, 무엇을, 얼마 규모로, 어떤 의미인지 2~3문장으로 완결.
-   - [2문단 팩트·수치 상세] 공시·사업보고서 주석·재무 DB에 근거한 구체적 계약 조건·규모·비율·배경 제시.
-   - [3문단 산업·전략 의미] 시장 맥락 속 당사의 경쟁력과 '균형 잡힌 포트폴리오 다각화' 의미 연결.
-   - [4문단 공식 인용문] `{company_name} 관계자는 "..."라고 말했다.` 형식의 자연스럽고 절제된 직접 인용 1~2문장.
-   - [5문단 향후 계획] 무리한 실적 약속을 피하고 실현 가능한 사업 추진 방향 제시.
-2. 과장·자화자찬 금지:
-   - 근거 없는 '최초·최고·압도적·혁신적·파격적·독보적' 같은 수식어와 광고성 미사여구를 배제하세요.
-   - 제공된 [사용자 입력 팩트]와 [공시·주석·재무 컨텍스트]에 없는 금액·비율·일정·목표치는 절대 지어내지 말고
-     반드시 `[DB 내 근거 없음 - 내부 확인 필요]`로 명시하세요.
-3. 헤드라인 3종 차별화 (각 28~42자 내외, 신문 제목 길이 준수):
-   - 1번: 스트레이트 팩트형 / 2번: 수치·성과 강조형 / 3번: 산업·비전 확장형.
-4. 공정공시·법무 자체 점검(risk_checklist):
-   - 미공시 실적 가이던스 노출 여부, 금지 표현('탈주택' 등) 사용 여부, 수치·단위·기준 시점 확인 항목을 반드시 포함하세요.
+[보도자료 작성 가이드]
+{press_guide}
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -620,34 +601,27 @@ class PREngine:
         context_bundle: RetrievedContextBundle,
         media_study_context: str,
         guidelines: dict[str, str],
+        negative_article_url: str = "",
+        negative_article_title: str = "",
+        auto_select_strengths: bool = True,
         actor_role: str = "member",
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """부정 이슈를 상쇄·전환하거나 팩트로 오해를 해소하는 홍보팀 밀어내기 자료를 Pro 모델로 작성합니다."""
+        """부정 기사보다 상단에 노출·전환할 수 있도록 설계된 홍보팀 밀어내기 자료를 Pro 모델로 작성합니다."""
         self.cost_tracker.assert_within_budget()
         _, pro_model = self.get_models()
         company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
         stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
 
+        pushback_guide = (guidelines.get("guide_pushback") or "").strip() or DEFAULT_GUIDE_PUSHBACK
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
-당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 위기관리·이슈 대응(밀어내기 자료) 전담 시니어 전략가입니다.
-부정 이슈나 비판 기사 노출 시 시선을 건설적 성과로 전환하거나, 오해·과장 프레임을 공시·사업보고서 주석 팩트로 차분히 상쇄할 수 있는
-실전 밀어내기 자료를 JSON으로 작성하세요. 출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 위기관리·이슈 대응(밀어내기 자료) 및 포털 뉴스 검색 상위 노출 전담 시니어 전략가입니다.
+부정 기사 노출 시 해당 기사보다 포털 검색 상단에 노출될 수 있도록 키워드·구조·정보밀도를 최적화하고,
+시선을 건설적 성과로 전환하거나 팩트로 오해를 상쇄하는 실전 밀어내기 자료를 JSON으로 작성하세요.
+출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
 
-[밀어내기 자료 작성 전문 가이드]
-1. 스트라이샌드 효과(부정 이슈 재확산) 원천 차단:
-   - 부정 이슈나 비판 매체명을 감정적으로 재인용·공격하지 마세요.
-2. 선택된 자료 성격({material_type})에 따른 구조 엄격 분기:
-   - [긍정 성과 확산형]: 부정 이슈를 본문에 직접 거론하지 않고, DB에서 확인된 확실한 긍정 팩트(비주택·하이테크 수주,
-     신사업 경쟁력, 안전·품질·ESG, 재무 건전성 관리 성과)를 타깃 매체({target_media}) 기획기사 톤으로 전면 배치.
-   - [팩트 중심 오해 해소형]: 감정적 반박 없이 `[시장 우려/오해] -> [공시·사업보고서 주석 기반 객관적 팩트] -> [당사 리스크 통제 현황]`의
-     건조하고 논리적인 3단 설명자료로 작성(특히 PF 한도 vs 실제 잔액, 브릿지론 vs 본PF 등 주석 세부 팩트 활용).
-   - [기자 백그라운드 브리핑 노트형]: 기자 통화·미팅 시 오프더레코드 설명에 바로 쓸 수 있는 핵심 논리 3~4개 포인트와
-     강조할 맥락/피해야 할 표현을 개조식으로 정리.
-3. 절대 팩트·프레임 가드레일:
-   - DB(공시·재무·사업보고서 주석·참고자료)에 없는 수치는 절대 지어내지 말고 `[DB 내 근거 없음 - 내부 확인 필요]`로 표기하세요.
-   - '탈주택'·'주택 축소' 오독 프레임을 차단하고 '균형 잡힌 포트폴리오 다각화' 및 선제적 리스크 관리 기조를 유지하세요.
-   - 4대 매체(더벨·딜사이트·한국경제·매일경제) 기자가 실제로 던질 날카로운 반문을 `defense_qa`에 대비하세요.
+[밀어내기 자료 작성 가이드 (상위 노출 알고리즘 포함)]
+{pushback_guide}
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -657,13 +631,27 @@ class PREngine:
 - 대응 기조:
 {guidelines.get('response_stance', '')}
 """
+        strength_policy = (
+            "DB 컨텍스트(최신 수주 공시·재무 강점·사업보고서 주석·참고자료)에서 긍정 강점을 적극 자동 선별해 결합"
+            if auto_select_strengths
+            else "사용자가 입력한 강조 메시지를 최우선으로 반영하고 DB는 팩트 검증용으로만 활용"
+        )
+        article_meta_block = ""
+        if negative_article_url or negative_article_title:
+            article_meta_block = (
+                f"- 대응 대상 부정 기사 제목: {negative_article_title or '(미지정)'}\n"
+                f"- 대응 대상 부정 기사 URL: {negative_article_url or '(미지정)'}\n"
+            )
+
         user_prompt = (
             f"[밀어내기 자료 작성 요청]\n"
-            f"- 상쇄/대응 대상 부정 이슈·우려 요지:\n\"\"\"\n{negative_issue}\n\"\"\"\n"
+            f"{article_meta_block}"
+            f"- 상쇄/대응 대상 이슈·부정 기사 요지:\n\"\"\"\n{negative_issue}\n\"\"\"\n"
             f"- 자료 성격: {material_type}\n"
             f"- 타깃 매체: {target_media}\n"
-            f"- 부각할 긍정 팩트·강점 포인트:\n\"\"\"\n{positive_angles or '(선별된 공시·재무·참고자료 내 긍정 팩트 우선 활용)'}\n\"\"\"\n\n"
-            f"[선별된 사내·공시·재무 컨텍스트]\n{context_bundle.formatted_context}\n\n"
+            f"- 강점 선별 방식: {strength_policy}\n"
+            f"- 강조 메시지:\n\"\"\"\n{positive_angles or '(없음)'}\n\"\"\"\n\n"
+            f"[선별된 사내·공시·사업보고서 주석·재무 컨텍스트]\n{context_bundle.formatted_context}\n\n"
             f"[4대 매체 취재 문법 참고]\n{media_study_context[:2500]}"
         )
 

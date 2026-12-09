@@ -122,6 +122,7 @@ class MockAIProvider(BaseAIProvider):
         elif "strategy_summary" in json_schema.get("properties", {}):
             payload = {
                 "strategy_summary": "부정 프레임을 직접 재확산하지 않고 공시된 비주택 수주 성과와 리스크 관리 역량으로 시선을 전환합니다.",
+                "target_keywords": ["코오롱글로벌", "하이테크 수주", "비주택", "포트폴리오 다각화", "내실 경영"],
                 "headlines": [
                     "코오롱글로벌, 비주택·하이테크 수주 확대와 선제적 리스크 관리 병행",
                     "포트폴리오 다각화로 체질 개선 나서는 코오롱글로벌",
@@ -486,14 +487,21 @@ def run_all_tests() -> None:
         pb_res, pb_meta = engine.generate_pushback_material(
             negative_issue="주택 경기 둔화 및 PF 우려 보도",
             material_type="긍정 성과 확산형 (포지티브 기획기사·보도자료)",
-            target_media="경제지 (한국경제·매일경제)",
+            target_media="전체",
             positive_angles="하이테크 수주 확대 및 내실 경영",
             context_bundle=ctx,
             media_study_context=media_ctx,
             guidelines=db.get_guidelines(crypto),
+            negative_article_url="https://example.com/news/1",
+            negative_article_title="주택 경기 둔화 우려",
+            auto_select_strengths=True,
             actor_role="admin",
         )
-        assert pb_res["strategy_summary"] and len(pb_res["defense_qa"]) >= 1 and pb_meta["cost_usd"] > 0
+        assert pb_res["strategy_summary"] and len(pb_res["target_keywords"]) >= 3 and len(pb_res["defense_qa"]) >= 1 and pb_meta["cost_usd"] > 0
+
+        # 관리자 작성 가이드 저장·복호화 검증
+        gl_loaded = db.get_guidelines(crypto)
+        assert "guide_comment" in gl_loaded and "guide_press_release" in gl_loaded and "guide_pushback" in gl_loaded
 
         # 9-2. 사업보고서 주석(Notes) 추출·DB 저장·선별 조회 반영 및 기사 팩트체크 검증
         from dart_client import extract_report_note_sections

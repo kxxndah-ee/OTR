@@ -28,7 +28,7 @@
 }
 
 .st-key-otr_top_banner [data-testid="stVerticalBlock"] {
-    gap: 0.35rem;
+    gap: 0.65rem !important;
 }
 
 .otr-brand-title {
@@ -44,36 +44,55 @@
     display: flex;
     justify-content: flex-end;
     width: 100%;
+    margin: 0 0 8px 0 !important;
+    padding: 0 !important;
 }
 
 .otr-company-pill {
-    display: inline-block;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 100%;
+    height: 34px;
+    min-height: 34px;
     text-align: center;
     background: rgba(255, 255, 255, 0.16);
     border: 1px solid rgba(255, 255, 255, 0.28);
     color: #FFFFFF;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
     font-weight: 600;
-    padding: 0.26rem 0.72rem;
+    padding: 0 0.85rem;
     border-radius: 999px;
-    line-height: 1.3;
+    line-height: 1;
+    white-space: nowrap;
     box-sizing: border-box;
 }
 
-/* 4번째 이미지와 동일한 반투명 pill 형태의 관리자 버튼 */
+/* 4번째 이미지와 동일한 반투명 pill 형태의 관리자 버튼 (겹침 방지 고정 높이) */
+.st-key-otr_header_admin_toggle {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
 .st-key-otr_header_admin_toggle button {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    max-height: 34px !important;
+    margin: 0 !important;
+    padding: 0 0.85rem !important;
     background: rgba(255, 255, 255, 0.16) !important;
     border: 1px solid rgba(255, 255, 255, 0.28) !important;
     color: #FFFFFF !important;
-    font-size: 0.78rem !important;
+    font-size: 0.8rem !important;
     font-weight: 600 !important;
-    padding: 0.26rem 0.72rem !important;
     border-radius: 999px !important;
-    min-height: 0 !important;
-    height: auto !important;
-    line-height: 1.3 !important;
+    line-height: 1 !important;
     box-shadow: none !important;
+    box-sizing: border-box !important;
 }
 
 .st-key-otr_header_admin_toggle button:hover {
@@ -83,10 +102,11 @@
 }
 
 .st-key-otr_header_admin_toggle button p {
-    font-size: 0.78rem !important;
+    font-size: 0.8rem !important;
     font-weight: 600 !important;
     color: #FFFFFF !important;
     margin: 0 !important;
+    line-height: 1 !important;
 }
 
 /* 기사 팩트체크 레드라인(취소선 + 빨간색 팩트) 스타일 */

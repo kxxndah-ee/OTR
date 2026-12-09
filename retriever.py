@@ -156,8 +156,9 @@ def local_analyze_query(query: str, issue_tag: str, tone: str) -> QueryAnalysis:
     years = sorted(set(re.findall(r"(20[1-3][0-9])", query)), reverse=True)
     quarters = sorted(set(re.findall(r"([1-4]분기|반기|연간|상반기|하반기)", query)))
 
-    high_risk_words = ("pf", "우발", "소송", "부실", "적자", "유동성", "사고", "하자", "제재", "압수", "부채", "워크아웃", "신용등급", "철수", "탈주택")
-    risk = "높음" if (tone == "비판·우려" or any(w in query.lower() for w in high_risk_words)) else ("보통" if tone == "중립" else "낮음")
+    high_risk_words = ("pf", "우발", "소송", "부실", "적자", "유동성", "사고", "하자", "제재", "압수", "부채", "워크아웃", "신용등급", "철수", "탈주택", "민원", "사건")
+    is_neg = tone in ("부정", "비판·우려")
+    risk = "높음" if (is_neg or any(w in query.lower() for w in high_risk_words)) else ("보통" if tone == "중립" else "낮음")
 
     return QueryAnalysis(
         keywords=keywords,

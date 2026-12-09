@@ -9,14 +9,18 @@ OTR (On The Record) 금융감독원 Open DART 연동 모듈.
 
 from __future__ import annotations
 
+import io
 import json
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 import pandas as pd
+import requests
 
 from config import DATA_DIR
 from database import KST, OTRDatabase, now_kst_str
@@ -157,8 +161,136 @@ def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
     cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+class _DirectOpenDartReader:
+    """
+    금융감독원 Open DART 공식 REST API 직접 호출 폴백 리더.
+    OpenDartReader 패키지 버전/모듈명 차이(Python 3.13 / Linux 대소문자 등)가 발생해도
+    동일한 list / finstate / document 인터페이스로 중단 없이 동작합니다.
+    """
+
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+        self._corp_map: dict[str, str] = {}
+
+    def _load_corp_codes(self) -> None:
+        if self._corp_map:
+            return
+        resp = requests.get(
+            "https://opendart.fss.or.kr/api/corpCode.xml",
+            params={"crtfc_key": self.api_key},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        # 오류 XML 응답 검사
+        if not resp.content.startswith(b"PK"):
+            try:
+                tree = ET.fromstring(resp.content)
+                msg = tree.findtext("message") or "Open DART corpCode 오류"
+                status = tree.findtext("status") or ""
+                raise ValueError(f"Open DART 오류({status}): {msg}")
+            except ET.ParseError as exc:
+                raise ValueError("Open DART 고유번호 ZIP 응답을 해석할 수 없습니다.") from exc
+
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+            xml_bytes = zf.read("CORPCODE.xml")
+        root = ET.fromstring(xml_bytes)
+        for item in root.findall("list"):
+            sc = (item.findtext("stock_code") or "").strip()
+            cc = (item.findtext("corp_code") or "").strip()
+            cn = (item.findtext("corp_name") or "").strip()
+            if sc and cc:
+                self._corp_map[sc] = cc
+            if cn and cc:
+                self._corp_map[cn] = cc
+
+    def find_corp_code(self, corp: str) -> str:
+        key = str(corp or "").strip()
+        if len(key) == 8 and key.isdigit():
+            return key
+        self._load_corp_codes()
+        cc = self._corp_map.get(key, "")
+        if not cc:
+            raise ValueError(f"Open DART에서 종목/기업 '{key}'의 고유번호를 찾을 수 없습니다.")
+        return cc
+
+    def list(self, corp: str, start: str, end: Optional[str] = None) -> pd.DataFrame:
+        corp_code = self.find_corp_code(corp)
+        bgn_de = re.sub(r"[^0-9]", "", str(start))[:8]
+        end_de = re.sub(r"[^0-9]", "", str(end or datetime.now(KST).strftime("%Y%m%d")))[:8]
+        url = "https://opendart.fss.or.kr/api/list.json"
+        all_rows: list[dict[str, Any]] = []
+        page_no = 1
+        while True:
+            resp = requests.get(
+                url,
+                params={
+                    "crtfc_key": self.api_key,
+                    "corp_code": corp_code,
+                    "bgn_de": bgn_de,
+                    "end_de": end_de,
+                    "last_reprt_at": "Y",
+                    "page_no": page_no,
+                    "page_count": 100,
+                },
+                timeout=20,
+            )
+            resp.raise_for_status()
+            jo = resp.json()
+            status = str(jo.get("status", ""))
+            if status == "013":  # 조회된 데이터 없음
+                break
+            if status != "000":
+                raise ValueError(f"Open DART 공시 조회 오류({status}): {jo.get('message', '')}")
+            rows = jo.get("list") or []
+            all_rows.extend(rows)
+            total_page = int(jo.get("total_page", 1))
+            if page_no >= total_page or page_no >= 20:
+                break
+            page_no += 1
+        return pd.DataFrame(all_rows)
+
+    def finstate(self, corp: str, bsns_year: str, reprt_code: str = "11011") -> pd.DataFrame:
+        corp_code = self.find_corp_code(corp)
+        resp = requests.get(
+            "https://opendart.fss.or.kr/api/fnlttSinglAcnt.json",
+            params={
+                "crtfc_key": self.api_key,
+                "corp_code": corp_code,
+                "bsns_year": str(bsns_year),
+                "reprt_code": str(reprt_code),
+            },
+            timeout=20,
+        )
+        resp.raise_for_status()
+        jo = resp.json()
+        if str(jo.get("status", "")) != "000" or "list" not in jo:
+            return pd.DataFrame()
+        return pd.DataFrame(jo["list"])
+
+    def document(self, rcept_no: str) -> str:
+        resp = requests.get(
+            "https://opendart.fss.or.kr/api/document.xml",
+            params={"crtfc_key": self.api_key, "rcept_no": str(rcept_no).strip()},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        if not resp.content.startswith(b"PK"):
+            return ""
+        with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+            names = sorted(zf.namelist())
+            if not names:
+                return ""
+            raw = zf.read(names[0])
+        for enc in ("utf-8", "euc-kr", "cp949"):
+            try:
+                return raw.decode(enc)
+            except UnicodeDecodeError:
+                continue
+        return raw.decode("utf-8", errors="ignore")
+
+
 class DartClient:
-    """OpenDartReader 래퍼."""
+    """OpenDartReader 래퍼 (미설치·버전 불일치 시 공식 Open DART REST API 자동 폴백)."""
 
     def __init__(self, api_key: Optional[str]):
         self.api_key = (api_key or "").strip()
@@ -168,9 +300,12 @@ class DartClient:
         if not self.api_key:
             raise ValueError("DART_API_KEY가 설정되지 않았습니다.")
         if self._dart is None:
-            import OpenDartReader
+            try:
+                import OpenDartReader
 
-            self._dart = OpenDartReader(self.api_key)
+                self._dart = OpenDartReader(self.api_key)
+            except Exception:
+                self._dart = _DirectOpenDartReader(self.api_key)
         return self._dart
 
     def fetch_disclosure_excerpt(

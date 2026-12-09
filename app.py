@@ -405,30 +405,6 @@ if render_top_header_with_admin_button(company_name, stock_code, admin_open):
 if st.session_state.get("show_admin_panel", False):
     st.subheader("관리자 설정 · 가이드라인 · 보안 및 비용 관리")
 
-    st.markdown("#### 월 $10 API 예산 및 토큰 사용 현황")
-    render_budget_gauge(budget_status, compact=False)
-    if budget_status.by_model:
-        st.dataframe(
-            pd.DataFrame(budget_status.by_model).rename(
-                columns={
-                    "model_tier": "계층",
-                    "model_id": "모델 ID",
-                    "calls": "호출 수",
-                    "input_tokens": "입력 토큰",
-                    "output_tokens": "출력 토큰",
-                    "cost_usd": "추정 비용(USD)",
-                }
-            ),
-            use_container_width=True,
-            hide_index=True,
-        )
-    recent_usage = db.list_recent_usage_logs(limit=MAX_PAGE_SIZE)
-    if recent_usage:
-        with st.expander(f"최근 API 호출 로그 (최대 {MAX_PAGE_SIZE}건)", expanded=False):
-            st.dataframe(pd.DataFrame(recent_usage), use_container_width=True, hide_index=True)
-
-    st.divider()
-
     if render_admin_reauth_gate(
         db,
         secrets,
@@ -584,6 +560,27 @@ if st.session_state.get("show_admin_panel", False):
                     cost_tracker.revoke_admin_override(actor_role="admin")
                     st.info("하드캡 자동 차단 정책이 다시 활성화되었습니다.")
                     st.rerun()
+
+            if budget_status.by_model:
+                st.markdown("##### 모델별 월간 토큰 사용 내역")
+                st.dataframe(
+                    pd.DataFrame(budget_status.by_model).rename(
+                        columns={
+                            "model_tier": "계층",
+                            "model_id": "모델 ID",
+                            "calls": "호출 수",
+                            "input_tokens": "입력 토큰",
+                            "output_tokens": "출력 토큰",
+                            "cost_usd": "추정 비용(USD)",
+                        }
+                    ),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            recent_usage = db.list_recent_usage_logs(limit=MAX_PAGE_SIZE)
+            if recent_usage:
+                st.markdown(f"##### 최근 API 호출 로그 (최대 {MAX_PAGE_SIZE}건)")
+                st.dataframe(pd.DataFrame(recent_usage), use_container_width=True, hide_index=True)
 
         # (C) 전체 데이터 엑셀(.xlsx) 내보내기
         with st.expander("전체 데이터 엑셀(.xlsx) 내보내기", expanded=False):

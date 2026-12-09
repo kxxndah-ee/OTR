@@ -733,7 +733,7 @@ tab_comment, tab_press, tab_pushback, tab_factcheck, tab_archive, tab_db = st.ta
         "3. 밀어내기",
         "4. 팩트체크",
         "5. 아카이브",
-        "6. 데이터",
+        "6. 데이터 업로드",
     ]
 )
 

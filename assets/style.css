@@ -13,62 +13,67 @@
     --otr-muted: #475569;
 }
 
-/* 상단 브랜드 헤더 (컨테이너 기반 — 코오롱글로벌 pill 아래 동일 모양 관리자 버튼) */
+/* 상단 브랜드 헤더 (좌측 OTR · 우측 반투명 pill 관리자 버튼 — 수직 정중앙 정렬) */
 .st-key-otr_top_banner {
     background: linear-gradient(135deg, #0F2942 0%, #1B4F72 100%);
     color: #FFFFFF;
-    padding: 0.95rem 1.2rem;
+    padding: 0.9rem 1.25rem !important;
     border-radius: 14px;
     margin-bottom: 0.9rem;
     box-shadow: 0 6px 20px rgba(15, 41, 66, 0.14);
+    gap: 0 !important;
+}
+
+.st-key-otr_top_banner [data-testid="stVerticalBlock"],
+.st-key-otr_top_banner [data-testid="stElementContainer"],
+.st-key-otr_top_banner [data-testid="stMarkdown"],
+.st-key-otr_top_banner [data-testid="stMarkdownContainer"],
+.st-key-otr_top_banner .stButton {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    gap: 0 !important;
+    min-height: 0 !important;
 }
 
 .st-key-otr_top_banner [data-testid="stHorizontalBlock"] {
-    align-items: center;
-}
-
-.st-key-otr_top_banner [data-testid="stVerticalBlock"] {
-    gap: 0.65rem !important;
-}
-
-.otr-brand-title {
-    font-size: 1.32rem;
-    font-weight: 800;
-    letter-spacing: -0.01em;
-    margin: 0;
-    color: #FFFFFF;
-    line-height: 1.25;
-}
-
-.otr-pill-wrap {
-    display: flex;
-    justify-content: flex-end;
-    width: 100%;
-    margin: 0 0 8px 0 !important;
+    align-items: center !important;
+    margin: 0 !important;
     padding: 0 !important;
 }
 
-.otr-company-pill {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 34px;
-    min-height: 34px;
-    text-align: center;
-    background: rgba(255, 255, 255, 0.16);
-    border: 1px solid rgba(255, 255, 255, 0.28);
-    color: #FFFFFF;
-    font-size: 0.8rem;
-    font-weight: 600;
-    padding: 0 0.85rem;
-    border-radius: 999px;
-    line-height: 1;
-    white-space: nowrap;
-    box-sizing: border-box;
+.st-key-otr_top_banner [data-testid="stColumn"] {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    margin: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
 }
 
-/* 4번째 이미지와 동일한 반투명 pill 형태의 관리자 버튼 (길이 절반 · 우측 정렬 · 겹침 방지) */
+.otr-brand-title {
+    display: flex !important;
+    align-items: center !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    font-size: 1.32rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #FFFFFF;
+    line-height: 1 !important;
+}
+
+.otr-brand-title span {
+    display: inline-block;
+    line-height: 1 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+/* 반투명 pill 형태의 관리자 버튼 (우측 정렬 · OTR 타이틀과 동일 높이 34px) */
 .st-key-otr_header_admin_toggle {
     margin: 0 !important;
     padding: 0 !important;

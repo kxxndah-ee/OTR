@@ -40,10 +40,10 @@ def render_top_header_with_admin_button(
     clicked = False
 
     with st.container(key="otr_top_banner"):
-        col_left, col_right = st.columns([3.0, 1.0])
+        col_left, col_right = st.columns([3.0, 1.0], vertical_alignment="center")
         with col_left:
             st.markdown(
-                f'<div class="otr-brand-title">{html.escape(APP_NAME)}</div>',
+                f'<div class="otr-brand-title"><span>{html.escape(APP_NAME)}</span></div>',
                 unsafe_allow_html=True,
             )
         with col_right:

@@ -167,9 +167,12 @@ def run_initial_bootstrap_once() -> None:
 
     sc = db.get_setting("stock_code", DEFAULT_STOCK_CODE)
     cn = db.get_setting("company_name", DEFAULT_COMPANY_NAME)
-    full_loaded = db.get_setting(f"full_history_loaded_{sc}", "") == "1"
-    if (not full_loaded) or db.count_disclosures(sc) == 0 or db.count_financials(sc) == 0:
-        with st.spinner(f"{cn}({sc}) 전체 기간 공시 및 5개년 재무 데이터를 구축하는 중..."):
+    if db.count_disclosures(sc) == 0 or db.count_financials(sc) == 0:
+        from dart_client import load_public_dart_cache
+
+        load_public_dart_cache(db, sc)
+    if db.count_disclosures(sc) == 0 or db.count_financials(sc) == 0:
+        with st.spinner(f"{cn}({sc}) 초기 공시·재무 데이터를 불러오는 중..."):
             report = dart_client.bootstrap_if_empty(db, sc, cn)
             if report.ok and (report.inserted_disclosures or report.updated_financial_rows):
                 st.toast(report.message)

@@ -794,15 +794,17 @@ class DartClient:
         stock_code: str,
         company_name: str,
     ) -> DartSyncReport:
-        """최초 실행 시 공개 캐시 로드 후 전체 기간(1999~현재) 공시 및 5개년 재무를 자동 구축합니다."""
-        if db.count_disclosures(stock_code) == 0:
+        """
+        최초 실행 시 공개 캐시(data/dart_public_cache.json)를 0.1초 만에 즉시 로드합니다.
+        캐시에도 데이터가 전혀 없을 때만 Open DART 실시간 수집을 수행해 접속 지연을 방지합니다.
+        """
+        if db.count_disclosures(stock_code) == 0 or db.count_financials(stock_code) == 0:
             load_public_dart_cache(db, stock_code)
 
-        full_loaded = db.get_setting(f"full_history_loaded_{stock_code}", "") == "1"
-        need_full = (not full_loaded) or (db.count_disclosures(stock_code) == 0)
+        need_disclosures = db.count_disclosures(stock_code) == 0
         need_financials = db.count_financials(stock_code) == 0
-        if not need_full and not need_financials:
-            return DartSyncReport(ok=True, message="전체 기간 공시 및 재무 DB가 이미 준비되어 있습니다.")
+        if not need_disclosures and not need_financials:
+            return DartSyncReport(ok=True, message="공시 및 재무 캐시 로드 완료")
 
         if not self.api_key:
             return DartSyncReport(
@@ -814,7 +816,7 @@ class DartClient:
             inserted = 0
             fetched = 0
             fin_count = 0
-            if need_full:
+            if need_disclosures:
                 items = self.fetch_all_history_disclosures(stock_code, company_name, start_year=1999)
                 fetched = len(items)
                 inserted = db.upsert_disclosures(items)
@@ -829,7 +831,7 @@ class DartClient:
                 inserted_disclosures=inserted,
                 total_fetched_disclosures=fetched,
                 updated_financial_rows=fin_count,
-                message=f"전체 기간 공시 DB 구축 완료: 총 {fetched}건(신규 {inserted}건), 재무 {fin_count}행",
+                message=f"초기 공시 DB 구축 완료: 총 {fetched}건(신규 {inserted}건), 재무 {fin_count}행",
             )
         except Exception as exc:
             return DartSyncReport(ok=False, message=f"초기 Auto-Bootstrap 실패: {exc}")

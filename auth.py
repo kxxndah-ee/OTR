@@ -218,54 +218,14 @@ def require_auth(db: OTRDatabase, secrets: RuntimeSecrets) -> str:
             st.session_state["auth_last_activity"] = now
             return str(st.session_state.get("auth_role", "member"))
 
-    # 미인증 상태: 사이드바 숨김 + 로그인 카드만 단독 렌더링 후 st.stop()
+    # 미인증 상태: 사이드바 숨김 + 비밀번호 로그인 폼만 단독 렌더링 후 st.stop()
     st.markdown(
         """
         <style>
         [data-testid="stSidebar"], [data-testid="collapsedControl"] {
             display: none !important;
         }
-        .otr-login-card {
-            max-width: 440px;
-            margin: 2.5rem auto 1rem auto;
-            padding: 2rem 1.75rem 1.5rem 1.75rem;
-            background: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-radius: 16px;
-            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
-        }
-        .otr-login-badge {
-            display: inline-block;
-            font-size: 0.72rem;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            color: #1B4F72;
-            background: #EBF5FB;
-            padding: 0.25rem 0.65rem;
-            border-radius: 999px;
-            margin-bottom: 0.75rem;
-        }
-        .otr-login-title {
-            font-size: 1.55rem;
-            font-weight: 800;
-            color: #0F172A;
-            margin: 0 0 0.35rem 0;
-        }
-        .otr-login-sub {
-            font-size: 0.9rem;
-            color: #475569;
-            margin: 0;
-        }
         </style>
-        <div class="otr-login-card">
-            <div class="otr-login-badge">PR RISK &amp; FACT DESK</div>
-            <div class="otr-login-title">"""
-        + APP_NAME
-        + """</div>
-            <p class="otr-login-sub">"""
-        + APP_TAGLINE
-        + """</p>
-        </div>
         """,
         unsafe_allow_html=True,
     )

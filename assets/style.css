@@ -68,22 +68,25 @@
     box-sizing: border-box;
 }
 
-/* 4번째 이미지와 동일한 반투명 pill 형태의 관리자 버튼 (겹침 방지 고정 높이) */
+/* 4번째 이미지와 동일한 반투명 pill 형태의 관리자 버튼 (길이 절반 · 우측 정렬 · 겹침 방지) */
 .st-key-otr_header_admin_toggle {
     margin: 0 !important;
     padding: 0 !important;
+    width: 100% !important;
 }
 
+.st-key-otr_header_admin_toggle [data-testid="stBaseButton-secondary"],
 .st-key-otr_header_admin_toggle button {
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
-    width: 100% !important;
+    width: 50% !important;
+    min-width: 82px !important;
     height: 34px !important;
     min-height: 34px !important;
     max-height: 34px !important;
-    margin: 0 !important;
-    padding: 0 0.85rem !important;
+    margin: 0 0 0 auto !important;
+    padding: 0 0.75rem !important;
     background: rgba(255, 255, 255, 0.16) !important;
     border: 1px solid rgba(255, 255, 255, 0.28) !important;
     color: #FFFFFF !important;

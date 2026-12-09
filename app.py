@@ -2306,9 +2306,9 @@ with tab_db:
                     st.link_button("DART 원문 보기", d["dart_url"], use_container_width=True)
                 with bc2:
                     brief_btn_lbl = (
-                        "브리핑·예상 Q&A 재생성 (Pro)"
+                        "이슈브리핑 및 예상 Q&A 재생성"
                         if saved_brief
-                        else "이슈 브리핑 & 예상 Q&A 작성 (Pro)"
+                        else "이슈브리핑 및 예상 Q&A"
                     )
                     if st.button(
                         brief_btn_lbl,

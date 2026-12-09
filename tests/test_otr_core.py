@@ -77,6 +77,27 @@ class MockAIProvider(BaseAIProvider):
                     }
                 ],
             }
+        elif "correction_request_draft" in json_schema.get("properties", {}):
+            payload = {
+                "overall_summary": "기사의 영업이익 수치와 탈주택 표현 2건이 당사 공시 및 주석과 불일치합니다.",
+                "correction_request_draft": "보도된 2025년 영업이익 수치와 사업 방향 표현에 대해 당사 공시 및 사업보고서 주석 기준 팩트를 전달드립니다.",
+                "items": [
+                    {
+                        "original_phrase": "영업이익이 500억원 적자를 기록했다",
+                        "corrected_fact": "2025년 연결 기준 영업이익은 공시 수치를 기준으로 확인 필요 (DB 내 근거 없음 - 내부 확인 필요)",
+                        "source": "2025 사업보고서 주석",
+                        "severity": "수치·사실 오류",
+                        "explanation": "기사의 적자 수치가 당사 재무제표와 불일치합니다.",
+                    },
+                    {
+                        "original_phrase": "사실상 탈주택을 선언했다",
+                        "corrected_fact": "주택 선별 관리와 비주택 확대를 병행하는 균형 잡힌 포트폴리오 다각화 기조",
+                        "source": "당사 공식 홍보 가이드라인",
+                        "severity": "과장·오독 프레임",
+                        "explanation": "기존 사업 축소 프레임은 사실과 다릅니다.",
+                    },
+                ],
+            }
         elif "subheadlines" in json_schema.get("properties", {}):
             payload = {
                 "headlines": [
@@ -473,6 +494,47 @@ def run_all_tests() -> None:
             actor_role="admin",
         )
         assert pb_res["strategy_summary"] and len(pb_res["defense_qa"]) >= 1 and pb_meta["cost_usd"] > 0
+
+        # 9-2. 사업보고서 주석(Notes) 추출·DB 저장·선별 조회 반영 및 기사 팩트체크 검증
+        from dart_client import extract_report_note_sections
+
+        sample_xml = (
+            "<DOCUMENT><TITLE>사업보고서</TITLE>"
+            "<P>연결재무제표 주석 28. 우발부채와 약정사항: 당사의 PF 지급보증 및 책임준공 약정 한도는 1조 2,000억원이며 실제 대출 잔액은 별도 관리 중입니다.</P>"
+            "<P>주석 14. 건설계약 및 미청구공사: 하이테크 및 비주택 수주잔고 확대가 진행 중입니다.</P>"
+            "</DOCUMENT>"
+        )
+        note_secs = extract_report_note_sections([sample_xml], "사업보고서 (2025.12)")
+        assert len(note_secs) >= 2
+        saved_n = db.upsert_disclosure_notes(
+            rcept_no="20260331000001",
+            stock_code="003070",
+            report_nm="사업보고서 (2025.12)",
+            rcept_dt="20260331",
+            sections=note_secs,
+        )
+        assert saved_n >= 2 and db.count_disclosure_notes("003070") >= 2
+
+        ctx_with_notes = build_selective_context(
+            db,
+            crypto,
+            stock_code="003070",
+            query="PF 지급보증 책임준공 우발부채",
+            issue_tag="리스크·이슈",
+            analysis=local_analyze_query("PF 지급보증 책임준공 우발부채", "리스크·이슈", "비판·우려"),
+            decrypted_archives=all_arch,
+        )
+        assert len(ctx_with_notes.disclosure_notes) >= 1
+        assert "우발부채" in ctx_with_notes.formatted_context
+
+        fc_res, fc_meta = engine.fact_check_article(
+            article_title="코오롱글로벌 실적 점검",
+            article_body="코오롱글로벌은 지난해 영업이익이 500억원 적자를 기록했다. 업계에서는 사실상 탈주택을 선언했다 평가한다.",
+            context_bundle=ctx_with_notes,
+            guidelines=db.get_guidelines(crypto),
+            actor_role="admin",
+        )
+        assert len(fc_res["items"]) == 2 and fc_meta["cost_usd"] > 0
 
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re

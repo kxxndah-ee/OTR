@@ -118,7 +118,7 @@ def main() -> int:
                     rno = d["rcept_no"]
                     if db.get_disclosure_briefing(crypto, rno) is not None:
                         continue
-                    excerpt = dart.fetch_disclosure_excerpt(rno, d["report_nm"])
+                    excerpt = dart.fetch_disclosure_excerpt(rno, d["report_nm"], db=db)
                     br_res, _ = engine.generate_disclosure_briefing_and_qa(
                         disclosure=d,
                         disclosure_excerpt=excerpt,

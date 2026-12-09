@@ -125,6 +125,21 @@ class OTRDatabase:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS disclosure_notes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    rcept_no TEXT NOT NULL,
+                    stock_code TEXT NOT NULL,
+                    report_nm TEXT NOT NULL,
+                    rcept_dt TEXT NOT NULL,
+                    section_title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    char_count INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(rcept_no, section_title)
+                );
+                CREATE INDEX IF NOT EXISTS idx_disclosure_notes_stock
+                    ON disclosure_notes (stock_code, rcept_dt DESC);
+
                 CREATE TABLE IF NOT EXISTS financials (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     stock_code TEXT NOT NULL,
@@ -569,6 +584,129 @@ class OTRDatabase:
                 tuple(params),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------
+    # Disclosure Notes (사업보고서·반기·분기보고서 주석 및 핵심 공시 원문)
+    # ------------------------------------------------------------------
+    def count_disclosure_notes(self, stock_code: Optional[str] = None) -> int:
+        with self._connect() as conn:
+            if stock_code:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM disclosure_notes WHERE stock_code = ?",
+                    (stock_code,),
+                ).fetchone()
+            else:
+                row = conn.execute("SELECT COUNT(*) AS cnt FROM disclosure_notes").fetchone()
+            return int(row["cnt"]) if row else 0
+
+    def has_disclosure_notes(self, rcept_no: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM disclosure_notes WHERE rcept_no = ? LIMIT 1",
+                (rcept_no,),
+            ).fetchone()
+            return row is not None
+
+    def upsert_disclosure_notes(
+        self,
+        *,
+        rcept_no: str,
+        stock_code: str,
+        report_nm: str,
+        rcept_dt: str,
+        sections: list[tuple[str, str]],
+    ) -> int:
+        if not sections:
+            return 0
+        now = now_kst_str()
+        saved = 0
+        with self._connect() as conn:
+            for title, content in sections:
+                sec_title = str(title).strip()[:160]
+                sec_body = str(content).strip()
+                if not sec_title or not sec_body:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO disclosure_notes (
+                        rcept_no, stock_code, report_nm, rcept_dt,
+                        section_title, content, char_count, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(rcept_no, section_title) DO UPDATE SET
+                        content = excluded.content,
+                        char_count = excluded.char_count,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        rcept_no,
+                        stock_code,
+                        report_nm,
+                        rcept_dt,
+                        sec_title,
+                        sec_body,
+                        len(sec_body),
+                        now,
+                    ),
+                )
+                saved += 1
+        return saved
+
+    def get_disclosure_notes_by_rcept(self, rcept_no: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT rcept_no, stock_code, report_nm, rcept_dt, section_title, content, char_count
+                FROM disclosure_notes
+                WHERE rcept_no = ?
+                ORDER BY id ASC
+                """,
+                (rcept_no,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def search_disclosure_notes_for_retrieval(
+        self,
+        stock_code: str,
+        keywords: list[str],
+        years: list[str],
+        limit: int = 5,
+    ) -> list[dict[str, Any]]:
+        """질의 키워드·연도와 일치하는 사업보고서 주석(Notes) 및 공시 원문 섹션 상위 N건을 선별 조회합니다."""
+        safe_limit = clamp_limit(limit)
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT rcept_no, stock_code, report_nm, rcept_dt, section_title, content
+                FROM disclosure_notes
+                WHERE stock_code = ?
+                ORDER BY rcept_dt DESC, id ASC
+                LIMIT 250
+                """,
+                (stock_code,),
+            ).fetchall()
+
+        clean_kws = [k.strip().lower() for k in keywords if k and len(k.strip()) >= 2]
+        clean_years = [str(y).strip() for y in years if str(y).strip().isdigit()]
+        scored: list[tuple[float, dict[str, Any]]] = []
+
+        for idx, row in enumerate(rows):
+            d = dict(row)
+            title_low = f"{d['report_nm']} {d['section_title']}".lower()
+            body_low = d["content"].lower()
+            score = 0.0
+            for kw in clean_kws:
+                if kw in title_low:
+                    score += 5.0
+                elif kw in body_low:
+                    score += 2.5
+            if clean_years and any(d["rcept_dt"].startswith(y) or y in d["report_nm"] for y in clean_years):
+                score += 2.0
+            if score > 0 or not clean_kws:
+                recency = max(0.0, 1.0 - idx * 0.005)
+                scored.append((score + recency, d))
+
+        scored.sort(key=lambda pair: (pair[0], pair[1]["rcept_dt"]), reverse=True)
+        return [d for _, d in scored[:safe_limit]]
 
     # ------------------------------------------------------------------
     # QA Archive (Encrypted at Rest)

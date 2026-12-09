@@ -174,6 +174,7 @@ def local_analyze_query(query: str, issue_tag: str, tone: str) -> QueryAnalysis:
 class RetrievedContextBundle:
     analysis: QueryAnalysis
     disclosures: list[dict[str, Any]] = field(default_factory=list)
+    disclosure_notes: list[dict[str, Any]] = field(default_factory=list)
     financials: list[dict[str, Any]] = field(default_factory=list)
     archive_snippets: list[dict[str, Any]] = field(default_factory=list)
     reference_snippets: list[dict[str, Any]] = field(default_factory=list)
@@ -225,6 +226,8 @@ def build_selective_context(
     관련 공시 상위 5건(축소 시 3건) + 해당 기간 핵심 재무 + 관련 아카이브·참고자료 스니펫만 압축 추출합니다.
     """
     disc_limit = 3 if compact_mode else 5
+    note_limit = 2 if compact_mode else 5
+    note_chars = 650 if compact_mode else 1300
     arch_limit = 1 if compact_mode else 2
     ref_limit = 2 if compact_mode else 3
     snippet_chars = 350 if compact_mode else 700
@@ -236,6 +239,24 @@ def build_selective_context(
         years=analysis.years,
         limit=disc_limit,
     )
+
+    # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별
+    raw_notes = db.search_disclosure_notes_for_retrieval(
+        stock_code=stock_code,
+        keywords=analysis.keywords,
+        years=analysis.years,
+        limit=note_limit,
+    )
+    disclosure_notes: list[dict[str, Any]] = [
+        {
+            "rcept_no": n["rcept_no"],
+            "report_nm": n["report_nm"],
+            "rcept_dt": n["rcept_dt"],
+            "section_title": n["section_title"],
+            "snippet": _extract_relevant_snippet(n["content"], analysis.keywords, max_chars=note_chars),
+        }
+        for n in raw_notes
+    ]
 
     # 2) 해당 기간 핵심 재무 선별 (연도 미지정 시 최근 3개년 또는 축소 모드 2개년)
     cur_yr = datetime.now(KST).year
@@ -305,6 +326,15 @@ def build_selective_context(
     else:
         lines.append("- 관련 공시 데이터 없음")
 
+    lines.append("\n### [선별 사업보고서·분기보고서 주석(Notes) 및 공시 원문]")
+    if disclosure_notes:
+        for n in disclosure_notes:
+            ndt = n["rcept_dt"]
+            ndt_fmt = f"{ndt[:4]}-{ndt[4:6]}-{ndt[6:8]}" if len(ndt) == 8 else ndt
+            lines.append(f"- [{ndt_fmt} | {n['report_nm']} | {n['section_title']}]\n  {n['snippet']}")
+    else:
+        lines.append("- 저장된 주석 데이터 없음 (Data Upload 및 이슈 브리핑 탭에서 DART 동기화 시 자동 구축)")
+
     lines.append("\n### [선별 핵심 재무 데이터]")
     if financials:
         grouped: dict[str, list[str]] = {}
@@ -340,6 +370,7 @@ def build_selective_context(
     return RetrievedContextBundle(
         analysis=analysis,
         disclosures=disclosures,
+        disclosure_notes=disclosure_notes,
         financials=financials,
         archive_snippets=archive_snippets,
         reference_snippets=reference_snippets,

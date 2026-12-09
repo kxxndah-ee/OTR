@@ -34,37 +34,78 @@ def render_top_header_with_admin_button(
     admin_open: bool,
 ) -> bool:
     """
-    상단 헤더에 OTR 브랜드, 대상 기업명(종목코드), 그리고 바로 옆에 클릭 가능한
-    [관리자] 버튼을 배치합니다. 버튼 클릭 시 True를 반환합니다.
+    상단 네이비 헤더 안에 좌측 OTR 브랜드, 우측 상단 '기업명 (종목코드)' pill,
+    그리고 바로 아래에 동일한 반투명 pill 모양의 [관리자] 버튼을 배치합니다.
     """
     safe_company = html.escape(company_name)
     safe_code = html.escape(stock_code)
+    clicked = False
 
-    st.markdown(
-        f"""
-        <div class="otr-header">
-            <div class="otr-header-top">
-                <div class="otr-brand-title">{html.escape(APP_NAME)}</div>
-                <div>
-                    <span class="otr-company-pill">{safe_company} ({safe_code})</span>
-                </div>
-            </div>
-            <div class="otr-brand-sub">{html.escape(APP_TAGLINE)}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    with st.container(key="otr_top_banner"):
+        col_left, col_right = st.columns([2.6, 1.4])
+        with col_left:
+            st.markdown(
+                f'<div class="otr-brand-title">{html.escape(APP_NAME)}</div>',
+                unsafe_allow_html=True,
+            )
+        with col_right:
+            st.markdown(
+                f'<div class="otr-pill-wrap"><span class="otr-company-pill">{safe_company} ({safe_code})</span></div>',
+                unsafe_allow_html=True,
+            )
+            btn_label = "업무 화면" if admin_open else "관리자"
+            clicked = st.button(btn_label, key="otr_header_admin_toggle", use_container_width=True)
 
-    hc1, hc2, hc3 = st.columns([2.2, 1.4, 1.0])
-    with hc1:
-        st.caption(f"대상 기업: {company_name} ({stock_code})")
-    with hc2:
-        mode_text = "현재 화면: 관리자 설정" if admin_open else "현재 화면: 홍보 업무"
-        st.caption(mode_text)
-    with hc3:
-        btn_label = "업무 화면" if admin_open else "관리자"
-        btn_type = "primary" if admin_open else "secondary"
-        return st.button(btn_label, key="otr_header_admin_toggle", type=btn_type, use_container_width=True)
+    return clicked
+
+
+def render_fact_check_redline(article_body: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    기사 본문에서 DB와 다른 구절에 취소선을 긋고 바로 옆에 빨간색 폰트로 팩트를 표기해 렌더링합니다.
+    본문에서 정확히 매칭되지 못한 항목이 있으면 별도 표시용 목록으로 반환합니다.
+    """
+    import re
+
+    escaped_body = html.escape(article_body or "")
+    unmatched: list[dict[str, Any]] = []
+
+    # 긴 구절부터 치환해 중첩·부분 치환 왜곡 방지
+    sorted_items = sorted(items, key=lambda x: len(str(x.get("original_phrase", ""))), reverse=True)
+    for item in sorted_items:
+        orig = str(item.get("original_phrase", "")).strip()
+        fact = str(item.get("corrected_fact", "")).strip()
+        if not orig or not fact:
+            continue
+
+        esc_orig = html.escape(orig)
+        esc_fact = html.escape(fact)
+        replacement_html = (
+            f'<del class="otr-fc-del">{esc_orig}</del>'
+            f'<span class="otr-fc-fact">[{esc_fact}]</span>'
+        )
+
+        if esc_orig in escaped_body:
+            escaped_body = escaped_body.replace(esc_orig, replacement_html, 1)
+        else:
+            # 공백 차이 허용 매칭 폴백
+            tokens = [re.escape(html.escape(tok)) for tok in orig.split() if tok]
+            if tokens:
+                pattern = re.compile(r"\s+".join(tokens))
+                m = pattern.search(escaped_body)
+                if m:
+                    matched_str = m.group(0)
+                    rep = (
+                        f'<del class="otr-fc-del">{matched_str}</del>'
+                        f'<span class="otr-fc-fact">[{esc_fact}]</span>'
+                    )
+                    escaped_body = escaped_body[: m.start()] + rep + escaped_body[m.end() :]
+                else:
+                    unmatched.append(item)
+            else:
+                unmatched.append(item)
+
+    st.markdown(f'<div class="otr-fc-box">{escaped_body}</div>', unsafe_allow_html=True)
+    return unmatched
 
 
 def render_copy_button(text: str, label: str = "원터치 복사", key: str = "copy") -> None:

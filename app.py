@@ -69,6 +69,7 @@ from ai_engine import (
     format_citations_text,
     format_followup_qa_text,
 )
+from article_fetcher import fetch_article_from_url
 from auth import logout_user, render_admin_reauth_gate, require_auth
 from config import (
     APP_NAME,
@@ -102,6 +103,7 @@ from ui_components import (
     render_budget_gauge,
     render_comment_card,
     render_copy_button,
+    render_fact_check_redline,
     render_top_header_with_admin_button,
 )
 
@@ -274,7 +276,7 @@ def auto_brief_new_today_disclosures(max_items: int = 3) -> list[str]:
         if db.get_disclosure_briefing(crypto, rno) is not None:
             continue
         try:
-            excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"])
+            excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"], db=db)
             run_briefing_for_item(
                 item_key=rno,
                 report_nm=d["report_nm"],
@@ -668,15 +670,16 @@ if st.session_state.get("show_admin_panel", False):
 
 
 # ======================================================================
-# 7) 메인 홍보 업무 5개 탭 (이모지 전면 미사용)
+# 7) 메인 홍보 업무 6개 탭 (이모지 전면 미사용)
 # ======================================================================
-tab_comment, tab_press, tab_pushback, tab_archive, tab_db = st.tabs(
+tab_comment, tab_press, tab_pushback, tab_factcheck, tab_archive, tab_db = st.tabs(
     [
-        "코멘트 작성",
-        "보도자료 작성",
-        "밀어내기 자료 작성",
+        "코멘트",
+        "보도자료",
+        "밀어내기",
+        "기사 팩트체크",
         "답변 아카이브",
-        "공시·재무·자료업로드",
+        "Data Upload 및 이슈 브리핑",
     ]
 )
 
@@ -802,6 +805,7 @@ with tab_comment:
         with st.container(border=True):
             st.markdown(
                 f"**선별 조회 미리보기** — 공시 {len(preview_bundle.disclosures)}건 · "
+                f"사업보고서 주석 {len(preview_bundle.disclosure_notes)}섹션 · "
                 f"재무 {len(preview_bundle.financials)}항목 · 아카이브 {len(preview_bundle.archive_snippets)}건 · "
                 f"참고자료 {len(preview_bundle.reference_snippets)}건 · "
                 f"예상 입력 약 **{preview_bundle.estimated_input_tokens:,} 토큰**"
@@ -1339,7 +1343,191 @@ with tab_pushback:
 
 
 # ======================================================================
-# [탭 4] 답변 아카이브
+# [탭 4] 기사 팩트체크 (기사 링크 -> 본문 추출 -> DB 대조 취소선 + 빨간색 팩트)
+# ======================================================================
+with tab_factcheck:
+    st.subheader("기사 팩트체크")
+    st.caption(
+        "기사 링크를 입력하면 본문을 불러와 공시·사업보고서 주석·재무·업로드 DB와 대조하고, "
+        "다른 부분에 취소선을 긋고 바로 옆에 빨간색 폰트로 정확한 팩트를 표시합니다."
+    )
+
+    if budget_status.is_hard_capped:
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 팩트체크 실행이 잠금되었습니다.")
+
+    fc_url_col, fc_btn_col = st.columns([3.2, 1.2])
+    with fc_url_col:
+        fc_url = st.text_input(
+            "기사 링크(URL)",
+            placeholder="https://n.news.naver.com/... 또는 언론사 기사 URL 입력",
+            key="fc_url_input",
+        )
+    with fc_btn_col:
+        st.markdown("<div style='height:1.7rem;'></div>", unsafe_allow_html=True)
+        if st.button("기사 본문 불러오기", use_container_width=True, key="fc_fetch_btn"):
+            with st.spinner("기사 본문을 추출하는 중..."):
+                fetched_art = fetch_article_from_url(fc_url)
+            if fetched_art.ok:
+                st.session_state["fc_article_title"] = fetched_art.title
+                st.session_state["fc_article_media"] = fetched_art.media
+                st.session_state["fc_article_body"] = fetched_art.body
+                st.session_state.pop("last_factcheck_result", None)
+                st.success(fetched_art.message)
+                st.rerun()
+            else:
+                if fetched_art.title:
+                    st.session_state["fc_article_title"] = fetched_art.title
+                if fetched_art.media:
+                    st.session_state["fc_article_media"] = fetched_art.media
+                if fetched_art.body:
+                    st.session_state["fc_article_body"] = fetched_art.body
+                st.warning(fetched_art.message)
+
+    fc_t1, fc_t2 = st.columns([2.5, 1.2])
+    with fc_t1:
+        fc_title = st.text_input(
+            "기사 제목",
+            value=st.session_state.get("fc_article_title", ""),
+            key="fc_title_edit",
+        )
+    with fc_t2:
+        fc_media = st.text_input(
+            "매체명",
+            value=st.session_state.get("fc_article_media", ""),
+            key="fc_media_edit",
+        )
+
+    fc_body = st.text_area(
+        "기사 본문 (링크로 자동 추출되며, 유료·차단 기사는 직접 붙여넣기 가능)",
+        value=st.session_state.get("fc_article_body", ""),
+        height=220,
+        key="fc_body_edit",
+    )
+
+    if st.button(
+        "DB 대조 팩트체크 실행 (공시·사업보고서 주석·재무 대조 / Pro)",
+        type="primary",
+        use_container_width=True,
+        disabled=budget_status.is_hard_capped or not fc_body.strip(),
+        key="fc_run_btn",
+    ):
+        if not secrets.gemini_api_key:
+            st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+        else:
+            try:
+                with st.spinner("공시·사업보고서 주석·재무·업로드 자료 선별 및 기사 팩트체크 실행 중..."):
+                    plan = local_analyze_query(f"{fc_title}\n{fc_body[:1500]}", "리스크·이슈", "비판·우려")
+                    ctx = build_selective_context(
+                        db,
+                        crypto,
+                        stock_code=stock_code,
+                        query=f"{fc_title}\n{fc_body[:2000]}",
+                        issue_tag="리스크·이슈",
+                        analysis=plan,
+                        decrypted_archives=get_session_decrypted_archives(),
+                    )
+                    guidelines = db.get_guidelines(crypto)
+                    fc_res, fc_meta = pr_engine.fact_check_article(
+                        article_title=fc_title.strip(),
+                        article_body=fc_body.strip(),
+                        context_bundle=ctx,
+                        guidelines=guidelines,
+                        actor_role=current_role,
+                    )
+                st.session_state["last_factcheck_result"] = {
+                    "url": fc_url.strip(),
+                    "title": fc_title.strip(),
+                    "media": fc_media.strip(),
+                    "body": fc_body.strip(),
+                    "result": fc_res,
+                    "meta": fc_meta,
+                }
+                st.rerun()
+            except BudgetHardCapError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"기사 팩트체크 오류: {exc}")
+
+    last_fc = st.session_state.get("last_factcheck_result")
+    if last_fc:
+        fc_res = last_fc["result"]
+        fc_meta = last_fc["meta"]
+        fc_items = fc_res.get("items", [])
+
+        st.divider()
+        st.markdown("### 팩트체크 결과 (취소선: 기사 원문 / 빨간색: DB 확인 팩트)")
+        st.caption(
+            f"검출 항목: {len(fc_items)}건 · 모델: `{fc_meta.get('model_id')}` · "
+            f"추정 비용 ${fc_meta.get('cost_usd', 0.0):.4f}"
+        )
+
+        if last_fc.get("title"):
+            st.markdown(f"**기사 제목:** {last_fc['title']}" + (f" ({last_fc['media']})" if last_fc.get("media") else ""))
+
+        unmatched_items = render_fact_check_redline(last_fc["body"], fc_items)
+
+        if unmatched_items:
+            st.warning("본문 내 정확히 일치하지 않아 별도 표시된 항목:")
+            for um in unmatched_items:
+                st.markdown(
+                    f"- ~~{um.get('original_phrase', '')}~~ "
+                    f"<span style='color:#DC2626;font-weight:700;'>[{um.get('corrected_fact', '')}]</span>",
+                    unsafe_allow_html=True,
+                )
+
+        st.markdown("#### 1. 팩트체크 총평")
+        st.info(fc_res.get("overall_summary", "특이 불일치 사항 없음"))
+
+        if fc_items:
+            st.markdown("#### 2. 항목별 대조 상세표")
+            fc_table = [
+                {
+                    "유형": it.get("severity", ""),
+                    "기사 원문": it.get("original_phrase", ""),
+                    "DB 확인 팩트": it.get("corrected_fact", ""),
+                    "근거 출처": it.get("source", ""),
+                    "설명": it.get("explanation", ""),
+                }
+                for it in fc_items
+            ]
+            st.dataframe(pd.DataFrame(fc_table), use_container_width=True, hide_index=True)
+
+        corr_draft = fc_res.get("correction_request_draft", "")
+        if corr_draft:
+            render_comment_card(
+                title="3. 기자·데스크 정정 및 사실 보완 요청 문안",
+                subtitle="감정 배제 · 팩트 중심 전달용",
+                body=corr_draft,
+                variant="risk",
+                copy_label="정정 요청 문안 복사",
+                copy_key="fc_corr_draft",
+            )
+
+        if st.button("이 팩트체크 결과를 답변 아카이브에 저장", use_container_width=True, key="fc_save_arch"):
+            detail_lines = "\n".join(
+                f"- [{it.get('severity')}] 원문: {it.get('original_phrase')} -> 팩트: {it.get('corrected_fact')} ({it.get('source')})"
+                for it in fc_items
+            )
+            new_aid = db.add_qa_archive(
+                crypto,
+                query=f"[기사 팩트체크] {last_fc.get('title') or last_fc.get('url') or '기사 대조'}",
+                issue_tag="리스크·이슈",
+                tone="비판·우려",
+                status="검토 초안",
+                basic_comment=corr_draft or fc_res.get("overall_summary", ""),
+                short_comment=fc_res.get("overall_summary", ""),
+                risk_comment=detail_lines,
+                checkpoints=detail_lines,
+                citations=f"- 기사 URL: {last_fc.get('url') or '직접 입력'}",
+                memo=f"매체: {last_fc.get('media') or '-'}",
+                author_role=current_role,
+            )
+            sync_vault_after_mutation(f"save article factcheck #{new_aid}")
+            st.success(f"답변 아카이브(#{new_aid})에 저장되었습니다.")
+
+
+# ======================================================================
+# [탭 5] 답변 아카이브
 # ======================================================================
 with tab_archive:
     st.subheader("공식 답변 아카이브")
@@ -1590,18 +1778,20 @@ with tab_archive:
 
 
 # ======================================================================
-# [탭 5] 공시·재무·자료업로드 (전체 기간 공시 DB + 4대 매체 스터디 + 직접 업로드 + 자동 브리핑/Q&A)
+# [탭 6] Data Upload 및 이슈 브리핑 (DART 수동 동기화 + 사업보고서 주석 + 직접 업로드 + 4대 매체 스터디)
 # ======================================================================
 with tab_db:
-    st.subheader(f"{company_name} ({stock_code}) 공시·재무 DB 및 직접 자료 업로드")
+    st.subheader(f"{company_name} ({stock_code}) Data Upload 및 이슈 브리핑")
     last_dart = db.get_setting("last_dart_sync", "미동기화")
     full_flag = "완료" if db.get_setting(f"full_history_loaded_{stock_code}", "") == "1" else "미구축"
+    notes_cnt_now = db.count_disclosure_notes(stock_code)
     st.caption(
-        f"마지막 동기화: {last_dart} · 전체 기간 구축: {full_flag} · "
-        f"누적 공시 {db.count_disclosures(stock_code)}건 · 재무 항목 {db.count_financials(stock_code)}행"
+        f"마지막 DART 동기화: {last_dart} · 전체 기간 구축: {full_flag} · "
+        f"누적 공시 {db.count_disclosures(stock_code)}건 · 사업보고서 주석·원문 {notes_cnt_now}섹션 · "
+        f"재무 항목 {db.count_financials(stock_code)}행"
     )
 
-    # 5-1) 공시 동기화 및 전체 기간(1999~현재) 구축
+    # 6-1) Open DART 수동 동기화 및 전체 기간 공시·주석 구축
     sc_opt1, sc_opt2 = st.columns(2)
     with sc_opt1:
         auto_brief_opt = st.checkbox(
@@ -1618,13 +1808,13 @@ with tab_db:
             key="tab5_ai_sum_opt",
         )
 
-    sb1, sb2 = st.columns(2)
+    sb1, sb2, sb3 = st.columns(3)
     with sb1:
-        if st.button("최신 공시 수동 동기화 (14일 증분)", type="primary", use_container_width=True, key="tab5_sync_btn"):
+        if st.button("DART 공시 수동 동기화 (14일+주석)", type="primary", use_container_width=True, key="tab5_sync_btn"):
             if not secrets.dart_api_key:
                 st.error("DART_API_KEY가 설정되지 않았습니다.")
             else:
-                with st.spinner("Open DART에서 최근 14일 공시 및 재무를 동기화하는 중..."):
+                with st.spinner("Open DART에서 최근 14일 공시, 재무 및 사업보고서 주석을 수동 동기화하는 중..."):
                     sum_fn = (
                         (lambda item: pr_engine.summarize_disclosure_one_line(item, actor_role=current_role))
                         if ai_sum_opt
@@ -1651,17 +1841,26 @@ with tab_db:
                 else:
                     st.error(rep.message)
     with sb2:
-        if st.button("전체 기간 공시 일괄 구축 (1999~현재)", use_container_width=True, key="tab5_full_btn"):
+        if st.button("DART 전체 기간 공시·주석 구축", use_container_width=True, key="tab5_full_btn"):
             if not secrets.dart_api_key:
                 st.error("DART_API_KEY가 설정되지 않았습니다.")
             else:
-                with st.spinner(f"{company_name}({stock_code}) 1999년~현재 전체 공시를 수집하는 중... (1~2분 소요)"):
+                with st.spinner(f"{company_name}({stock_code}) 1999년~현재 전체 공시·재무·주석을 수집하는 중..."):
                     rep_full = dart_client.sync_full_history(db, stock_code=stock_code, company_name=company_name)
                 if rep_full.ok:
                     st.success(rep_full.message)
                     st.rerun()
                 else:
                     st.error(rep_full.message)
+    with sb3:
+        if st.button("사업보고서 주석 추가 수집", use_container_width=True, key="tab5_notes_btn"):
+            if not secrets.dart_api_key:
+                st.error("DART_API_KEY가 설정되지 않았습니다.")
+            else:
+                with st.spinner("최근 사업보고서·반기·분기보고서 주석(Notes) 원문을 수집하는 중..."):
+                    added_n = dart_client.sync_periodic_notes(db, stock_code, max_reports=6)
+                st.success(f"사업보고서 주석·원문 {added_n}섹션을 추가 저장했습니다. (누적 {db.count_disclosure_notes(stock_code)}섹션)")
+                st.rerun()
 
     st.divider()
 
@@ -2026,8 +2225,8 @@ with tab_db:
                         disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
                     ):
                         try:
-                            with st.spinner("DART 공시 원문 발췌 및 4대 매체 관점 브리핑·예상 Q&A 작성 중..."):
-                                excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"])
+                            with st.spinner("DART 공시 원문·주석 발췌 및 4대 매체 관점 브리핑·예상 Q&A 작성 중..."):
+                                excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"], db=db)
                                 _, br_meta = run_briefing_for_item(
                                     item_key=rno,
                                     report_nm=d["report_nm"],

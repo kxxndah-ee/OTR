@@ -13,47 +13,111 @@
     --otr-muted: #475569;
 }
 
-/* 상단 브랜드 헤더 */
-.otr-header {
+/* 상단 브랜드 헤더 (컨테이너 기반 — 코오롱글로벌 pill 아래 동일 모양 관리자 버튼) */
+.st-key-otr_top_banner {
     background: linear-gradient(135deg, #0F2942 0%, #1B4F72 100%);
     color: #FFFFFF;
-    padding: 1.05rem 1.25rem;
+    padding: 0.95rem 1.2rem;
     border-radius: 14px;
-    margin-bottom: 1rem;
+    margin-bottom: 0.9rem;
     box-shadow: 0 6px 20px rgba(15, 41, 66, 0.14);
 }
 
-.otr-header-top {
-    display: flex;
+.st-key-otr_top_banner [data-testid="stHorizontalBlock"] {
     align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    flex-wrap: wrap;
+}
+
+.st-key-otr_top_banner [data-testid="stVerticalBlock"] {
+    gap: 0.35rem;
 }
 
 .otr-brand-title {
-    font-size: 1.28rem;
+    font-size: 1.32rem;
     font-weight: 800;
     letter-spacing: -0.01em;
     margin: 0;
     color: #FFFFFF;
+    line-height: 1.25;
 }
 
-.otr-brand-sub {
-    font-size: 0.84rem;
-    color: #CBD5E1;
-    margin-top: 0.25rem;
+.otr-pill-wrap {
+    display: flex;
+    justify-content: flex-end;
+    width: 100%;
 }
 
 .otr-company-pill {
     display: inline-block;
+    width: 100%;
+    text-align: center;
     background: rgba(255, 255, 255, 0.16);
     border: 1px solid rgba(255, 255, 255, 0.28);
     color: #FFFFFF;
     font-size: 0.78rem;
     font-weight: 600;
-    padding: 0.25rem 0.65rem;
+    padding: 0.26rem 0.72rem;
     border-radius: 999px;
+    line-height: 1.3;
+    box-sizing: border-box;
+}
+
+/* 4번째 이미지와 동일한 반투명 pill 형태의 관리자 버튼 */
+.st-key-otr_header_admin_toggle button {
+    background: rgba(255, 255, 255, 0.16) !important;
+    border: 1px solid rgba(255, 255, 255, 0.28) !important;
+    color: #FFFFFF !important;
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+    padding: 0.26rem 0.72rem !important;
+    border-radius: 999px !important;
+    min-height: 0 !important;
+    height: auto !important;
+    line-height: 1.3 !important;
+    box-shadow: none !important;
+}
+
+.st-key-otr_header_admin_toggle button:hover {
+    background: rgba(255, 255, 255, 0.28) !important;
+    border-color: rgba(255, 255, 255, 0.48) !important;
+    color: #FFFFFF !important;
+}
+
+.st-key-otr_header_admin_toggle button p {
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+    color: #FFFFFF !important;
+    margin: 0 !important;
+}
+
+/* 기사 팩트체크 레드라인(취소선 + 빨간색 팩트) 스타일 */
+.otr-fc-box {
+    background: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    border-radius: 12px;
+    padding: 1.15rem 1.25rem;
+    line-height: 1.85;
+    font-size: 0.95rem;
+    color: #0F172A;
+    white-space: pre-wrap;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
+.otr-fc-del {
+    color: #64748B;
+    text-decoration: line-through;
+    text-decoration-color: #DC2626;
+    text-decoration-thickness: 2px;
+    background: #FEF2F2;
+    padding: 0.05rem 0.2rem;
+    border-radius: 4px;
+}
+
+.otr-fc-fact {
+    color: #DC2626;
+    font-weight: 700;
+    margin-left: 0.25rem;
+    margin-right: 0.25rem;
 }
 
 /* 코멘트 & 아카이브 카드 UI */
@@ -171,8 +235,8 @@
         padding-bottom: 2rem !important;
     }
 
-    .otr-header {
-        padding: 0.85rem 0.95rem;
+    .st-key-otr_top_banner {
+        padding: 0.8rem 0.9rem;
         border-radius: 12px;
     }
 

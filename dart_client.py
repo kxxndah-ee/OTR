@@ -123,6 +123,21 @@ def load_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
     media_rows = data.get("media_articles", [])
     if media_rows:
         db.upsert_media_articles(stock_code, media_rows)
+    note_rows = data.get("disclosure_notes", [])
+    if note_rows:
+        grouped_notes: dict[str, list[dict[str, Any]]] = {}
+        for nr in note_rows:
+            rno = str(nr.get("rcept_no", "")).strip()
+            if rno:
+                grouped_notes.setdefault(rno, []).append(nr)
+        for rno, items_n in grouped_notes.items():
+            db.upsert_disclosure_notes(
+                rcept_no=rno,
+                stock_code=stock_code,
+                report_nm=str(items_n[0].get("report_nm", "")),
+                rcept_dt=str(items_n[0].get("rcept_dt", "")),
+                sections=[(str(x.get("section_title", "")), str(x.get("content", ""))) for x in items_n],
+            )
     if data.get("synced_at"):
         db.set_setting("last_dart_sync", str(data["synced_at"]))
     if data.get("full_history_loaded"):
@@ -131,9 +146,8 @@ def load_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
 
 
 def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = DART_PUBLIC_CACHE_PATH) -> None:
-    """공개 공시·재무·공개 기사 헤드라인만 JSON 캐시로 저장합니다(비공개 아카이브·가이드라인·브리핑 절대 제외)."""
+    """공개 공시·재무·사업보고서 주석·공개 기사 헤드라인만 JSON 캐시로 저장합니다."""
     disclosures = db.get_all_disclosures_for_admin_export(stock_code)
-    # stock_code, corp_name 필드 보강
     company_name = db.get_setting("company_name", "")
     normalized_disclosures = [
         {
@@ -151,6 +165,8 @@ def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
     ]
     financials = db.get_financials(stock_code)
     media_articles = db.list_media_articles(stock_code, limit=30)
+    # 최근 사업보고서·분기보고서 주석 섹션도 공개 캐시에 포함 (최대 60섹션)
+    notes_rows = db.search_disclosure_notes_for_retrieval(stock_code, keywords=[], years=[], limit=30)
     payload = {
         "stock_code": stock_code,
         "company_name": company_name,
@@ -159,6 +175,7 @@ def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
         "disclosures": normalized_disclosures,
         "financials": financials,
         "media_articles": media_articles,
+        "disclosure_notes": notes_rows,
     }
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -270,26 +287,121 @@ class _DirectOpenDartReader:
             return pd.DataFrame()
         return pd.DataFrame(jo["list"])
 
-    def document(self, rcept_no: str) -> str:
+    def document_all(self, rcept_no: str) -> list[str]:
+        """ZIP 내 모든 XML 문서(본문 + 연결/별도 재무제표 주석 + 감사보고서)를 빠짐없이 추출합니다."""
         resp = requests.get(
             "https://opendart.fss.or.kr/api/document.xml",
             params={"crtfc_key": self.api_key, "rcept_no": str(rcept_no).strip()},
-            timeout=30,
+            timeout=45,
         )
         resp.raise_for_status()
         if not resp.content.startswith(b"PK"):
-            return ""
+            return []
+        texts: list[str] = []
         with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
-            names = sorted(zf.namelist())
-            if not names:
-                return ""
-            raw = zf.read(names[0])
-        for enc in ("utf-8", "euc-kr", "cp949"):
-            try:
-                return raw.decode(enc)
-            except UnicodeDecodeError:
-                continue
-        return raw.decode("utf-8", errors="ignore")
+            for name in sorted(zf.namelist()):
+                raw = zf.read(name)
+                decoded = ""
+                for enc in ("utf-8", "euc-kr", "cp949"):
+                    try:
+                        decoded = raw.decode(enc)
+                        break
+                    except UnicodeDecodeError:
+                        continue
+                if not decoded:
+                    decoded = raw.decode("utf-8", errors="ignore")
+                if decoded.strip():
+                    texts.append(decoded)
+        return texts
+
+    def document(self, rcept_no: str) -> str:
+        docs = self.document_all(rcept_no)
+        return "\n\n".join(docs) if docs else ""
+
+
+def _strip_xml_to_plain(raw_xml: str) -> str:
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw_xml, flags=re.S | re.I)
+    text = re.sub(r"</(p|div|tr|li|h[1-6]|title|section)>", "\n", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"&nbsp;|&#160;", " ", text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+# 사업보고서·반기·분기보고서 주석(Notes) 핵심 섹션 추출 키워드
+_PERIODIC_NOTE_TOPICS: list[tuple[str, list[str]]] = [
+    ("주석: 우발부채·약정사항·PF·책임준공", ["우발부채", "우발채무", "약정사항", "책임준공", "지급보증", "채무보증", "자금보충", "PF"]),
+    ("주석: 차입금·사채·유동성위험", ["단기차입금", "장기차입금", "사채", "유동성위험", "만기분석", "금융부채"]),
+    ("주석: 건설계약·미청구공사·수주잔고", ["미청구공사", "초과청구공사", "건설계약", "진행기준", "수주상황", "수주잔고"]),
+    ("주석: 매출채권·대손충당금·원가", ["대손충당금", "매출채권", "공사미수금", "매출원가", "충당부채"]),
+    ("주석: 특수관계자 거래", ["특수관계자", "지배기업", "관계기업", "내부거래"]),
+    ("주석: 소송·분쟁·하자보수", ["계류중인 소송", "소송사건", "하자보수충당부채", "중요한 소송"]),
+    ("주석: 영업부문별 실적·포트폴리오", ["부문별", "영업부문", "주택", "건축", "토목", "플랜트", "하이테크"]),
+]
+
+
+def extract_report_note_sections(xml_texts: list[str], report_nm: str) -> list[tuple[str, str]]:
+    """
+    사업보고서·반기·분기보고서의 전체 XML(본문 + 연결/별도 재무제표 주석)에서
+    주석 원문과 핵심 재무·리스크 섹션을 구조화해 추출합니다.
+    """
+    full_plain = "\n\n".join(_strip_xml_to_plain(x) for x in xml_texts if x)
+    if not full_plain:
+        return []
+
+    is_periodic = any(k in report_nm for k in ("사업보고서", "반기보고서", "분기보고서"))
+    if not is_periodic:
+        # 단일판매·공급계약체결 등 일반 핵심 공시는 원문 전체(최대 12,000자) 보관
+        return [("공시 원문 전체", full_plain[:12_000])]
+
+    sections: list[tuple[str, str]] = []
+
+    # 1) '연결재무제표 주석' 또는 '재무제표 주석' 시작 지점 탐색
+    note_start_idx = -1
+    for marker in ("연결재무제표 주석", "연결재무제표에 대한 주석", "재무제표 주석", "재무제표에 대한 주석"):
+        pos = full_plain.find(marker)
+        if pos != -1:
+            note_start_idx = pos
+            break
+
+    note_zone = full_plain[note_start_idx:] if note_start_idx != -1 else full_plain
+
+    # 2) 핵심 주석 주제별 심층 구간 추출 (주석 영역 우선, 없으면 본문 포함)
+    for sec_title, kws in _PERIODIC_NOTE_TOPICS:
+        snippets: list[str] = []
+        used_spans: list[tuple[int, int]] = []
+        for kw in kws:
+            search_pos = 0
+            found_for_kw = 0
+            while found_for_kw < 2 and len(snippets) < 4:
+                idx = note_zone.lower().find(kw.lower(), search_pos)
+                if idx == -1:
+                    break
+                start = max(0, idx - 350)
+                end = min(len(note_zone), idx + 1450)
+                search_pos = end
+                if any(not (end <= s or start >= e) for s, e in used_spans):
+                    continue
+                used_spans.append((start, end))
+                snippets.append(note_zone[start:end].strip())
+                found_for_kw += 1
+        if snippets:
+            combined = "\n...\n".join(snippets)[:5500]
+            sections.append((sec_title, combined))
+
+    # 3) 주석 전문 순차 청크(최대 10개 x 5,000자 = 50,000자)도 함께 저장해 누락 방지
+    chunk_size = 5000
+    max_chunks = 10
+    for idx_c in range(max_chunks):
+        c_start = idx_c * chunk_size
+        if c_start >= len(note_zone):
+            break
+        chunk_txt = note_zone[c_start : c_start + chunk_size].strip()
+        if chunk_txt:
+            sections.append((f"재무제표 주석 전문 #{idx_c + 1}", chunk_txt))
+
+    return sections
 
 
 class DartClient:
@@ -311,90 +423,101 @@ class DartClient:
                 self._dart = _DirectOpenDartReader(self.api_key)
         return self._dart
 
+    def _fetch_raw_xml_docs(self, rcept_no: str) -> list[str]:
+        if not self.api_key or not rcept_no:
+            return []
+        try:
+            direct = _DirectOpenDartReader(self.api_key)
+            return direct.document_all(rcept_no)
+        except Exception:
+            try:
+                dart = self._get_reader()
+                doc_all_fn = getattr(dart, "document_all", None)
+                if callable(doc_all_fn):
+                    res = doc_all_fn(rcept_no)
+                    return res if isinstance(res, list) else ([res] if res else [])
+                one = dart.document(rcept_no)
+                return [one] if one else []
+            except Exception:
+                return []
+
+    def sync_periodic_notes(
+        self,
+        db: OTRDatabase,
+        stock_code: str,
+        max_reports: int = 4,
+    ) -> int:
+        """
+        최근 사업보고서·반기·분기보고서(주석 포함) 및 핵심 수주 공시의 원문을
+        Open DART에서 수집해 disclosure_notes 테이블에 저장합니다.
+        """
+        if not self.api_key:
+            return 0
+        recent_watch, _ = db.search_disclosures(
+            stock_code=stock_code,
+            only_watch=True,
+            page=1,
+            page_size=25,
+        )
+        # 사업보고서·반기·분기보고서 최우선, 이후 단일판매·공급계약체결
+        prioritized = [
+            d for d in recent_watch
+            if any(k in d["report_nm"] for k in ("사업보고서", "반기보고서", "분기보고서"))
+        ] + [
+            d for d in recent_watch
+            if any(k in d["report_nm"] for k in ("단일판매", "공급계약", "채무보증"))
+        ]
+
+        saved_sections_total = 0
+        processed_reports = 0
+        for d in prioritized:
+            if processed_reports >= max_reports:
+                break
+            rno = d["rcept_no"]
+            if db.has_disclosure_notes(rno):
+                continue
+            xml_docs = self._fetch_raw_xml_docs(rno)
+            if not xml_docs:
+                continue
+            sections = extract_report_note_sections(xml_docs, d["report_nm"])
+            saved = db.upsert_disclosure_notes(
+                rcept_no=rno,
+                stock_code=stock_code,
+                report_nm=d["report_nm"],
+                rcept_dt=d["rcept_dt"],
+                sections=sections,
+            )
+            saved_sections_total += saved
+            processed_reports += 1
+        return saved_sections_total
+
     def fetch_disclosure_excerpt(
         self,
         rcept_no: str,
         report_nm: str = "",
-        max_chars: int = 7500,
+        max_chars: int = 9000,
+        db: Optional[OTRDatabase] = None,
     ) -> str:
         """
-        공시 원문(사업보고서·단일판매공급계약체결 등)을 Open DART에서 가져와
-        토큰 절감을 위해 더벨·딜사이트 핵심 점검 키워드 구간 중심으로 압축 발췌합니다.
+        공시 원문(사업보고서 주석 포함, 단일판매공급계약체결 등)을 가져와
+        토큰 절감을 위해 핵심 구간 중심으로 압축 발췌합니다.
         """
-        if not self.api_key or not rcept_no:
+        if db is not None:
+            saved_notes = db.get_disclosure_notes_by_rcept(rcept_no)
+            if saved_notes:
+                parts = [f"[{n['section_title']}]\n{n['content'][:1600]}" for n in saved_notes[:6]]
+                joined = "\n\n".join(parts)
+                if joined.strip():
+                    return joined[:max_chars]
+
+        xml_docs = self._fetch_raw_xml_docs(rcept_no)
+        if not xml_docs:
             return ""
-        try:
-            dart = self._get_reader()
-            raw_xml = dart.document(rcept_no)
-            if not raw_xml or not isinstance(raw_xml, str):
-                return ""
-        except Exception:
-            return ""
-
-        # XML/HTML 태그 제거 및 공백 정리
-        text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw_xml, flags=re.S | re.I)
-        text = re.sub(r"<[^>]+>", " ", text)
-        text = re.sub(r"&nbsp;|&#160;", " ", text)
-        text = re.sub(r"\s+", " ", text).strip()
-
-        if len(text) <= max_chars:
-            return text
-
-        # 사업보고서 등 대용량 문서는 앞부분 개요 + 핵심 이슈 키워드 주변 구간만 압축 발췌
-        head_budget = int(max_chars * 0.35)
-        chunks: list[str] = [f"[공시 앞부분 요약]\n{text[:head_budget]}"]
-
-        focus_keywords = (
-            [
-                "계약금액",
-                "최근 매출액",
-                "계약상대방",
-                "계약기간",
-                "정정사유",
-                "정정전",
-                "정정후",
-                "선급금",
-                "대금지급",
-                "해지",
-            ]
-            if any(k in report_nm for k in ("단일판매", "공급계약"))
-            else [
-                "우발채무",
-                "채무보증",
-                "책임준공",
-                "PF",
-                "미청구공사",
-                "수주잔고",
-                "원가율",
-                "단기차입금",
-                "유동성",
-                "소송",
-                "대손충당금",
-                "특수관계자",
-            ]
-        )
-
-        body = text[head_budget:]
-        used_ranges: list[tuple[int, int]] = []
-        remaining = max_chars - len(chunks[0]) - 100
-
-        for kw in focus_keywords:
-            if remaining < 300:
-                break
-            idx = body.lower().find(kw.lower())
-            if idx == -1:
-                continue
-            start = max(0, idx - 180)
-            end = min(len(body), idx + 520)
-            if any(not (end <= s or start >= e) for s, e in used_ranges):
-                continue
-            used_ranges.append((start, end))
-            snippet = f"[{kw} 관련 발췌] ...{body[start:end].strip()}..."
-            if len(snippet) <= remaining:
-                chunks.append(snippet)
-                remaining -= len(snippet) + 2
-
-        return "\n\n".join(chunks)[:max_chars]
+        sections = extract_report_note_sections(xml_docs, report_nm)
+        if sections:
+            parts = [f"[{title}]\n{body[:1800]}" for title, body in sections[:6]]
+            return "\n\n".join(parts)[:max_chars]
+        return _strip_xml_to_plain("\n".join(xml_docs))[:max_chars]
 
     def fetch_disclosures(
         self,
@@ -595,6 +718,7 @@ class DartClient:
             inserted = db.upsert_disclosures(items)
             fin_rows = self.fetch_financials(stock_code, years_count=5)
             fin_count = db.upsert_financials(fin_rows)
+            notes_cnt = self.sync_periodic_notes(db, stock_code, max_reports=5)
             db.set_setting("last_dart_sync", now_kst_str())
             db.set_setting(f"full_history_loaded_{stock_code}", "1")
             return DartSyncReport(
@@ -602,7 +726,10 @@ class DartClient:
                 inserted_disclosures=inserted,
                 total_fetched_disclosures=len(items),
                 updated_financial_rows=fin_count,
-                message=f"전체 기간 공시 구축 완료: 총 {len(items)}건 조회(신규 {inserted}건 반영), 재무 {fin_count}행",
+                message=(
+                    f"전체 기간 공시 구축 완료: 총 {len(items)}건 조회(신규 {inserted}건 반영), "
+                    f"재무 {fin_count}행, 사업보고서 주석·원문 {notes_cnt}섹션 저장"
+                ),
             )
         except Exception as exc:
             return DartSyncReport(ok=False, message=f"전체 기간 공시 구축 실패: {exc}")
@@ -628,6 +755,8 @@ class DartClient:
                 fin_rows = self.fetch_financials(stock_code, years_count=5)
                 fin_count = db.upsert_financials(fin_rows)
 
+            notes_cnt = self.sync_periodic_notes(db, stock_code, max_reports=3)
+
             summarized = 0
             if summarizer_fn and items:
                 for item in items[:max_summarize]:
@@ -652,6 +781,7 @@ class DartClient:
                 message=(
                     f"동기화 완료: 공시 조회 {len(items)}건(신규 {inserted}건)"
                     + (f", 재무 {fin_count}행 반영" if fin_count else "")
+                    + (f", 사업보고서 주석·원문 {notes_cnt}섹션 저장" if notes_cnt else "")
                     + (f", AI 요약 {summarized}건" if summarized else "")
                 ),
             )

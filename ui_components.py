@@ -1,5 +1,5 @@
 """
-OTR (On The Record) 모바일·PC 반응형 UI 컴포넌트 헬퍼.
+OTR (On The Record) 모바일·PC 반응형 UI 컴포넌트 헬퍼 (이모지 미사용).
 
 - assets/style.css 주입 (static/ 정적 서빙 경로 미사용)
 - 모바일(iOS/Android)·PC 브라우저 모두 동작하는 원터치 클립보드 복사 버튼
@@ -28,18 +28,25 @@ def inject_responsive_css() -> None:
         st.markdown(f"<style>{css_text}</style>", unsafe_allow_html=True)
 
 
-def render_top_header(company_name: str, stock_code: str, role: str) -> None:
+def render_top_header_with_admin_button(
+    company_name: str,
+    stock_code: str,
+    admin_open: bool,
+) -> bool:
+    """
+    상단 헤더에 OTR 브랜드, 대상 기업명(종목코드), 그리고 바로 옆에 클릭 가능한
+    [관리자] 버튼을 배치합니다. 버튼 클릭 시 True를 반환합니다.
+    """
     safe_company = html.escape(company_name)
     safe_code = html.escape(stock_code)
-    role_badge = "관리자" if role == "admin" else "홍보팀원"
+
     st.markdown(
         f"""
         <div class="otr-header">
             <div class="otr-header-top">
-                <div class="otr-brand-title">🎙️ {html.escape(APP_NAME)}</div>
+                <div class="otr-brand-title">{html.escape(APP_NAME)}</div>
                 <div>
                     <span class="otr-company-pill">{safe_company} ({safe_code})</span>
-                    <span class="otr-company-pill">{role_badge}</span>
                 </div>
             </div>
             <div class="otr-brand-sub">{html.escape(APP_TAGLINE)}</div>
@@ -48,8 +55,19 @@ def render_top_header(company_name: str, stock_code: str, role: str) -> None:
         unsafe_allow_html=True,
     )
 
+    hc1, hc2, hc3 = st.columns([2.2, 1.4, 1.0])
+    with hc1:
+        st.caption(f"대상 기업: {company_name} ({stock_code})")
+    with hc2:
+        mode_text = "현재 화면: 관리자 설정" if admin_open else "현재 화면: 홍보 업무"
+        st.caption(mode_text)
+    with hc3:
+        btn_label = "업무 화면" if admin_open else "관리자"
+        btn_type = "primary" if admin_open else "secondary"
+        return st.button(btn_label, key="otr_header_admin_toggle", type=btn_type, use_container_width=True)
 
-def render_copy_button(text: str, label: str = "📋 원터치 복사", key: str = "copy") -> None:
+
+def render_copy_button(text: str, label: str = "원터치 복사", key: str = "copy") -> None:
     """
     모바일(iOS Safari / Android Chrome) 및 PC 브라우저 호환 원터치 클립보드 복사 버튼.
     텍스트는 JSON 직렬화로 안전하게 이스케이프해 XSS 및 줄바꿈 깨짐을 차단합니다.
@@ -107,12 +125,12 @@ def render_copy_button(text: str, label: str = "📋 원터치 복사", key: str
             }}
           }}
           if (ok) {{
-            btn.textContent = "✓ 클립보드에 복사되었습니다";
+            btn.textContent = "[복사 완료] 클립보드에 복사되었습니다";
             btn.style.background = "#DCFCE7";
             btn.style.borderColor = "#86EFAC";
             btn.style.color = "#166534";
           }} else {{
-            btn.textContent = "복사 권한 차단됨 — 텍스트를 직접 선택하세요";
+            btn.textContent = "복사 권한 차단됨 - 텍스트를 직접 선택하세요";
             btn.style.background = "#FEF3C7";
             btn.style.borderColor = "#FCD34D";
             btn.style.color = "#92400E";
@@ -136,7 +154,7 @@ def render_comment_card(
     subtitle: str,
     body: str,
     variant: str = "basic",
-    copy_label: str = "📋 코멘트 복사",
+    copy_label: str = "복사",
     copy_key: str = "card",
 ) -> None:
     variant_cls = {
@@ -166,16 +184,16 @@ def render_budget_gauge(status: BudgetStatus, compact: bool = True) -> None:
     pct = min(100.0, max(0.0, status.usage_pct))
     if status.is_hard_capped:
         color = "#DC2626"
-        state_text = "🔒 $9.50 하드캡 잠금"
+        state_text = "[잠금] $9.50 하드캡 도달"
     elif status.used_usd >= 7.5:
         color = "#D97706"
-        state_text = "⚠️ 예산 주의 구간"
+        state_text = "[주의] 예산 주의 구간"
     else:
         color = "#0D9488"
         state_text = "정상 운영 중"
 
     if status.is_override_active:
-        state_text = f"🔓 관리자 한시 해제 (~{status.override_until[5:16]})"
+        state_text = f"[한시 해제] ~{status.override_until[5:16]}"
 
     detail_line = (
         ""

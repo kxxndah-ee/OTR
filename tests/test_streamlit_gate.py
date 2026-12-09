@@ -39,16 +39,23 @@ def main() -> None:
         assert len(at.tabs) == 0, "오입력 후에도 탭이 노출되어서는 안 됨"
         assert len(at.error) >= 1, f"오입력 경고 메시지가 표시되어야 함 (errors={at.error})"
 
-        # 3) 팀원 비밀번호 로그인 성공 → 4개 메인 탭 정상 렌더링
+        # 3) 팀원 비밀번호 로그인 성공 → 5개 메인 업무 탭 정상 렌더링
         at.text_input[0].input("team-pass-123")
         at.button[0].click().run()
         assert not at.exception, f"로그인 후 예외 발생: {at.exception}"
-        assert len(at.tabs) == 4, (
-            f"4개 메인 탭이 렌더링되어야 함 (실제: {len(at.tabs)}, "
+        assert len(at.tabs) == 5, (
+            f"5개 메인 탭이 렌더링되어야 함 (실제: {len(at.tabs)}, "
             f"errors={[e.value for e in at.error]}, auth={at.session_state.get('auth_authenticated')})"
         )
 
-    print("STREAMLIT APPTEST AUTH GATE & 4-TAB SMOKE TEST PASSED!")
+        # 4) 상단 [관리자] 버튼 클릭 시 관리자 설정 패널로 정상 전환
+        admin_btns = [b for b in at.button if b.key == "otr_header_admin_toggle"]
+        assert len(admin_btns) == 1, "상단 헤더에 관리자 버튼이 있어야 함"
+        admin_btns[0].click().run()
+        assert not at.exception, f"관리자 패널 전환 예외 발생: {at.exception}"
+        assert len(at.tabs) == 0, "관리자 패널 표시 시 업무 탭이 숨겨져야 함"
+
+    print("STREAMLIT APPTEST AUTH GATE, 5-TAB & HEADER ADMIN SMOKE TEST PASSED!")
 
 
 if __name__ == "__main__":

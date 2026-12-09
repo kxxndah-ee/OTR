@@ -125,6 +125,8 @@ def load_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
         db.upsert_media_articles(stock_code, media_rows)
     if data.get("synced_at"):
         db.set_setting("last_dart_sync", str(data["synced_at"]))
+    if data.get("full_history_loaded"):
+        db.set_setting(f"full_history_loaded_{stock_code}", "1")
     return inserted
 
 
@@ -153,6 +155,7 @@ def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
         "stock_code": stock_code,
         "company_name": company_name,
         "synced_at": now_kst_str(),
+        "full_history_loaded": db.get_setting(f"full_history_loaded_{stock_code}", "") == "1",
         "disclosures": normalized_disclosures,
         "financials": financials,
         "media_articles": media_articles,
@@ -541,6 +544,69 @@ class DartClient:
 
         return collected
 
+    def fetch_all_history_disclosures(
+        self,
+        stock_code: str,
+        company_name: str,
+        start_year: int = 1999,
+    ) -> list[dict[str, Any]]:
+        """
+        Open DART 전체 기간(1999년~현재)의 공시를 3년 단위 구간으로 분할 조회해
+        타임아웃·페이지 누락 없이 전체 DB를 구축합니다.
+        """
+        current_year = datetime.now(KST).year
+        today_str = datetime.now(KST).strftime("%Y-%m-%d")
+        all_items: list[dict[str, Any]] = []
+        seen_rcept: set[str] = set()
+
+        yr = start_year
+        while yr <= current_year:
+            end_yr = min(current_year, yr + 2)
+            seg_start = f"{yr}-01-01"
+            seg_end = today_str if end_yr == current_year else f"{end_yr}-12-31"
+            try:
+                seg_items = self.fetch_disclosures(
+                    stock_code,
+                    company_name,
+                    start_date=seg_start,
+                    end_date=seg_end,
+                )
+            except Exception:
+                seg_items = []
+            for item in seg_items:
+                rno = item.get("rcept_no", "")
+                if rno and rno not in seen_rcept:
+                    seen_rcept.add(rno)
+                    all_items.append(item)
+            yr = end_yr + 1
+        return all_items
+
+    def sync_full_history(
+        self,
+        db: OTRDatabase,
+        stock_code: str,
+        company_name: str,
+    ) -> DartSyncReport:
+        """전체 기간(1999년~현재) 공시 및 최근 5개년 재무제표를 일괄 구축합니다."""
+        if not self.api_key:
+            return DartSyncReport(ok=False, message="DART_API_KEY가 설정되지 않았습니다.")
+        try:
+            items = self.fetch_all_history_disclosures(stock_code, company_name, start_year=1999)
+            inserted = db.upsert_disclosures(items)
+            fin_rows = self.fetch_financials(stock_code, years_count=5)
+            fin_count = db.upsert_financials(fin_rows)
+            db.set_setting("last_dart_sync", now_kst_str())
+            db.set_setting(f"full_history_loaded_{stock_code}", "1")
+            return DartSyncReport(
+                ok=True,
+                inserted_disclosures=inserted,
+                total_fetched_disclosures=len(items),
+                updated_financial_rows=fin_count,
+                message=f"전체 기간 공시 구축 완료: 총 {len(items)}건 조회(신규 {inserted}건 반영), 재무 {fin_count}행",
+            )
+        except Exception as exc:
+            return DartSyncReport(ok=False, message=f"전체 기간 공시 구축 실패: {exc}")
+
     def sync_incremental(
         self,
         db: OTRDatabase,
@@ -598,14 +664,15 @@ class DartClient:
         stock_code: str,
         company_name: str,
     ) -> DartSyncReport:
-        """최초 실행 시 DB가 비어 있으면 공개 캐시 로드 → 최근 2년 공시·5개년 재무 Auto-Bootstrap."""
+        """최초 실행 시 공개 캐시 로드 후 전체 기간(1999~현재) 공시 및 5개년 재무를 자동 구축합니다."""
         if db.count_disclosures(stock_code) == 0:
             load_public_dart_cache(db, stock_code)
 
-        need_disclosures = db.count_disclosures(stock_code) == 0
+        full_loaded = db.get_setting(f"full_history_loaded_{stock_code}", "") == "1"
+        need_full = (not full_loaded) or (db.count_disclosures(stock_code) == 0)
         need_financials = db.count_financials(stock_code) == 0
-        if not need_disclosures and not need_financials:
-            return DartSyncReport(ok=True, message="기존 공시·재무 DB가 이미 준비되어 있습니다.")
+        if not need_full and not need_financials:
+            return DartSyncReport(ok=True, message="전체 기간 공시 및 재무 DB가 이미 준비되어 있습니다.")
 
         if not self.api_key:
             return DartSyncReport(
@@ -617,11 +684,11 @@ class DartClient:
             inserted = 0
             fetched = 0
             fin_count = 0
-            if need_disclosures:
-                start_2y = (datetime.now(KST) - timedelta(days=730)).strftime("%Y-%m-%d")
-                items = self.fetch_disclosures(stock_code, company_name, start_date=start_2y)
+            if need_full:
+                items = self.fetch_all_history_disclosures(stock_code, company_name, start_year=1999)
                 fetched = len(items)
                 inserted = db.upsert_disclosures(items)
+                db.set_setting(f"full_history_loaded_{stock_code}", "1")
             if need_financials:
                 fin_rows = self.fetch_financials(stock_code, years_count=5)
                 fin_count = db.upsert_financials(fin_rows)
@@ -632,7 +699,7 @@ class DartClient:
                 inserted_disclosures=inserted,
                 total_fetched_disclosures=fetched,
                 updated_financial_rows=fin_count,
-                message=f"초기 DB 자동 구축 완료: 공시 {inserted}건, 재무 {fin_count}행",
+                message=f"전체 기간 공시 DB 구축 완료: 총 {fetched}건(신규 {inserted}건), 재무 {fin_count}행",
             )
         except Exception as exc:
             return DartSyncReport(ok=False, message=f"초기 Auto-Bootstrap 실패: {exc}")

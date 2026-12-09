@@ -77,6 +77,46 @@ class MockAIProvider(BaseAIProvider):
                     }
                 ],
             }
+        elif "subheadlines" in json_schema.get("properties", {}):
+            payload = {
+                "headlines": [
+                    "코오롱글로벌, 하이테크 비주택 대형 수주 확보",
+                    "코오롱글로벌, 균형 잡힌 포트폴리오 다각화 성과 가시화",
+                    "비주택 경쟁력 앞세운 코오롱글로벌, 미래 성장 동력 강화",
+                ],
+                "subheadlines": [
+                    "공시 기준 하이테크 분야 수주 확대 지속",
+                    "주택 선별 관리와 비주택 성장의 균형 전략 추진",
+                ],
+                "body": "코오롱글로벌은 공시된 공급계약을 바탕으로 하이테크·비주택 포트폴리오 다각화를 추진하고 있다고 밝혔다.",
+                "risk_checklist": ["미공개 목표 수치 미포함 확인", "금지 표현 미사용 확인"],
+                "citations": [
+                    {
+                        "source_name": "단일판매·공급계약체결",
+                        "date_or_period": "2026-11-15",
+                        "url_or_note": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261115000001",
+                    }
+                ],
+            }
+        elif "strategy_summary" in json_schema.get("properties", {}):
+            payload = {
+                "strategy_summary": "부정 프레임을 직접 재확산하지 않고 공시된 비주택 수주 성과와 리스크 관리 역량으로 시선을 전환합니다.",
+                "headlines": [
+                    "코오롱글로벌, 비주택·하이테크 수주 확대와 선제적 리스크 관리 병행",
+                    "포트폴리오 다각화로 체질 개선 나서는 코오롱글로벌",
+                    "선별 수주·내실 경영으로 변동성 대응하는 코오롱글로벌",
+                ],
+                "body": "코오롱글로벌은 주택 사업의 선별적 관리와 비주택·하이테크 수주 확대를 통해 균형 잡힌 포트폴리오 다각화를 추진 중이다.",
+                "key_facts": ["공시 기준 하이테크 수주 지속 확보", "선제적 유동성 및 원가 관리 강화"],
+                "defense_qa": [
+                    {
+                        "question": "주택 사업을 축소하는 것인가요?",
+                        "recommended_answer": "기존 사업 축소가 아닌 균형 잡힌 포트폴리오 다각화 기조입니다.",
+                        "caution": "탈주택 표현 절대 금지",
+                    }
+                ],
+                "risk_warnings": ["미확정 수치 과장 금지", "감정적 반박 지양"],
+            }
         elif "briefing_summary" in json_schema.get("properties", {}):
             payload = {
                 "risk_level": "높음",
@@ -409,6 +449,47 @@ def run_all_tests() -> None:
         restore_res2 = sync_mgr2.restore_encrypted_backup_bytes(enc_blob2, replace_existing=True)
         assert restore_res2.ok and restore_res2.counts["disclosure_briefings"] == 1
         assert db2.get_disclosure_briefing(crypto, watch_rows[0]["rcept_no"]) is not None
+
+        # 9. 보도자료 작성 및 밀어내기 자료 작성 Pro 엔진 검증
+        pr_res, pr_meta = engine.generate_press_release(
+            category="수주·계약",
+            topic="하이테크 산업시설 신규 수주 및 포트폴리오 다각화",
+            key_points="균형 잡힌 포트폴리오 다각화",
+            embargo_note="즉시 배포 가능",
+            context_bundle=ctx,
+            guidelines=db.get_guidelines(crypto),
+            actor_role="admin",
+        )
+        assert len(pr_res["headlines"]) == 3 and pr_res["body"] and pr_meta["cost_usd"] > 0
+
+        pb_res, pb_meta = engine.generate_pushback_material(
+            negative_issue="주택 경기 둔화 및 PF 우려 보도",
+            material_type="긍정 성과 확산형 (포지티브 기획기사·보도자료)",
+            target_media="경제지 (한국경제·매일경제)",
+            positive_angles="하이테크 수주 확대 및 내실 경영",
+            context_bundle=ctx,
+            media_study_context=media_ctx,
+            guidelines=db.get_guidelines(crypto),
+            actor_role="admin",
+        )
+        assert pb_res["strategy_summary"] and len(pb_res["defense_qa"]) >= 1 and pb_meta["cost_usd"] > 0
+
+        # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
+        import re as _re
+
+        emoji_re = _re.compile(
+            "["
+            "\U0001F300-\U0001FAFF"
+            "\U00002600-\U000027BF"
+            "\U0001F1E6-\U0001F1FF"
+            "\uFE0F"
+            "]"
+        )
+        project_root = Path(__file__).resolve().parent.parent
+        for py_file in project_root.glob("*.py"):
+            content = py_file.read_text(encoding="utf-8")
+            found = emoji_re.findall(content)
+            assert not found, f"{py_file.name}에 이모지 잔존: {found}"
 
         # 감사 로그 기록 확인
         audits, audit_total = db.list_audit_logs(page=1, page_size=30)

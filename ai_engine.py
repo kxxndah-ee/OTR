@@ -66,10 +66,27 @@ class FollowupQAResultSchema(BaseModel):
 
 
 class DisclosureBriefingSchema(BaseModel):
-    risk_level: Literal["높음", "중간", "낮음"] = Field(description="더벨·딜사이트 등 자본시장 매체 질의·이슈화 위험도")
-    briefing_summary: str = Field(description="홍보팀 내부 공유용 공시 핵심 팩트 브리핑 (3~5문장)")
-    key_issues: list[str] = Field(description="더벨·딜사이트 시각에서 문제가 되거나 기자 질의가 집중될 수 있는 쟁점 3~5개")
+    risk_level: Literal["높음", "중간", "낮음"] = Field(description="더벨·딜사이트·한국경제·매일경제 등 언론 질의·이슈화 위험도")
+    briefing_summary: str = Field(description="홍보팀 내부 공유용 핵심 팩트 브리핑 (3~5문장)")
+    key_issues: list[str] = Field(description="더벨·딜사이트·한국경제·매일경제 시각에서 문제가 되거나 기자 질의가 집중될 수 있는 쟁점 3~5개")
     expected_qa: list[FollowupQAItemSchema] = Field(description="기자 예상 질의 및 팩트 기반 권장 답변 Q&A 3~5건")
+
+
+class PressReleaseSchema(BaseModel):
+    headlines: list[str] = Field(description="보도자료 헤드라인 후보 3종 (스트레이트형, 성과강조형, 산업·트렌드형)")
+    subheadlines: list[str] = Field(description="부제목(서브헤드) 2줄")
+    body: str = Field(description="완성형 보도자료 본문 (리드문, 상세 내용, 수치 근거, 회사 관계자 코멘트, 향후 계획 포함)")
+    risk_checklist: list[str] = Field(description="배포 전 홍보·공시·표현 리스크 점검 항목 3~5개")
+    citations: list[CitationItemSchema] = Field(description="본문에 인용한 공시·재무·참고자료 출처")
+
+
+class PushbackMaterialSchema(BaseModel):
+    strategy_summary: str = Field(description="부정 이슈 상쇄 및 긍정 프레임 전환 전략 요약 (2~4문장)")
+    headlines: list[str] = Field(description="밀어내기 자료 기사화용 제목 후보 3종")
+    body: str = Field(description="타깃 매체와 자료 성격에 맞춘 완성형 밀어내기 자료(긍정 기획기사/설명자료/브리핑노트) 본문")
+    key_facts: list[str] = Field(description="기자 설득용 핵심 팩트 불릿 3~5개")
+    defense_qa: list[FollowupQAItemSchema] = Field(description="밀어내기 자료 전달 시 기자가 던질 수 있는 예상 반문 및 방어 Q&A 2~4건")
+    risk_warnings: list[str] = Field(description="역효과·무리한 반박·과장 표현 방지 체크포인트 2~4개")
 
 
 class PREngine:
@@ -336,7 +353,7 @@ class PREngine:
         }
 
     # ------------------------------------------------------------------
-    # Flash 계층: 더벨·딜사이트 기사 스터디 요약
+    # Flash 계층: 4대 매체(더벨·딜사이트·한국경제·매일경제) 기사 스터디 요약
     # ------------------------------------------------------------------
     def synthesize_media_study(
         self,
@@ -344,26 +361,26 @@ class PREngine:
         articles: list[dict[str, Any]],
         actor_role: str = "member",
     ) -> tuple[str, dict[str, Any]]:
-        """수집된 더벨·딜사이트 기사를 분석해 당사 대상 자본시장 매체 스터디 프로파일을 생성합니다."""
+        """수집된 더벨·딜사이트·한국경제·매일경제 기사를 분석해 4대 매체 스터디 프로파일을 생성합니다."""
         self.cost_tracker.assert_within_budget()
         flash_model, _ = self.get_models()
         company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
 
         article_lines = "\n".join(
             f"- [{a.get('published_at', '-')}|{a.get('outlet', '')}] {a.get('title', '')} : {a.get('snippet', '')[:180]}"
-            for a in articles[:25]
+            for a in articles[:30]
         )
         system_instruction = (
             f"{PROMPT_INJECTION_DEFENSE_RULES}\n\n"
-            f"당신은 {company_name} 홍보팀의 자본시장 전문지(더벨·딜사이트) 전담 미디어 애널리스트입니다. "
-            "제공된 최근 더벨·딜사이트 기사 목록만을 분석해 다음 4가지 항목으로 간결하게 정리하세요(총 700자 이내):\n"
-            "1) 반복 추적 중인 핵심 이슈(PF·유동성·원가율·수주·지배구조 등)\n"
-            "2) 기자들이 자주 파고드는 공시/재무 지표\n"
-            "3) 최근 논조 및 오독 위험 프레임\n"
-            "4) 향후 신규 공시(사업보고서·단일판매공급계약체결 등) 발생 시 선제 브리핑 포인트\n"
+            f"당신은 {company_name} 홍보팀의 4대 핵심 언론(더벨·딜사이트·한국경제·매일경제) 전담 미디어 애널리스트입니다. "
+            "제공된 최근 기사 목록만을 분석해 다음 4가지 항목으로 간결하게 정리하세요(총 800자 이내, 이모지 사용 금지):\n"
+            "1) 더벨·딜사이트가 반복 추적 중인 자본시장·재무 이슈(PF·유동성·원가율·지배구조 등)\n"
+            "2) 한국경제·매일경제가 주목하는 산업·수주·실적·포트폴리오 관점\n"
+            "3) 최근 보도 논조 및 오독 위험 프레임\n"
+            "4) 신규 공시·자료 발생 시 선제 브리핑 및 예상 Q&A 점검 포인트\n"
             "기사에 없는 사실은 지어내지 마세요."
         )
-        user_prompt = f"[{company_name} 관련 더벨·딜사이트 기사 목록]\n{article_lines or '(수집된 기사 없음 — 일반 건설·종합기업 취재 관점 요약)'}"
+        user_prompt = f"[{company_name} 관련 4대 매체 기사 목록]\n{article_lines or '(수집된 기사 없음 — 일반 건설·종합기업 4대 매체 취재 관점 요약)'}"
 
         provider = self._get_provider()
         resp = provider.generate_text(
@@ -388,7 +405,7 @@ class PREngine:
         }
 
     # ------------------------------------------------------------------
-    # Pro 계층: 신규 공시(사업보고서·단일판매공급계약체결 등) 이슈 브리핑 + 예상 Q&A
+    # Pro 계층: 신규 공시 / 신규 업로드 자료 이슈 브리핑 + 예상 Q&A
     # ------------------------------------------------------------------
     def generate_disclosure_briefing_and_qa(
         self,
@@ -401,8 +418,8 @@ class PREngine:
         actor_role: str = "member",
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """
-        더벨·딜사이트 취재 문법과 스터디 결과를 반영해 신규/핵심 공시의
-        이슈 브리핑과 예상 기자 Q&A를 Pro 모델로 작성합니다.
+        4대 매체(더벨·딜사이트·한국경제·매일경제) 취재 문법과 스터디 결과를 반영해
+        신규 공시 또는 신규 업로드 자료의 이슈 브리핑과 예상 기자 Q&A를 Pro 모델로 작성합니다.
         """
         self.cost_tracker.assert_within_budget()
         _, pro_model = self.get_models()
@@ -421,12 +438,13 @@ class PREngine:
 
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
-당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 공시 리스크 대응 및 자본시장 매체(더벨·딜사이트) 전담 브리핑 전문가입니다.
-제공된 공시 내용, 재무 데이터, 더벨·딜사이트 스터디 컨텍스트, 사내 홍보 가이드라인을 종합해
-신규 공시에서 이슈·문제가 되거나 날카로운 기자 질의가 들어올 수 있는 포인트를 선제 브리핑하고 예상 Q&A를 JSON으로 작성하세요.
+당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 공시 리스크 대응 및 4대 핵심 언론(더벨·딜사이트·한국경제·매일경제) 전담 브리핑 전문가입니다.
+제공된 공시 또는 신규 업로드 자료, 재무 데이터, 4대 매체 스터디 컨텍스트, 사내 홍보 가이드라인을 종합해
+언론에서 이슈·문제가 되거나 날카로운 기자 질의가 들어올 수 있는 포인트를 선제 브리핑하고 예상 Q&A를 JSON으로 작성하세요.
+출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
 
 [절대 팩트·PR 가드레일]
-1. 공시 발췌문과 재무 DB에 없는 수치·계약 조건·미확정 계획은 절대 지어내지 말고 반드시 `[DB 내 근거 없음 - 내부 확인 필요]`라고 명시하세요.
+1. 제공된 원문 발췌와 재무 DB에 없는 수치·계약 조건·미확정 계획은 절대 지어내지 말고 반드시 `[DB 내 근거 없음 - 내부 확인 필요]`라고 명시하세요.
 2. '탈주택'·'주택 축소' 같은 오독 프레임을 차단하고 '균형 잡힌 포트폴리오 다각화' 기조를 유지하세요.
 3. 특히 사업보고서/반기·분기보고서는 원가율·미청구공사·PF 우발채무·단기차입금 유동성·수주잔고 비중을,
    단일판매·공급계약체결(및 정정공시)은 매출 대비 규모·발주처·수익성·기간연장/금액변동 사유를 중점 점검하세요.
@@ -443,15 +461,15 @@ class PREngine:
         raw_dt = str(disclosure.get("rcept_dt", ""))
         dt_fmt = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
         user_prompt = (
-            f"[분석 대상 공시]\n"
-            f"- 보고서명: {disclosure.get('report_nm', '')}\n"
-            f"- 접수일: {dt_fmt}\n"
-            f"- 공시유형: {disclosure.get('pblntf_ty', '')}\n"
+            f"[분석 대상 공시/업로드 자료]\n"
+            f"- 제목/보고서명: {disclosure.get('report_nm', '')}\n"
+            f"- 접수일/등록일: {dt_fmt}\n"
+            f"- 유형: {disclosure.get('pblntf_ty', '')}\n"
             f"- 감시 사유: {disclosure.get('watch_reason', '')}\n"
-            f"- DART 링크: {disclosure.get('dart_url', '')}\n\n"
-            f"[공시 원문 핵심 발췌]\n{disclosure_excerpt or '(원문 발췌 없음 — 공시명·재무 DB 기준으로 확인 필요 항목 중심 브리핑)'}\n\n"
+            f"- 출처 링크: {disclosure.get('dart_url', '')}\n\n"
+            f"[원문 핵심 발췌]\n{disclosure_excerpt or '(원문 발췌 없음 — 제목·재무 DB 기준으로 확인 필요 항목 중심 브리핑)'}\n\n"
             f"[당사 최근 재무 요약]\n{fin_block}\n\n"
-            f"[더벨·딜사이트 취재 문법 및 최근 기사 스터디]\n{media_study_context}"
+            f"[4대 매체(더벨·딜사이트·한국경제·매일경제) 취재 문법 및 최근 기사 스터디]\n{media_study_context}"
         )
 
         provider = self._get_provider()
@@ -467,6 +485,156 @@ class PREngine:
             model_tier="pro",
             model_id=resp.model_id,
             task_type="disclosure_briefing_qa",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return parsed.model_dump(), {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    # ------------------------------------------------------------------
+    # Pro 계층: 보도자료 작성
+    # ------------------------------------------------------------------
+    def generate_press_release(
+        self,
+        *,
+        category: str,
+        topic: str,
+        key_points: str,
+        embargo_note: str,
+        context_bundle: RetrievedContextBundle,
+        guidelines: dict[str, str],
+        actor_role: str = "member",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """공시·재무·업로드 자료 팩트에 기반한 완성형 보도자료를 Pro 모델로 작성합니다."""
+        self.cost_tracker.assert_within_budget()
+        _, pro_model = self.get_models()
+        company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
+        stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
+
+        system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
+
+당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 시니어 보도자료 라이터입니다.
+실제 언론사 데스크와 출입기자가 바로 기사화할 수 있는 완성도 높은 한국어 기업 보도자료를 JSON 형식으로 작성하세요.
+출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+
+[보도자료 작성 원칙]
+1. 제공된 [사용자 입력 팩트]와 [선별 공시·재무·참고자료]에 없는 금액·비율·일정·수주 목표는 절대 지어내지 말고,
+   확인이 필요한 빈칸은 `[내부 확인 필요]`로 명시하세요.
+2. 구조: 리드문(육하원칙 핵심 요약) -> 상세 내용 및 배경 -> 객관적 수치·공시 근거 -> 회사 관계자 공식 코멘트("...") -> 향후 계획.
+3. '탈주택'·'주택 축소' 등 오독 표현을 금지하고 '균형 잡힌 포트폴리오 다각화' 기조와 사내 가이드라인을 엄수하세요.
+
+[회사 홍보 가이드라인]
+- 금지 표현:
+{guidelines.get('forbidden_expressions', '')}
+- 핵심 메시지:
+{guidelines.get('core_messages', '')}
+- 대응 기조:
+{guidelines.get('response_stance', '')}
+"""
+        user_prompt = (
+            f"[보도자료 작성 요청]\n"
+            f"- 분류: {category}\n"
+            f"- 핵심 주제/팩트:\n\"\"\"\n{topic}\n\"\"\"\n"
+            f"- 강조 메시지/추가 포인트:\n\"\"\"\n{key_points or '(없음)'}\n\"\"\"\n"
+            f"- 배포 시점/엠바고 안내: {embargo_note or '즉시 배포 가능'}\n\n"
+            f"[선별된 사내·공시·재무 컨텍스트]\n{context_bundle.formatted_context}"
+        )
+
+        provider = self._get_provider()
+        resp = provider.generate_json(
+            model=pro_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            json_schema=PressReleaseSchema.model_json_schema(),
+        )
+        parsed = PressReleaseSchema.model_validate(resp.parsed_json)
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="pro",
+            model_id=resp.model_id,
+            task_type="press_release",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return parsed.model_dump(), {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    # ------------------------------------------------------------------
+    # Pro 계층: 밀어내기 자료 작성 (이슈 전환·긍정 확산 / 팩트 반론·설명)
+    # ------------------------------------------------------------------
+    def generate_pushback_material(
+        self,
+        *,
+        negative_issue: str,
+        material_type: str,
+        target_media: str,
+        positive_angles: str,
+        context_bundle: RetrievedContextBundle,
+        media_study_context: str,
+        guidelines: dict[str, str],
+        actor_role: str = "member",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """부정 이슈를 상쇄·전환하거나 팩트로 오해를 해소하는 홍보팀 밀어내기 자료를 Pro 모델로 작성합니다."""
+        self.cost_tracker.assert_within_budget()
+        _, pro_model = self.get_models()
+        company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
+        stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
+
+        system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
+
+당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 위기관리·이슈 대응(밀어내기 자료) 전담 시니어 전문가입니다.
+부정 이슈나 비판 기사 노출 시 시선을 건설적 성과로 전환하거나, 오해·과장 프레임을 팩트로 차분히 상쇄할 수 있는
+실전 밀어내기 자료(긍정 기획기사 초안 / 팩트 설명자료 / 기자 백그라운드 노트)를 JSON으로 작성하세요.
+출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+
+[밀어내기 자료 작성 원칙]
+1. 부정 이슈를 감정적으로 반박하거나 불필요하게 재인용해 역효과(스트라이샌드 효과)를 일으키지 마세요.
+2. 모든 수주·재무·사업 성과 수치는 반드시 제공된 컨텍스트와 사용자 입력 팩트에 근거해야 하며,
+   DB에 없는 수치는 절대 지어내지 말고 `[DB 내 근거 없음 - 내부 확인 필요]`로 표기하세요.
+3. '탈주택' 등 기존 사업 축소 오독 프레임을 차단하고 '균형 잡힌 포트폴리오 다각화' 및 리스크 통제 기조를 유지하세요.
+4. 타깃 매체({target_media})의 독자와 기사 문법에 맞춰 바로 배포 또는 기자 브리핑에 쓸 수 있는 문장으로 작성하세요.
+
+[회사 홍보 가이드라인]
+- 금지 표현:
+{guidelines.get('forbidden_expressions', '')}
+- 핵심 메시지:
+{guidelines.get('core_messages', '')}
+- 대응 기조:
+{guidelines.get('response_stance', '')}
+"""
+        user_prompt = (
+            f"[밀어내기 자료 작성 요청]\n"
+            f"- 상쇄/대응 대상 부정 이슈·우려 요지:\n\"\"\"\n{negative_issue}\n\"\"\"\n"
+            f"- 자료 성격: {material_type}\n"
+            f"- 타깃 매체: {target_media}\n"
+            f"- 부각할 긍정 팩트·강점 포인트:\n\"\"\"\n{positive_angles or '(선별된 공시·재무·참고자료 내 긍정 팩트 우선 활용)'}\n\"\"\"\n\n"
+            f"[선별된 사내·공시·재무 컨텍스트]\n{context_bundle.formatted_context}\n\n"
+            f"[4대 매체 취재 문법 참고]\n{media_study_context[:2500]}"
+        )
+
+        provider = self._get_provider()
+        resp = provider.generate_json(
+            model=pro_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            json_schema=PushbackMaterialSchema.model_json_schema(),
+        )
+        parsed = PushbackMaterialSchema.model_validate(resp.parsed_json)
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="pro",
+            model_id=resp.model_id,
+            task_type="pushback_material",
             input_tokens=resp.input_tokens,
             output_tokens=resp.output_tokens,
             actor_role=actor_role,

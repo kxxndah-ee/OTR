@@ -1,25 +1,26 @@
 """
-OTR (On The Record) — 건설·종합기업 홍보팀용 팩트 기반 언론 코멘트 & 답변 아카이브 웹 앱.
+OTR (On The Record) — 건설·종합기업 홍보팀용 팩트 기반 언론 대응 및 아카이브 웹 앱.
 
-보안 아키텍처:
-- 최상단 require_auth() 인증 게이트: 미인증 시 st.stop()으로 사이드바·탭·DB 0바이트 노출 차단
-- 일반 팀원 vs 관리자 권한 분리 + 관리자 민감 작업 재인증
-- 민감 텍스트(아카이브·가이드라인·참고자료) Fernet 암호화 저장 + 세션 메모리 단독 복호화
-  (@st.cache_data에 복호화된 민감 텍스트 절대 캐시 금지)
+특징:
+- 이모지·이모티콘 전면 미사용 (공식 기업 홍보 데스크 UI)
+- 최상단 require_auth() 인증 게이트 (미인증 시 st.stop() 완전 차단)
+- 상단 기업명(종목코드) 옆 [관리자] 버튼으로 관리자 기능 분리 및 재인증 보호
+- 5개 메인 업무 탭: 코멘트 작성 / 보도자료 작성 / 밀어내기 자료 작성 / 답변 아카이브 / 공시·재무·자료업로드
+- 전체 기간(1999~현재) Open DART 공시 DB + 4대 매체(더벨·딜사이트·한국경제·매일경제) 스터디
+- 오늘 이후 신규 공시 및 신규 데이터 업로드 시 자동 이슈 브리핑·예상 Q&A 생성
 """
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 
-# 1) Streamlit 페이지 설정 (반드시 최초 호출)
+# 1) Streamlit 페이지 설정 (반드시 최초 호출, 이모지 미사용)
 st.set_page_config(
     page_title="OTR - On The Record",
-    page_icon="🎙️",
     layout="centered",
     initial_sidebar_state="collapsed",
 )
@@ -47,13 +48,9 @@ from config import (
 )
 from cost_tracker import BudgetHardCapError, CostTracker
 from dart_client import DartClient, PBLNTF_TYPE_LABELS
-from database import OTRDatabase, now_kst_str
+from database import KST, OTRDatabase
 from doc_parser import extract_text_from_bytes
-from media_study import (
-    THEBELL_DEALSITE_PLAYBOOK,
-    build_media_study_context,
-    fetch_thebell_dealsite_articles,
-)
+from media_study import build_media_study_context, fetch_target_media_articles
 from retriever import (
     build_selective_context,
     local_analyze_query,
@@ -67,8 +64,31 @@ from ui_components import (
     render_budget_gauge,
     render_comment_card,
     render_copy_button,
-    render_top_header,
+    render_top_header_with_admin_button,
 )
+
+PRESS_RELEASE_CATEGORIES = [
+    "수주·계약",
+    "실적·재무",
+    "신사업·하이테크",
+    "주택·도시정비",
+    "ESG·사회공헌",
+    "인사·조직",
+    "기타",
+]
+
+PUSHBACK_TYPES = [
+    "긍정 성과 확산형 (포지티브 기획기사·보도자료)",
+    "팩트 중심 오해 해소형 (설명·반론 자료)",
+    "기자 백그라운드 브리핑 노트형 (비공식 설명용)",
+]
+
+TARGET_MEDIA_TYPES = [
+    "경제지 (한국경제·매일경제)",
+    "자본시장 전문지 (더벨·딜사이트)",
+    "종합일간지",
+    "건설·산업 전문지",
+]
 
 
 # ======================================================================
@@ -78,7 +98,6 @@ secrets = load_secrets()
 db = OTRDatabase()
 current_role = require_auth(db, secrets)
 
-# 인증 통과 후에만 암호화 관리자 및 반응형 CSS 로드
 try:
     crypto = CryptoManager(secrets.db_encryption_key or "")
 except ValueError as exc:
@@ -95,30 +114,31 @@ dart_client = DartClient(secrets.dart_api_key)
 
 company_name = db.get_setting("company_name", DEFAULT_COMPANY_NAME)
 stock_code = db.get_setting("stock_code", DEFAULT_STOCK_CODE)
+today_kst_yyyymmdd = datetime.now(KST).strftime("%Y%m%d")
+today_kst_iso = datetime.now(KST).strftime("%Y-%m-%d")
 
 
 # ======================================================================
-# 3) 최초 세션 초기화 (GitHub 암호화 볼트 복원 + 공시/재무 Auto-Bootstrap)
+# 3) 최초 세션 초기화 (GitHub 암호화 볼트 복원 + 전체 기간 공시/재무 구축)
 # ======================================================================
 def run_initial_bootstrap_once() -> None:
     if st.session_state.get("_otr_bootstrapped"):
         return
 
-    # 3-1) Streamlit Cloud 재시작 시 비공개 GitHub 암호화 볼트 자동 복원
     if secrets.has_github_sync and db.count_qa_archive() == 0:
         with st.spinner("비공개 저장소에서 암호화된 아카이브·가이드라인을 동기화하는 중..."):
             res = vault_sync.pull_from_github(replace_existing=True)
             if res.ok and res.counts:
-                st.toast(res.message, icon="🔐")
+                st.toast(res.message)
 
-    # 3-2) 공시·재무 DB가 비어 있으면 공개 캐시 로드 또는 최근 2년 공시·5개년 재무 자동 초기 구축
     sc = db.get_setting("stock_code", DEFAULT_STOCK_CODE)
     cn = db.get_setting("company_name", DEFAULT_COMPANY_NAME)
-    if db.count_disclosures(sc) == 0 or db.count_financials(sc) == 0:
-        with st.spinner(f"{cn}({sc}) 최근 2년 공시·재무 데이터를 초기 구축하는 중..."):
+    full_loaded = db.get_setting(f"full_history_loaded_{sc}", "") == "1"
+    if (not full_loaded) or db.count_disclosures(sc) == 0 or db.count_financials(sc) == 0:
+        with st.spinner(f"{cn}({sc}) 전체 기간 공시 및 5개년 재무 데이터를 구축하는 중..."):
             report = dart_client.bootstrap_if_empty(db, sc, cn)
             if report.ok and (report.inserted_disclosures or report.updated_financial_rows):
-                st.toast(report.message, icon="📊")
+                st.toast(report.message)
             elif not report.ok and secrets.dart_api_key:
                 st.warning(report.message)
 
@@ -129,10 +149,6 @@ run_initial_bootstrap_once()
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
-    """
-    인증된 현재 사용자 세션 메모리(st.session_state)에만 복호화 아카이브를 보관합니다.
-    (@st.cache_data 전역 캐시 절대 미사용)
-    """
     cache = st.session_state.get("_session_archive_cache")
     if cache is None:
         cache = db.get_all_archive_for_memory_matching(crypto)
@@ -145,14 +161,169 @@ def invalidate_session_archive_cache() -> None:
 
 
 def sync_vault_after_mutation(reason: str) -> None:
-    """아카이브·가이드라인·참고자료 변경 후 GitHub 암호화 자동 동기화를 시도합니다."""
     invalidate_session_archive_cache()
     res = vault_sync.auto_push_if_enabled(reason)
     if res is not None:
         if res.ok:
-            st.toast("암호화 볼트가 비공개 저장소에 자동 동기화되었습니다.", icon="☁️")
+            st.toast("암호화 볼트가 비공개 저장소에 자동 동기화되었습니다.")
         else:
             st.warning(f"로컬 저장 완료 (클라우드 동기화 주의: {res.message})")
+
+
+def run_briefing_for_item(
+    *,
+    item_key: str,
+    report_nm: str,
+    rcept_dt: str,
+    pblntf_ty: str,
+    watch_reason: str,
+    dart_url: str,
+    excerpt_text: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """공시 또는 신규 업로드 자료에 대해 4대 매체 관점 브리핑 및 예상 Q&A를 생성·암호화 저장합니다."""
+    media_articles = db.list_media_articles(stock_code, limit=MAX_PAGE_SIZE)
+    media_summary = db.get_media_study_summary(crypto)
+    media_ctx = build_media_study_context(media_articles, media_summary)
+    fin_rows = db.get_financials(stock_code)
+    guidelines = db.get_guidelines(crypto)
+
+    br_result, br_meta = pr_engine.generate_disclosure_briefing_and_qa(
+        disclosure={
+            "rcept_no": item_key,
+            "report_nm": report_nm,
+            "rcept_dt": rcept_dt,
+            "pblntf_ty": pblntf_ty,
+            "watch_reason": watch_reason,
+            "dart_url": dart_url,
+        },
+        disclosure_excerpt=excerpt_text,
+        financials=fin_rows,
+        media_study_context=media_ctx,
+        guidelines=guidelines,
+        actor_role=current_role,
+    )
+    db.save_disclosure_briefing(
+        crypto,
+        rcept_no=item_key,
+        stock_code=stock_code,
+        report_nm=report_nm,
+        rcept_dt=rcept_dt,
+        risk_level=br_result.get("risk_level", "중간"),
+        briefing=br_result.get("briefing_summary", ""),
+        issues_list=br_result.get("key_issues", []),
+        qa_items=br_result.get("expected_qa", []),
+    )
+    sync_vault_after_mutation(f"briefing {item_key}")
+    return br_result, br_meta
+
+
+def auto_brief_new_today_disclosures(max_items: int = 3) -> list[str]:
+    """오늘 이후 접수된 신규 이슈 공시 중 미브리핑 건을 자동으로 브리핑·예상 Q&A 생성합니다."""
+    if cost_tracker.is_hard_capped() or not secrets.gemini_api_key:
+        return []
+    today_discs, _ = db.search_disclosures(
+        stock_code=stock_code,
+        start_date=today_kst_yyyymmdd,
+        only_watch=True,
+        page=1,
+        page_size=10,
+    )
+    created_titles: list[str] = []
+    for d in today_discs:
+        if len(created_titles) >= max_items:
+            break
+        rno = d["rcept_no"]
+        if db.get_disclosure_briefing(crypto, rno) is not None:
+            continue
+        try:
+            excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"])
+            run_briefing_for_item(
+                item_key=rno,
+                report_nm=d["report_nm"],
+                rcept_dt=d["rcept_dt"],
+                pblntf_ty=d["pblntf_ty"],
+                watch_reason=d.get("watch_reason", ""),
+                dart_url=d["dart_url"],
+                excerpt_text=excerpt,
+            )
+            created_titles.append(d["report_nm"])
+        except BudgetHardCapError:
+            break
+        except Exception:
+            continue
+    return created_titles
+
+
+def render_briefing_block(saved_brief: dict[str, Any], source_url: str, key_prefix: str) -> None:
+    """저장된 이슈 브리핑 및 예상 Q&A를 카드와 원터치 복사·아카이브 저장 버튼으로 렌더링합니다."""
+    risk_lvl = saved_brief.get("risk_level", "중간")
+    report_nm = saved_brief.get("report_nm", "")
+    raw_dt = str(saved_brief.get("rcept_dt", ""))
+    dt_fmt = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
+
+    st.markdown(
+        f"**홍보팀 이슈 브리핑** [위험도: {risk_lvl}] ({saved_brief.get('updated_at', '')})"
+    )
+    render_comment_card(
+        title="1. 핵심 팩트 브리핑",
+        subtitle="더벨·딜사이트·한국경제·매일경제 관점 반영",
+        body=saved_brief.get("briefing", ""),
+        variant="basic",
+        copy_label="브리핑 요약 복사",
+        copy_key=f"{key_prefix}_sum",
+    )
+
+    issues_list = saved_brief.get("issues", [])
+    if issues_list:
+        st.markdown("**2. 4대 매체 예상 쟁점 및 리스크 포인트**")
+        st.markdown("\n".join(f"- {iss}" for iss in issues_list))
+
+    qa_list = saved_brief.get("qa_items", [])
+    if qa_list:
+        st.markdown("**3. 예상 기자 질의 Q&A**")
+        for q_idx, qa in enumerate(qa_list, start=1):
+            q_txt = qa.get("question", "")
+            a_txt = qa.get("recommended_answer", "")
+            c_txt = qa.get("caution", "")
+            render_comment_card(
+                title=f"Q{q_idx}. {q_txt}",
+                subtitle=f"주의: {c_txt}" if c_txt else "팩트 기반 권장 답변",
+                body=a_txt,
+                variant="risk",
+                copy_label=f"Q{q_idx} 권장 답변 복사",
+                copy_key=f"{key_prefix}_qa_{q_idx}",
+            )
+            if st.button(
+                f"Q{q_idx} 답변 아카이브에 저장",
+                key=f"{key_prefix}_save_{q_idx}",
+                use_container_width=True,
+            ):
+                inferred_tag = (
+                    "수주"
+                    if any(k in report_nm for k in ("단일판매", "공급계약", "수주"))
+                    else ("실적·재무" if any(k in report_nm for k in ("사업보고서", "반기", "분기", "실적", "재무")) else "리스크·이슈")
+                )
+                cite_line = (
+                    f"- {report_nm} ({dt_fmt}) — [원문 보기]({source_url})"
+                    if source_url.startswith("http")
+                    else f"- {report_nm} ({dt_fmt}) — 내부 업로드 자료"
+                )
+                new_aid = db.add_qa_archive(
+                    crypto,
+                    query=f"[이슈 브리핑 예상질의: {report_nm}] {q_txt}",
+                    issue_tag=inferred_tag,
+                    tone="비판·우려" if risk_lvl == "높음" else "중립",
+                    status="검토 초안",
+                    basic_comment=a_txt,
+                    short_comment=a_txt[:220],
+                    risk_comment=a_txt,
+                    checkpoints=f"- {c_txt}" if c_txt else "",
+                    citations=cite_line,
+                    memo="4대 매체 공시·업로드 이슈 브리핑에서 등록",
+                    author_role=current_role,
+                )
+                sync_vault_after_mutation(f"save briefing qa archive #{new_aid}")
+                st.success(f"답변 아카이브(#{new_aid})에 저장되었습니다.")
 
 
 # ======================================================================
@@ -162,58 +333,332 @@ budget_status = cost_tracker.get_budget_status()
 flash_model_id, pro_model_id = pr_engine.get_models()
 
 with st.sidebar:
-    st.markdown(f"### 🎙️ {APP_NAME}")
+    st.markdown(f"### {APP_NAME}")
     st.caption(f"{company_name} ({stock_code})")
 
     render_budget_gauge(budget_status, compact=True)
 
     st.markdown("**현재 AI 모델 구성**")
-    st.caption(f"• Flash: `{flash_model_id}`\n• Pro: `{pro_model_id}`")
+    st.caption(f"- Flash: `{flash_model_id}`\n- Pro: `{pro_model_id}`")
 
-    role_label = "🛡️ 관리자 (ADMIN)" if current_role == "admin" else "👤 일반 팀원 (MEMBER)"
+    role_label = "관리자 (ADMIN)" if current_role == "admin" else "일반 팀원 (MEMBER)"
     st.info(f"접속 권한: **{role_label}**")
 
     if secrets.has_github_sync:
-        st.caption(f"☁️ 클라우드 볼트 동기화: **활성** (`{db.get_setting('last_vault_sync', '미동기화')}`)")
+        st.caption(f"클라우드 볼트 동기화: 활성 ({db.get_setting('last_vault_sync', '미동기화')})")
     else:
-        st.caption("💾 클라우드 볼트: 수동 `.enc` 백업 모드")
+        st.caption("클라우드 볼트: 수동 .enc 백업 모드")
 
-    if st.button("🚪 로그아웃", use_container_width=True):
+    if st.button("로그아웃", use_container_width=True):
         logout_user(db, reason="사이드바 로그아웃")
 
 
 # ======================================================================
-# 5) 상단 브랜드 헤더 & 4개 핵심 업무 탭
+# 5) 상단 브랜드 헤더 & 코오롱글로벌(003070) 옆 [관리자] 버튼
 # ======================================================================
-render_top_header(company_name, stock_code, current_role)
+admin_open = bool(st.session_state.get("show_admin_panel", False))
+if render_top_header_with_admin_button(company_name, stock_code, admin_open):
+    st.session_state["show_admin_panel"] = not admin_open
+    st.rerun()
 
-tab1, tab2, tab3, tab4 = st.tabs(
+
+# ======================================================================
+# 6) 관리자 패널 (상단 [관리자] 버튼 클릭 시 표시)
+# ======================================================================
+if st.session_state.get("show_admin_panel", False):
+    st.subheader("관리자 설정 · 가이드라인 · 보안 및 비용 관리")
+
+    st.markdown("#### 월 $10 API 예산 및 토큰 사용 현황")
+    render_budget_gauge(budget_status, compact=False)
+    if budget_status.by_model:
+        st.dataframe(
+            pd.DataFrame(budget_status.by_model).rename(
+                columns={
+                    "model_tier": "계층",
+                    "model_id": "모델 ID",
+                    "calls": "호출 수",
+                    "input_tokens": "입력 토큰",
+                    "output_tokens": "출력 토큰",
+                    "cost_usd": "추정 비용(USD)",
+                }
+            ),
+            use_container_width=True,
+            hide_index=True,
+        )
+    recent_usage = db.list_recent_usage_logs(limit=MAX_PAGE_SIZE)
+    if recent_usage:
+        with st.expander(f"최근 API 호출 로그 (최대 {MAX_PAGE_SIZE}건)", expanded=False):
+            st.dataframe(pd.DataFrame(recent_usage), use_container_width=True, hide_index=True)
+
+    st.divider()
+
+    if render_admin_reauth_gate(
+        db,
+        secrets,
+        purpose_label="가이드라인 수정 · 종목/모델/단가 변경 · $9.50 하드캡 해제 · 엑셀 내보내기 · 감사로그 · 백업/복원",
+        key_prefix="header_admin_panel",
+    ):
+        # (A) 홍보 가이드라인 편집
+        with st.expander("홍보 가이드라인 편집 (금지 표현 · 핵심 메시지 · 대응 기조)", expanded=True):
+            gl = db.get_guidelines(crypto)
+            with st.form("admin_guidelines_form"):
+                gl_forbid = st.text_area("금지 표현 및 차단 프레임", value=gl.get("forbidden_expressions", ""), height=110)
+                gl_core = st.text_area("핵심 메시지", value=gl.get("core_messages", ""), height=110)
+                gl_stance = st.text_area("언론 대응 기조", value=gl.get("response_stance", ""), height=110)
+                gl_save = st.form_submit_button("가이드라인 암호화 저장", type="primary", use_container_width=True)
+            if gl_save:
+                db.save_guidelines(
+                    crypto,
+                    {
+                        "forbidden_expressions": gl_forbid.strip(),
+                        "core_messages": gl_core.strip(),
+                        "response_stance": gl_stance.strip(),
+                    },
+                    updated_by="admin",
+                )
+                db.log_audit(
+                    event_type="GUIDELINES_UPDATED",
+                    actor_role="admin",
+                    success=True,
+                    detail="관리자가 홍보 가이드라인 수정 및 암호화 저장",
+                )
+                sync_vault_after_mutation("update guidelines")
+                st.success("홍보 가이드라인이 암호화 저장되었습니다.")
+
+        # (B) 대상 기업 · 모델 · 단가 · $9.50 하드캡 제어
+        with st.expander("대상 기업 · Flash/Pro 모델 · 토큰 단가 · $9.50 하드캡 제어", expanded=False):
+            settings = db.get_all_settings()
+            with st.form("admin_model_company_form"):
+                mc1, mc2 = st.columns(2)
+                with mc1:
+                    new_company = st.text_input("대상 기업명", value=settings.get("company_name", DEFAULT_COMPANY_NAME))
+                with mc2:
+                    new_stock = st.text_input("종목코드 (6자리)", value=settings.get("stock_code", DEFAULT_STOCK_CODE))
+
+                mm1, mm2 = st.columns(2)
+                with mm1:
+                    new_flash = st.text_input("Flash 모델 ID (질의분석·요약·스터디)", value=settings.get("flash_model", DEFAULT_FLASH_MODEL))
+                with mm2:
+                    new_pro = st.text_input("Pro 모델 ID (코멘트·보도자료·밀어내기·브리핑)", value=settings.get("pro_model", DEFAULT_PRO_MODEL))
+
+                st.caption("100만(1M) 토큰당 추정 단가 (USD)")
+                p1, p2, p3, p4 = st.columns(4)
+                with p1:
+                    f_in = st.number_input("Flash 입력($)", min_value=0.0, value=float(settings.get("flash_input_price", "0.10")), step=0.05, format="%.2f")
+                with p2:
+                    f_out = st.number_input("Flash 출력($)", min_value=0.0, value=float(settings.get("flash_output_price", "0.40")), step=0.05, format="%.2f")
+                with p3:
+                    p_in = st.number_input("Pro 입력($)", min_value=0.0, value=float(settings.get("pro_input_price", "1.25")), step=0.10, format="%.2f")
+                with p4:
+                    p_out = st.number_input("Pro 출력($)", min_value=0.0, value=float(settings.get("pro_output_price", "5.00")), step=0.25, format="%.2f")
+
+                save_cfg = st.form_submit_button("기업·모델·단가 설정 저장", type="primary", use_container_width=True)
+
+            if save_cfg:
+                stock_changed = new_stock.strip() != stock_code
+                db.set_setting("company_name", new_company.strip() or DEFAULT_COMPANY_NAME)
+                db.set_setting("stock_code", new_stock.strip() or DEFAULT_STOCK_CODE)
+                db.set_setting("flash_model", new_flash.strip() or DEFAULT_FLASH_MODEL)
+                db.set_setting("pro_model", new_pro.strip() or DEFAULT_PRO_MODEL)
+                db.set_setting("flash_input_price", str(f_in))
+                db.set_setting("flash_output_price", str(f_out))
+                db.set_setting("pro_input_price", str(p_in))
+                db.set_setting("pro_output_price", str(p_out))
+                db.log_audit(
+                    event_type="SETTINGS_UPDATED",
+                    actor_role="admin",
+                    success=True,
+                    detail=f"기업={new_company}({new_stock}), Flash={new_flash}, Pro={new_pro}",
+                )
+                sync_vault_after_mutation("update settings")
+                if stock_changed:
+                    st.session_state["_otr_bootstrapped"] = False
+                    st.success("대상 종목이 변경되었습니다. 새 종목의 전체 기간 공시·재무 구축을 진행합니다.")
+                else:
+                    st.success("모델 및 단가 설정이 저장되었습니다.")
+                st.rerun()
+
+            st.markdown("##### $9.50 월 하드캡 잠금 제어")
+            hc1, hc2 = st.columns(2)
+            with hc1:
+                if st.button("하드캡 24시간 한시 해제", use_container_width=True, key="admin_unlock_hc"):
+                    until_str = cost_tracker.activate_admin_override(hours=24, actor_role="admin")
+                    st.warning(f"하드캡이 {until_str} KST까지 한시 해제되었습니다.")
+                    st.rerun()
+            with hc2:
+                if st.button("하드캡 즉시 재잠금", use_container_width=True, key="admin_relock_hc"):
+                    cost_tracker.revoke_admin_override(actor_role="admin")
+                    st.info("하드캡 자동 차단 정책이 다시 활성화되었습니다.")
+                    st.rerun()
+
+        # (C) 전체 데이터 엑셀(.xlsx) 내보내기
+        with st.expander("전체 데이터 엑셀(.xlsx) 내보내기", expanded=False):
+            if st.button("엑셀 파일 생성 준비", use_container_width=True, key="admin_prep_xlsx"):
+                disc_all = db.get_all_disclosures_for_admin_export(stock_code)
+                fin_all = db.get_financials(stock_code)
+                arch_all = db.get_all_archive_for_memory_matching(crypto)
+                xlsx_bytes = build_excel_bytes(
+                    {
+                        "공시목록": disc_all,
+                        "재무요약": fin_all,
+                        "답변아카이브": [
+                            {
+                                "ID": a["id"],
+                                "수정일": a["updated_at"],
+                                "상태": a["status"],
+                                "고정": "Y" if a["is_pinned"] else "N",
+                                "이슈태그": a["issue_tag"],
+                                "성향": a["tone"],
+                                "질의": a["query"],
+                                "기본형": a["basic_comment"],
+                                "축약형": a["short_comment"],
+                                "리스크방어형": a["risk_comment"],
+                                "체크포인트": a["checkpoints"],
+                                "출처": a["citations"],
+                                "메모": a["memo"],
+                            }
+                            for a in arch_all
+                        ],
+                    }
+                )
+                st.session_state["_admin_xlsx_bytes"] = xlsx_bytes
+                db.log_audit(
+                    event_type="EXCEL_EXPORT",
+                    actor_role="admin",
+                    success=True,
+                    detail=f"관리자 엑셀 생성 (공시 {len(disc_all)}건, 재무 {len(fin_all)}행, 아카이브 {len(arch_all)}건)",
+                )
+            if st.session_state.get("_admin_xlsx_bytes"):
+                st.download_button(
+                    "OTR 통합 엑셀(.xlsx) 다운로드",
+                    data=st.session_state["_admin_xlsx_bytes"],
+                    file_name=f"OTR_{stock_code}_{date.today().strftime('%Y%m%d')}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                )
+
+        # (D) 암호화 백업/복원 & GitHub Private 볼트 동기화
+        with st.expander("암호화 백업/복원 (.enc) 및 GitHub 비공개 저장소 동기화", expanded=False):
+            if secrets.has_github_sync:
+                gh1, gh2 = st.columns(2)
+                with gh1:
+                    if st.button("GitHub 볼트 즉시 백업 (Push)", use_container_width=True, key="admin_gh_push"):
+                        r = vault_sync.push_to_github("manual admin vault push")
+                        db.log_audit(
+                            event_type="VAULT_GITHUB_PUSH",
+                            actor_role="admin",
+                            success=r.ok,
+                            detail=r.message,
+                        )
+                        (st.success if r.ok else st.error)(r.message)
+                with gh2:
+                    if st.button("GitHub 볼트 불러오기 (Pull)", use_container_width=True, key="admin_gh_pull"):
+                        r = vault_sync.pull_from_github(replace_existing=True)
+                        invalidate_session_archive_cache()
+                        db.log_audit(
+                            event_type="VAULT_GITHUB_PULL",
+                            actor_role="admin",
+                            success=r.ok,
+                            detail=r.message,
+                        )
+                        (st.success if r.ok else st.error)(r.message)
+                        if r.ok:
+                            st.rerun()
+            else:
+                st.info(
+                    "별도의 비공개(Private) 백업 전용 저장소(예: `kxxndah-ee/OTR-vault`)를 만든 뒤 "
+                    "`GITHUB_TOKEN`과 `GITHUB_REPO`를 Secrets에 추가하면 암호화 볼트가 자동 동기화됩니다."
+                )
+
+            st.markdown("##### 원클릭 로컬 암호화 백업/복원 (.enc)")
+            enc_bytes = vault_sync.create_encrypted_backup_bytes()
+            if st.download_button(
+                "암호화 백업 파일(.enc) 다운로드",
+                data=enc_bytes,
+                file_name=f"otr_vault_{date.today().strftime('%Y%m%d')}.enc",
+                mime="application/octet-stream",
+                use_container_width=True,
+                key="admin_dl_enc",
+            ):
+                db.log_audit(
+                    event_type="VAULT_ENC_DOWNLOAD",
+                    actor_role="admin",
+                    success=True,
+                    detail="관리자 암호화 백업(.enc) 다운로드",
+                )
+
+            up_enc = st.file_uploader("암호화 백업 파일(.enc) 복원 업로드", type=["enc"], key="admin_up_enc")
+            if up_enc is not None:
+                if st.button("선택한 .enc 파일로 아카이브·가이드라인 복원", use_container_width=True, key="admin_restore_enc"):
+                    res = vault_sync.restore_encrypted_backup_bytes(up_enc.getvalue(), replace_existing=True)
+                    invalidate_session_archive_cache()
+                    db.log_audit(
+                        event_type="VAULT_ENC_RESTORE",
+                        actor_role="admin",
+                        success=res.ok,
+                        detail=res.message,
+                    )
+                    (st.success if res.ok else st.error)(res.message)
+                    if res.ok:
+                        st.rerun()
+
+        # (E) 보안 감사 로그
+        with st.expander("보안 감사 로그 (로그인·관리자 작업·내보내기·삭제 이력)", expanded=False):
+            audit_page = st.number_input("감사 로그 페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="admin_audit_page")
+            audit_rows, audit_total = db.list_audit_logs(page=int(audit_page), page_size=MAX_PAGE_SIZE)
+            st.caption(f"전체 감사 로그: {audit_total}건")
+            if audit_rows:
+                audit_df = pd.DataFrame(audit_rows)
+                audit_df["success"] = audit_df["success"].map({1: "성공", 0: "실패/차단"})
+                st.dataframe(
+                    audit_df.rename(
+                        columns={
+                            "created_at": "시각(KST)",
+                            "event_type": "이벤트",
+                            "actor_role": "권한",
+                            "success": "결과",
+                            "detail": "상세 내용",
+                        }
+                    )[["시각(KST)", "이벤트", "권한", "결과", "상세 내용"]],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.info("기록된 보안 감사 로그가 없습니다.")
+
+    st.stop()
+
+
+# ======================================================================
+# 7) 메인 홍보 업무 5개 탭 (이모지 전면 미사용)
+# ======================================================================
+tab_comment, tab_press, tab_pushback, tab_archive, tab_db = st.tabs(
     [
-        "✍️ 코멘트 작성",
-        "📚 답변 아카이브",
-        "📊 공시·재무 DB",
-        "⚙️ 가이드라인·설정·보안",
+        "코멘트 작성",
+        "보도자료 작성",
+        "밀어내기 자료 작성",
+        "답변 아카이브",
+        "공시·재무·자료업로드",
     ]
 )
 
 
 # ======================================================================
-# [탭 1] 코멘트 작성 (메인)
+# [탭 1] 코멘트 작성
 # ======================================================================
-with tab1:
+with tab_comment:
     st.subheader("기자 질의 대응 코멘트 작성")
 
     if budget_status.is_hard_capped:
         st.error(
-            f"🔒 **월 누적 API 추정액(${budget_status.used_usd:.4f})이 ${HARD_CAP_USD:.2f} 하드캡에 도달해 AI 생성이 자동 잠금되었습니다.**\n\n"
-            "아래 **기존 답변 아카이브 사전 매칭**은 토큰 소모 없이 계속 이용할 수 있으며, "
-            "잠금 해제는 `[가이드라인·설정·보안]` 탭에서 관리자 재인증 후 가능합니다."
+            f"[하드캡 잠금] 월 누적 API 추정액(${budget_status.used_usd:.4f})이 ${HARD_CAP_USD:.2f}에 도달해 AI 생성이 자동 잠금되었습니다. "
+            "기존 답변 아카이브 사전 매칭은 계속 이용 가능하며, 잠금 해제는 상단 [관리자] 버튼에서 가능합니다."
         )
 
     query_text = st.text_area(
         "기자 질의 내용 또는 대응 이슈",
         height=120,
-        placeholder="예) 최근 주택 경기 침체 속에서 코오롱글로벌이 주택 사업을 축소하고 탈주택 기조로 전환하는 것인지, 올해 실적 및 PF 우발채무 관리 현황에 대한 공식 입장을 요청합니다.",
+        placeholder="예) 최근 주택 경기 침체 속에서 주택 사업을 축소하는 것인지, 올해 실적 및 PF 우발채무 관리 현황에 대한 공식 입장을 요청합니다.",
         key="tab1_query_input",
     )
 
@@ -223,21 +668,17 @@ with tab1:
     with c_tag:
         selected_tag = st.selectbox("이슈 태그", ISSUE_TAGS, index=0, key="tab1_tag")
 
-    # 프롬프트 인젝션 의심 패턴 실시간 경고
     inj_hits = detect_prompt_injection(query_text)
     if inj_hits:
         st.warning(
-            f"⚠️ 보안 안내: 질의문에 시스템 지침 우회·데이터 추출 의심 패턴({', '.join(inj_hits)})이 감지되었습니다. "
+            f"[보안 안내] 질의문에 시스템 지침 우회·데이터 추출 의심 패턴({', '.join(inj_hits)})이 감지되었습니다. "
             "OTR 보안 가드레일이 해당 지시를 차단하고 순수 언론 대응만 처리합니다."
         )
 
-    # ------------------------------------------------------------------
-    # [0단계] AI 호출 전 중복 질의 사전 매칭 (토큰 0 소모)
-    # ------------------------------------------------------------------
     col_match_btn, col_preview_tgl = st.columns([1.2, 1.3])
     with col_match_btn:
         manual_match_clicked = st.button(
-            "🔍 유사 기존 답변 먼저 찾기 (무료)",
+            "유사 기존 답변 먼저 찾기 (무료)",
             use_container_width=True,
             key="tab1_find_similar",
         )
@@ -257,12 +698,12 @@ with tab1:
             top_k=3,
         )
         if similar_matches:
-            st.markdown("#### 💡 AI 호출 전 발견된 유사 기존 답변 (토큰 0 소모)")
+            st.markdown("#### AI 호출 전 발견된 유사 기존 답변 (토큰 0 소모)")
             st.caption("이미 적합한 공식 답변이 있다면 새 AI 호출 없이 바로 복사해 활용하세요.")
             for idx, m in enumerate(similar_matches, start=1):
                 item = m.item
                 status_tag = "[공식 확정]" if item["status"] == "팀 공식 확정" else "[검토 초안]"
-                pin_tag = "📌 " if item["is_pinned"] else ""
+                pin_tag = "[고정] " if item["is_pinned"] else ""
                 kw_str = ", ".join(m.matched_keywords)
                 exp_title = (
                     f"{pin_tag}{status_tag} [{item['issue_tag']}] {item['query'][:46]}... "
@@ -271,33 +712,33 @@ with tab1:
                 with st.expander(exp_title, expanded=(idx == 1 and manual_match_clicked)):
                     st.caption(f"질의 원문: {item['query']}")
                     render_comment_card(
-                        title="① 기본형 (기존 저장본)",
+                        title="1. 기본형 (기존 저장본)",
                         subtitle=f"조회 {item['view_count']}회 · {item['tone']}",
                         body=item["basic_comment"],
                         variant="match",
-                        copy_label="📋 기존 기본형 복사",
+                        copy_label="기존 기본형 복사",
                         copy_key=f"prematch_basic_{item['id']}_{idx}",
                     )
                     if item["short_comment"]:
                         render_comment_card(
-                            title="② 축약형 (단신·인용용)",
+                            title="2. 축약형 (단신·인용용)",
                             subtitle="따옴표 직접 인용",
                             body=item["short_comment"],
                             variant="short",
-                            copy_label="📋 기존 축약형 복사",
+                            copy_label="기존 축약형 복사",
                             copy_key=f"prematch_short_{item['id']}_{idx}",
                         )
                     if item["risk_comment"]:
                         render_comment_card(
-                            title="③ 리스크 방어형",
+                            title="3. 리스크 방어형",
                             subtitle="비판·우려 대응",
                             body=item["risk_comment"],
                             variant="risk",
-                            copy_label="📋 기존 방어형 복사",
+                            copy_label="기존 방어형 복사",
                             copy_key=f"prematch_risk_{item['id']}_{idx}",
                         )
                     if st.button(
-                        "✓ 이 기존 답변 사용 기록 (조회수 +1)",
+                        "이 기존 답변 사용 기록 (조회수 +1)",
                         key=f"prematch_use_{item['id']}_{idx}",
                         use_container_width=True,
                     ):
@@ -307,11 +748,7 @@ with tab1:
         elif manual_match_clicked:
             st.info("답변 아카이브에서 키워드가 일치하는 기존 답변을 찾지 못했습니다. 아래에서 새 코멘트를 생성하세요.")
 
-    # ------------------------------------------------------------------
-    # [관련 DB 선별 미리보기] & 30,000토큰 초과 사전 경고
-    # ------------------------------------------------------------------
     compact_context_opt = st.session_state.get("tab1_compact_mode", False)
-    preview_bundle = None
     if query_text.strip() and show_db_preview:
         local_plan = local_analyze_query(query_text, selected_tag, selected_tone)
         preview_bundle = build_selective_context(
@@ -334,8 +771,8 @@ with tab1:
             st.caption(f"추출 키워드: {', '.join(local_plan.keywords) or '없음'} | 리스크 민감도: {local_plan.risk_sensitivity}")
             if preview_bundle.exceeds_token_warning:
                 st.warning(
-                    f"⚠️ 단일 요청 예상 입력({preview_bundle.estimated_input_tokens:,}토큰)이 "
-                    f"{MAX_INPUT_TOKEN_WARNING:,}토큰을 초과합니다. 아래 컨텍스트 축소 옵션을 켜서 토큰을 절감하세요."
+                    f"[토큰 경고] 단일 요청 예상 입력({preview_bundle.estimated_input_tokens:,}토큰)이 "
+                    f"{MAX_INPUT_TOKEN_WARNING:,}토큰을 초과합니다. 컨텍스트 축소 옵션을 켜서 토큰을 절감하세요."
                 )
             compact_context_opt = st.checkbox(
                 "컨텍스트 축소 모드 (공시 3건·참고 스니펫 압축으로 토큰 절감)",
@@ -345,12 +782,9 @@ with tab1:
             with st.expander("선별된 컨텍스트 요약 확인", expanded=False):
                 st.text(preview_bundle.formatted_context)
 
-    # ------------------------------------------------------------------
-    # [새 코멘트 생성] (1단계 Flash 질의 분석 → 2단계 선별 조회 → 3단계 Pro 생성)
-    # ------------------------------------------------------------------
     generate_disabled = budget_status.is_hard_capped or not query_text.strip()
     if st.button(
-        "✨ 새 코멘트 생성 (Flash 선별 → Pro 작성)",
+        "새 코멘트 생성 (Flash 선별 -> Pro 작성)",
         type="primary",
         use_container_width=True,
         disabled=generate_disabled,
@@ -413,7 +847,7 @@ with tab1:
                         actor_role=current_role,
                     )
                     status_box.update(
-                        label=f"생성 완료! (이번 총 추정 비용: ${(flash_cost + pro_meta['cost_usd']):.4f})",
+                        label=f"생성 완료 (이번 총 추정 비용: ${(flash_cost + pro_meta['cost_usd']):.4f})",
                         state="complete",
                         expanded=False,
                     )
@@ -434,9 +868,6 @@ with tab1:
             except Exception as exc:
                 st.error(f"코멘트 생성 중 오류가 발생했습니다: {exc}")
 
-    # ------------------------------------------------------------------
-    # 생성 결과 카드 UI + 원터치 복사 + 아카이브 저장 + 예상 후속 Q&A
-    # ------------------------------------------------------------------
     last_gen = st.session_state.get("tab1_last_generation")
     if last_gen:
         res = last_gen["result"]
@@ -444,53 +875,50 @@ with tab1:
         total_req_cost = float(last_gen.get("flash_cost", 0.0)) + float(meta.get("cost_usd", 0.0))
 
         st.divider()
-        st.markdown("### 📝 생성된 언론 코멘트 (5단 고정 포맷)")
+        st.markdown("### 생성된 언론 코멘트 (5단 고정 포맷)")
         st.caption(
             f"모델: `{meta.get('model_id')}` · 입력 {meta.get('input_tokens', 0):,} / "
             f"출력 {meta.get('output_tokens', 0):,} 토큰 · 추정 비용 ${total_req_cost:.4f}"
         )
 
         render_comment_card(
-            title="① 기본형 코멘트",
+            title="1. 기본형 코멘트",
             subtitle="사실관계·공시 근거 중심 공식 답변",
             body=res.get("basic_comment", ""),
             variant="basic",
-            copy_label="📋 기본형 복사",
+            copy_label="기본형 복사",
             copy_key="gen_basic",
         )
         render_comment_card(
-            title="② 축약형 코멘트",
+            title="2. 축약형 코멘트",
             subtitle="단신·따옴표 직접 인용용 (1~2문장)",
             body=res.get("short_comment", ""),
             variant="short",
-            copy_label="📋 축약형 복사",
+            copy_label="축약형 복사",
             copy_key="gen_short",
         )
         render_comment_card(
-            title="③ 리스크 방어형 코멘트",
+            title="3. 리스크 방어형 코멘트",
             subtitle="오독 차단·포트폴리오 다각화 및 통제 기조",
             body=res.get("risk_comment", ""),
             variant="risk",
-            copy_label="📋 리스크 방어형 복사",
+            copy_label="리스크 방어형 복사",
             copy_key="gen_risk",
         )
 
-        # ④ 리스크 관리 체크포인트
         checkpoints_md = format_checkpoints_text(res.get("risk_checkpoints", []))
         with st.container(border=True):
-            st.markdown("#### ④ 리스크 관리 체크포인트")
+            st.markdown("#### 4. 리스크 관리 체크포인트")
             st.markdown(checkpoints_md or "- 특이 체크포인트 없음")
 
-        # ⑤ 인용 근거 및 출처
         citations_md = format_citations_text(res.get("citations", []))
         with st.container(border=True):
-            st.markdown("#### ⑤ 인용 근거 및 출처")
+            st.markdown("#### 5. 인용 근거 및 출처")
             st.markdown(citations_md or "- 인용 가능한 DB 근거 없음 (`[DB 내 근거 없음 - 내부 확인 필요]`)")
 
-        # 예상 후속 질문 Q&A 표시 (생성된 경우)
         followup_items = last_gen.get("followup_items", [])
         if followup_items:
-            st.markdown("#### 💬 예상 후속 질문 Q&A")
+            st.markdown("#### 예상 후속 질문 Q&A")
             for idx, fq in enumerate(followup_items, start=1):
                 with st.expander(f"Q{idx}. {fq.get('question', '')}", expanded=(idx == 1)):
                     render_comment_card(
@@ -498,22 +926,21 @@ with tab1:
                         subtitle="팩트 기반 후속 대응",
                         body=fq.get("recommended_answer", ""),
                         variant="basic",
-                        copy_label=f"📋 후속 답변 A{idx} 복사",
+                        copy_label=f"후속 답변 A{idx} 복사",
                         copy_key=f"gen_followup_{idx}",
                     )
                     if fq.get("caution"):
                         st.warning(f"주의사항: {fq['caution']}")
 
-        # 하단 액션: 예상 후속 Q&A 추가 생성 & 답변 아카이브 저장
         st.markdown("#### 후속 작업")
         if st.button(
-            "💬 예상 후속 질문 Q&A 추가 생성",
+            "예상 후속 질문 Q&A 추가 생성",
             use_container_width=True,
             disabled=budget_status.is_hard_capped,
             key="tab1_followup_btn",
         ):
             try:
-                with st.spinner("Pro 모델로 날카로운 예상 후속 질문과 권장 답변을 작성 중..."):
+                with st.spinner("Pro 모델로 예상 후속 질문과 권장 답변을 작성 중..."):
                     guidelines = db.get_guidelines(crypto)
                     fq_items, fq_meta = pr_engine.generate_followup_qa(
                         query=last_gen["query"],
@@ -525,14 +952,14 @@ with tab1:
                         actor_role=current_role,
                     )
                 last_gen["followup_items"] = fq_items
-                st.toast(f"예상 후속 Q&A {len(fq_items)}건 생성 완료 (${fq_meta['cost_usd']:.4f})", icon="💬")
+                st.toast(f"예상 후속 Q&A {len(fq_items)}건 생성 완료 (${fq_meta['cost_usd']:.4f})")
                 st.rerun()
             except BudgetHardCapError as exc:
                 st.error(str(exc))
             except Exception as exc:
                 st.error(f"후속 Q&A 생성 실패: {exc}")
 
-        with st.expander("💾 답변 아카이브에 저장 (암호화 보관)", expanded=True):
+        with st.expander("답변 아카이브에 저장 (암호화 보관)", expanded=True):
             with st.form("tab1_save_archive_form"):
                 sc1, sc2 = st.columns(2)
                 with sc1:
@@ -545,7 +972,7 @@ with tab1:
                     )
                 save_pin = st.checkbox("상단 고정(자주 쓰는 공식 답변)", value=False)
                 save_memo = st.text_input("내부 메모 (기자명·매체·확인 필요 사항 등)", placeholder="예: 2026-12 A경제 김OO 기자 문의 대응")
-                save_ok = st.form_submit_button("💾 답변 아카이브에 저장", type="primary", use_container_width=True)
+                save_ok = st.form_submit_button("답변 아카이브에 저장", type="primary", use_container_width=True)
 
             if save_ok:
                 new_id = db.add_qa_archive(
@@ -565,18 +992,322 @@ with tab1:
                     author_role=current_role,
                 )
                 sync_vault_after_mutation(f"add archive #{new_id}")
-                st.success(f"답변 아카이브(#{new_id})에 암호화 저장되었습니다. [답변 아카이브] 탭에서 언제든 검색·복사할 수 있습니다.")
+                st.success(f"답변 아카이브(#{new_id})에 암호화 저장되었습니다.")
 
 
 # ======================================================================
-# [탭 2] 답변 아카이브 (기존 답변 모아보기 · 검색 전용 메뉴)
+# [탭 2] 보도자료 작성 (신설)
 # ======================================================================
-with tab2:
-    st.subheader("📚 공식 답변 아카이브")
+with tab_press:
+    st.subheader("보도자료 작성")
+    st.caption("공시·재무·업로드 참고자료의 객관적 팩트를 선별 연동해 언론사 배포용 보도자료 초안을 작성합니다.")
+
+    if budget_status.is_hard_capped:
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 보도자료 생성이 잠금되었습니다.")
+
+    recent_discs_for_pr, _ = db.search_disclosures(stock_code=stock_code, page=1, page_size=15)
+    disc_options = ["(공시 미선택 — 아래 입력 내용 중심으로 작성)"] + [
+        f"[{d['rcept_dt']}] {d['report_nm']} ({d['rcept_no']})" for d in recent_discs_for_pr
+    ]
+    pr_cat_col, pr_emb_col = st.columns(2)
+    with pr_cat_col:
+        pr_category = st.selectbox("보도자료 분류", PRESS_RELEASE_CATEGORIES, key="pr_cat")
+    with pr_emb_col:
+        pr_embargo = st.text_input("배포 시점 / 엠바고", value="즉시 배포 가능", key="pr_embargo")
+
+    pr_selected_disc = st.selectbox("참고할 최근 공시 연결 (선택)", disc_options, key="pr_disc_sel")
+    pr_topic = st.text_area(
+        "보도자료 핵심 주제 및 확인된 팩트 *",
+        height=120,
+        placeholder="예) 코오롱글로벌이 국내 대형 하이테크 산업시설 신축 공사를 수주함. 계약금액, 발주처, 사업 의미, 포트폴리오 다각화 성과 등을 중심으로 작성.",
+        key="pr_topic",
+    )
+    pr_points = st.text_area(
+        "추가 강조 메시지 / 관계자 코멘트 방향 (선택)",
+        height=80,
+        placeholder="예) 비주택·하이테크 분야 경쟁력 강화 및 균형 잡힌 포트폴리오 다각화 강조",
+        key="pr_points",
+    )
+
+    if st.button(
+        "보도자료 초안 생성 (Pro)",
+        type="primary",
+        use_container_width=True,
+        disabled=budget_status.is_hard_capped or not pr_topic.strip(),
+        key="pr_gen_btn",
+    ):
+        if not secrets.gemini_api_key:
+            st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+        else:
+            try:
+                with st.spinner("공시·재무·참고자료 선별 및 Pro 보도자료 작성 중..."):
+                    extra_excerpt = ""
+                    if pr_selected_disc != disc_options[0]:
+                        chosen_idx = disc_options.index(pr_selected_disc) - 1
+                        chosen_d = recent_discs_for_pr[chosen_idx]
+                        extra_excerpt = dart_client.fetch_disclosure_excerpt(
+                            chosen_d["rcept_no"], chosen_d["report_nm"], max_chars=4500
+                        )
+                    plan = local_analyze_query(f"{pr_category} {pr_topic}", pr_category, "우호")
+                    ctx = build_selective_context(
+                        db,
+                        crypto,
+                        stock_code=stock_code,
+                        query=f"{pr_topic}\n{pr_points}",
+                        issue_tag="수주" if "수주" in pr_category else "기타",
+                        analysis=plan,
+                        decrypted_archives=get_session_decrypted_archives(),
+                    )
+                    if extra_excerpt:
+                        ctx.formatted_context = (
+                            f"### [선택 연결 공시 원문 발췌]\n{extra_excerpt}\n\n" + ctx.formatted_context
+                        )
+                    guidelines = db.get_guidelines(crypto)
+                    pr_res, pr_meta = pr_engine.generate_press_release(
+                        category=pr_category,
+                        topic=pr_topic.strip(),
+                        key_points=pr_points.strip(),
+                        embargo_note=pr_embargo.strip(),
+                        context_bundle=ctx,
+                        guidelines=guidelines,
+                        actor_role=current_role,
+                    )
+                st.session_state["last_press_release"] = {
+                    "category": pr_category,
+                    "topic": pr_topic.strip(),
+                    "result": pr_res,
+                    "meta": pr_meta,
+                }
+                st.rerun()
+            except BudgetHardCapError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"보도자료 생성 오류: {exc}")
+
+    last_pr = st.session_state.get("last_press_release")
+    if last_pr:
+        pr_res = last_pr["result"]
+        pr_meta = last_pr["meta"]
+        st.divider()
+        st.markdown("### 생성된 보도자료 초안")
+        st.caption(
+            f"모델: `{pr_meta.get('model_id')}` · 입력 {pr_meta.get('input_tokens', 0):,} / "
+            f"출력 {pr_meta.get('output_tokens', 0):,} 토큰 · 추정 비용 ${pr_meta.get('cost_usd', 0.0):.4f}"
+        )
+
+        headlines_txt = "\n".join(f"{i}. {h}" for i, h in enumerate(pr_res.get("headlines", []), start=1))
+        sub_txt = "\n".join(f"- {s}" for s in pr_res.get("subheadlines", []))
+        render_comment_card(
+            title="1. 헤드라인 후보 3종 및 부제목",
+            subtitle=last_pr["category"],
+            body=f"[헤드라인 후보]\n{headlines_txt}\n\n[부제목]\n{sub_txt}",
+            variant="short",
+            copy_label="제목·부제목 복사",
+            copy_key="pr_headlines",
+        )
+        render_comment_card(
+            title="2. 보도자료 본문 완성본",
+            subtitle="언론 배포용 초안",
+            body=pr_res.get("body", ""),
+            variant="basic",
+            copy_label="보도자료 본문 전체 복사",
+            copy_key="pr_body",
+        )
+        risk_md = format_checkpoints_text(pr_res.get("risk_checklist", []))
+        cite_md = format_citations_text(pr_res.get("citations", []))
+        with st.container(border=True):
+            st.markdown("#### 3. 배포 전 홍보·공시 리스크 점검표")
+            st.markdown(risk_md or "- 특이 사항 없음")
+            st.markdown("#### 4. 인용 근거")
+            st.markdown(cite_md or "- 입력 팩트 기반")
+
+        if st.button("이 보도자료를 답변 아카이브에 저장", use_container_width=True, key="pr_save_arch"):
+            new_aid = db.add_qa_archive(
+                crypto,
+                query=f"[보도자료: {last_pr['category']}] {last_pr['topic']}",
+                issue_tag="수주" if "수주" in last_pr["category"] else "기타",
+                tone="우호",
+                status="검토 초안",
+                basic_comment=pr_res.get("body", ""),
+                short_comment=headlines_txt,
+                risk_comment=sub_txt,
+                checkpoints=risk_md,
+                citations=cite_md,
+                memo="보도자료 작성 메뉴에서 저장",
+                author_role=current_role,
+            )
+            sync_vault_after_mutation(f"save press release #{new_aid}")
+            st.success(f"답변 아카이브(#{new_aid})에 저장되었습니다.")
+
+
+# ======================================================================
+# [탭 3] 밀어내기 자료 작성 (신설)
+# ======================================================================
+with tab_pushback:
+    st.subheader("밀어내기 자료 작성")
+    st.caption(
+        "부정 기사·리스크 이슈 노출 시 긍정 성과 확산(포지티브 기획) 또는 팩트 기반 오해 해소 자료를 작성해 언론 프레임을 전환합니다."
+    )
+
+    if budget_status.is_hard_capped:
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 자료 생성이 잠금되었습니다.")
+
+    pb_neg = st.text_area(
+        "대응 대상 부정 이슈 / 우려 기사 요지 *",
+        height=105,
+        placeholder="예) 일부 매체에서 주택 경기 부진 및 PF 우발채무 부담을 부각하며 수익성 저하 우려 기사를 보도함.",
+        key="pb_neg",
+    )
+    pb_c1, pb_c2 = st.columns(2)
+    with pb_c1:
+        pb_type = st.selectbox("밀어내기 자료 성격", PUSHBACK_TYPES, key="pb_type")
+    with pb_c2:
+        pb_media = st.selectbox("타깃 매체", TARGET_MEDIA_TYPES, key="pb_media")
+
+    pb_pos = st.text_area(
+        "부각할 긍정 팩트·성과·강점 포인트 (선택 — 비워두면 DB 내 최신 수주·재무 강점 자동 선별)",
+        height=95,
+        placeholder="예) 하이테크·풍력·인프라 등 비주택 수주 확대 실적, 선제적 유동성 확보 및 포트폴리오 다각화 성과",
+        key="pb_pos",
+    )
+
+    if st.button(
+        "밀어내기 자료 생성 (Pro)",
+        type="primary",
+        use_container_width=True,
+        disabled=budget_status.is_hard_capped or not pb_neg.strip(),
+        key="pb_gen_btn",
+    ):
+        if not secrets.gemini_api_key:
+            st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+        else:
+            try:
+                with st.spinner("긍정 팩트 선별 및 4대 매체 관점 밀어내기 자료 작성 중..."):
+                    combined_q = f"{pb_neg}\n{pb_pos}"
+                    plan = local_analyze_query(combined_q, "리스크·이슈", "비판·우려")
+                    ctx = build_selective_context(
+                        db,
+                        crypto,
+                        stock_code=stock_code,
+                        query=combined_q,
+                        issue_tag="리스크·이슈",
+                        analysis=plan,
+                        decrypted_archives=get_session_decrypted_archives(),
+                    )
+                    media_ctx = build_media_study_context(
+                        db.list_media_articles(stock_code, limit=16),
+                        db.get_media_study_summary(crypto),
+                    )
+                    guidelines = db.get_guidelines(crypto)
+                    pb_res, pb_meta = pr_engine.generate_pushback_material(
+                        negative_issue=pb_neg.strip(),
+                        material_type=pb_type,
+                        target_media=pb_media,
+                        positive_angles=pb_pos.strip(),
+                        context_bundle=ctx,
+                        media_study_context=media_ctx,
+                        guidelines=guidelines,
+                        actor_role=current_role,
+                    )
+                st.session_state["last_pushback"] = {
+                    "negative_issue": pb_neg.strip(),
+                    "material_type": pb_type,
+                    "target_media": pb_media,
+                    "result": pb_res,
+                    "meta": pb_meta,
+                }
+                st.rerun()
+            except BudgetHardCapError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"밀어내기 자료 생성 오류: {exc}")
+
+    last_pb = st.session_state.get("last_pushback")
+    if last_pb:
+        pb_res = last_pb["result"]
+        pb_meta = last_pb["meta"]
+        st.divider()
+        st.markdown("### 생성된 밀어내기 자료")
+        st.caption(
+            f"성격: {last_pb['material_type']} · 타깃: {last_pb['target_media']} · "
+            f"모델: `{pb_meta.get('model_id')}` · 추정 비용 ${pb_meta.get('cost_usd', 0.0):.4f}"
+        )
+
+        render_comment_card(
+            title="1. 프레임 전환 전략 요약",
+            subtitle="부정 이슈 상쇄 방향",
+            body=pb_res.get("strategy_summary", ""),
+            variant="short",
+            copy_label="전략 요약 복사",
+            copy_key="pb_strat",
+        )
+        pb_heads = "\n".join(f"{i}. {h}" for i, h in enumerate(pb_res.get("headlines", []), start=1))
+        render_comment_card(
+            title="2. 기사화용 제목 후보 3종",
+            subtitle=last_pb["target_media"],
+            body=pb_heads,
+            variant="match",
+            copy_label="제목 후보 복사",
+            copy_key="pb_heads",
+        )
+        render_comment_card(
+            title="3. 밀어내기 자료 본문 완성본",
+            subtitle=last_pb["material_type"],
+            body=pb_res.get("body", ""),
+            variant="basic",
+            copy_label="밀어내기 본문 복사",
+            copy_key="pb_body",
+        )
+
+        facts_md = format_checkpoints_text(pb_res.get("key_facts", []))
+        warns_md = format_checkpoints_text(pb_res.get("risk_warnings", []))
+        with st.container(border=True):
+            st.markdown("#### 4. 기자 설득용 핵심 팩트")
+            st.markdown(facts_md or "- 없음")
+            st.markdown("#### 5. 역효과 방지 리스크 주의사항")
+            st.markdown(warns_md or "- 없음")
+
+        def_qa = pb_res.get("defense_qa", [])
+        if def_qa:
+            st.markdown("#### 6. 예상 반문 및 방어 Q&A")
+            for idx, dq in enumerate(def_qa, start=1):
+                render_comment_card(
+                    title=f"Q{idx}. {dq.get('question', '')}",
+                    subtitle=f"주의: {dq.get('caution', '')}" if dq.get("caution") else "방어 답변",
+                    body=dq.get("recommended_answer", ""),
+                    variant="risk",
+                    copy_label=f"방어 답변 Q{idx} 복사",
+                    copy_key=f"pb_dqa_{idx}",
+                )
+
+        if st.button("이 밀어내기 자료를 답변 아카이브에 저장", use_container_width=True, key="pb_save_arch"):
+            new_aid = db.add_qa_archive(
+                crypto,
+                query=f"[밀어내기 자료: {last_pb['material_type']}] {last_pb['negative_issue']}",
+                issue_tag="리스크·이슈",
+                tone="비판·우려",
+                status="검토 초안",
+                basic_comment=pb_res.get("body", ""),
+                short_comment=pb_heads,
+                risk_comment=pb_res.get("strategy_summary", ""),
+                checkpoints=warns_md,
+                citations=facts_md,
+                followup_qa=format_followup_qa_text(def_qa),
+                memo=f"타깃: {last_pb['target_media']}",
+                author_role=current_role,
+            )
+            sync_vault_after_mutation(f"save pushback material #{new_aid}")
+            st.success(f"답변 아카이브(#{new_aid})에 저장되었습니다.")
+
+
+# ======================================================================
+# [탭 4] 답변 아카이브
+# ======================================================================
+with tab_archive:
+    st.subheader("공식 답변 아카이브")
     st.caption("기존 대응 이력을 키워드로 빠르게 검색해 AI 토큰 소모 없이 재활용합니다. (본문 Fernet 암호화 저장)")
 
-    # AI 없이 신규 수동 Q&A 직접 등록
-    with st.expander("➕ AI 없이 수동 Q&A 직접 등록", expanded=False):
+    with st.expander("AI 없이 수동 Q&A 직접 등록", expanded=False):
         with st.form("manual_qa_create_form", clear_on_submit=True):
             m_query = st.text_area("기자 질의 / 주제 *", height=75)
             mc1, mc2, mc3 = st.columns(3)
@@ -586,18 +1317,18 @@ with tab2:
                 m_tone = st.selectbox("기사 성향", TONE_OPTIONS, key="m_tone")
             with mc3:
                 m_status = st.selectbox("상태", ARCHIVE_STATUSES, index=1, key="m_status")
-            m_basic = st.text_area("① 기본형 코멘트 *", height=90)
-            m_short = st.text_area("② 축약형 (단신·인용용)", height=65)
-            m_risk = st.text_area("③ 리스크 방어형", height=80)
-            m_check = st.text_area("④ 리스크 관리 체크포인트", height=60)
-            m_cite = st.text_area("⑤ 인용 근거 및 출처 (DART 링크 포함 가능)", height=60)
+            m_basic = st.text_area("1. 기본형 코멘트 *", height=90)
+            m_short = st.text_area("2. 축약형 (단신·인용용)", height=65)
+            m_risk = st.text_area("3. 리스크 방어형", height=80)
+            m_check = st.text_area("4. 리스크 관리 체크포인트", height=60)
+            m_cite = st.text_area("5. 인용 근거 및 출처 (DART 링크 포함 가능)", height=60)
             m_memo = st.text_input("내부 메모")
             m_pin = st.checkbox("상단 고정(Pin)", value=False)
             m_submit = st.form_submit_button("수동 Q&A 암호화 등록", type="primary", use_container_width=True)
 
         if m_submit:
             if not m_query.strip() or not m_basic.strip():
-                st.error("기자 질의와 ① 기본형 코멘트는 필수 입력 항목입니다.")
+                st.error("기자 질의와 1. 기본형 코멘트는 필수 입력 항목입니다.")
             else:
                 aid = db.add_qa_archive(
                     crypto,
@@ -619,7 +1350,6 @@ with tab2:
                 st.success(f"수동 Q&A(#{aid})가 아카이브에 등록되었습니다.")
                 st.rerun()
 
-    # 다중 검색 및 필터 바
     arch_kw = st.text_input(
         "통합 키워드 검색 (질의·기본형·축약형·방어형·태그·메모 전체)",
         placeholder="예: PF, 부채비율, 하이테크, 수주, 포트폴리오...",
@@ -670,20 +1400,17 @@ with tab2:
         page_size=MAX_PAGE_SIZE,
     )
 
-    st.caption(f"검색 결과: 총 **{arch_total}건** (현재 페이지 {len(arch_items)}건 표시 · 대량 탈취 방지 최대 {MAX_PAGE_SIZE}건 제한)")
+    st.caption(f"검색 결과: 총 {arch_total}건 (현재 페이지 {len(arch_items)}건 표시 · 최대 {MAX_PAGE_SIZE}건 제한)")
 
     if not arch_items:
-        st.info("조건에 일치하는 저장된 답변이 없습니다. [코멘트 작성] 탭에서 생성 후 저장하거나 수동 등록을 이용하세요.")
+        st.info("조건에 일치하는 저장된 답변이 없습니다.")
     else:
         for item in arch_items:
             aid = item["id"]
             badges: list[str] = []
             if item["is_pinned"]:
-                badges.append("📌 [고정]")
-            if item["status"] == "팀 공식 확정":
-                badges.append("✅ [공식 확정]")
-            else:
-                badges.append("📝 [초안]")
+                badges.append("[고정]")
+            badges.append("[공식 확정]" if item["status"] == "팀 공식 확정" else "[초안]")
             header_text = (
                 f"{' '.join(badges)} [{item['issue_tag']}] "
                 f"{item['query'][:48]}{'...' if len(item['query']) > 48 else ''} "
@@ -700,64 +1427,62 @@ with tab2:
                     st.info(f"메모: {item['memo']}")
 
                 render_comment_card(
-                    title="① 기본형 코멘트",
+                    title="1. 기본형 코멘트",
                     subtitle=item["status"],
                     body=item["basic_comment"],
                     variant="basic",
-                    copy_label="📋 기본형 복사",
+                    copy_label="기본형 복사",
                     copy_key=f"arch_basic_{aid}",
                 )
                 if item["short_comment"]:
                     render_comment_card(
-                        title="② 축약형 (단신·인용용)",
+                        title="2. 축약형 (단신·인용용)",
                         subtitle="1~2문장",
                         body=item["short_comment"],
                         variant="short",
-                        copy_label="📋 축약형 복사",
+                        copy_label="축약형 복사",
                         copy_key=f"arch_short_{aid}",
                     )
                 if item["risk_comment"]:
                     render_comment_card(
-                        title="③ 리스크 방어형",
+                        title="3. 리스크 방어형",
                         subtitle="비판·우려 대응",
                         body=item["risk_comment"],
                         variant="risk",
-                        copy_label="📋 방어형 복사",
+                        copy_label="방어형 복사",
                         copy_key=f"arch_risk_{aid}",
                     )
                 if item["checkpoints"]:
-                    st.markdown("**④ 리스크 관리 체크포인트**")
+                    st.markdown("**4. 리스크 관리 체크포인트**")
                     st.markdown(item["checkpoints"])
                 if item["citations"]:
-                    st.markdown("**⑤ 인용 근거 및 출처**")
+                    st.markdown("**5. 인용 근거 및 출처**")
                     st.markdown(item["citations"])
                 if item["followup_qa"]:
-                    st.markdown("**💬 예상 후속 질문 Q&A**")
+                    st.markdown("**예상 후속 질문 Q&A**")
                     st.text(item["followup_qa"])
 
-                # 카드 내 빠른 관리 버튼
                 act1, act2, act3 = st.columns(3)
                 with act1:
-                    pin_lbl = "📌 고정 해제" if item["is_pinned"] else "📌 상단 고정"
+                    pin_lbl = "고정 해제" if item["is_pinned"] else "상단 고정"
                     if st.button(pin_lbl, key=f"arch_pin_{aid}", use_container_width=True):
                         db.toggle_archive_pin(aid)
                         sync_vault_after_mutation(f"toggle pin #{aid}")
                         st.rerun()
                 with act2:
                     next_status = "검토 초안" if item["status"] == "팀 공식 확정" else "팀 공식 확정"
-                    st_lbl = "📝 초안으로 전환" if item["status"] == "팀 공식 확정" else "✅ 공식 확정 전환"
+                    st_lbl = "초안 전환" if item["status"] == "팀 공식 확정" else "공식 확정 전환"
                     if st.button(st_lbl, key=f"arch_status_{aid}", use_container_width=True):
                         db.set_archive_status(aid, next_status)
                         sync_vault_after_mutation(f"set status #{aid}")
                         st.rerun()
                 with act3:
-                    if st.button("👁️ 활용 기록 (+1)", key=f"arch_view_{aid}", use_container_width=True):
+                    if st.button("활용 기록 (+1)", key=f"arch_view_{aid}", use_container_width=True):
                         db.increment_archive_view(aid)
                         invalidate_session_archive_cache()
                         st.rerun()
 
-                # 인라인 수정 폼
-                edit_open = st.checkbox("✏️ 이 답변 내용 직접 수정", key=f"arch_edit_chk_{aid}")
+                edit_open = st.checkbox("이 답변 내용 직접 수정", key=f"arch_edit_chk_{aid}")
                 if edit_open:
                     with st.form(f"arch_edit_form_{aid}"):
                         e_query = st.text_area("질의 원문", value=item["query"], height=70)
@@ -780,11 +1505,11 @@ with tab2:
                                 ARCHIVE_STATUSES,
                                 index=ARCHIVE_STATUSES.index(item["status"]) if item["status"] in ARCHIVE_STATUSES else 0,
                             )
-                        e_basic = st.text_area("① 기본형", value=item["basic_comment"], height=90)
-                        e_short = st.text_area("② 축약형", value=item["short_comment"], height=65)
-                        e_risk = st.text_area("③ 리스크 방어형", value=item["risk_comment"], height=80)
-                        e_check = st.text_area("④ 체크포인트", value=item["checkpoints"], height=65)
-                        e_cite = st.text_area("⑤ 인용 근거", value=item["citations"], height=65)
+                        e_basic = st.text_area("1. 기본형", value=item["basic_comment"], height=90)
+                        e_short = st.text_area("2. 축약형", value=item["short_comment"], height=65)
+                        e_risk = st.text_area("3. 리스크 방어형", value=item["risk_comment"], height=80)
+                        e_check = st.text_area("4. 체크포인트", value=item["checkpoints"], height=65)
+                        e_cite = st.text_area("5. 인용 근거", value=item["citations"], height=65)
                         e_fq = st.text_area("예상 후속 Q&A", value=item["followup_qa"], height=75)
                         e_memo = st.text_input("메모", value=item["memo"])
                         e_pin = st.checkbox("상단 고정", value=item["is_pinned"])
@@ -811,14 +1536,9 @@ with tab2:
                         st.success("수정 내용이 암호화 저장되었습니다.")
                         st.rerun()
 
-                # 삭제 확인 절차 (오삭제 방지)
-                del_confirm = st.checkbox("🗑️ 삭제 확인 (체크 후 아래 삭제 버튼 활성화)", key=f"arch_del_chk_{aid}")
+                del_confirm = st.checkbox("삭제 확인 (체크 후 아래 삭제 버튼 활성화)", key=f"arch_del_chk_{aid}")
                 if del_confirm:
-                    if st.button(
-                        "⚠️ 아카이브 영구 삭제 실행",
-                        key=f"arch_del_btn_{aid}",
-                        use_container_width=True,
-                    ):
+                    if st.button("아카이브 영구 삭제 실행", key=f"arch_del_btn_{aid}", use_container_width=True):
                         db.delete_qa_archive(aid)
                         db.log_audit(
                             event_type="ARCHIVE_DELETED",
@@ -832,31 +1552,41 @@ with tab2:
 
 
 # ======================================================================
-# [탭 3] 공시·재무 DB
+# [탭 5] 공시·재무·자료업로드 (전체 기간 공시 DB + 4대 매체 스터디 + 직접 업로드 + 자동 브리핑/Q&A)
 # ======================================================================
-with tab3:
-    st.subheader(f"📊 {company_name} ({stock_code}) 공시·재무 DB")
+with tab_db:
+    st.subheader(f"{company_name} ({stock_code}) 공시·재무 DB 및 직접 자료 업로드")
     last_dart = db.get_setting("last_dart_sync", "미동기화")
+    full_flag = "완료" if db.get_setting(f"full_history_loaded_{stock_code}", "") == "1" else "미구축"
     st.caption(
-        f"마지막 동기화: `{last_dart}` · 누적 공시 `{db.count_disclosures(stock_code)}건` · "
-        f"재무 항목 `{db.count_financials(stock_code)}행`"
+        f"마지막 동기화: {last_dart} · 전체 기간 구축: {full_flag} · "
+        f"누적 공시 {db.count_disclosures(stock_code)}건 · 재무 항목 {db.count_financials(stock_code)}행"
     )
 
-    # 수동 증분 동기화 (최근 14일)
-    sync_col1, sync_col2 = st.columns([2, 1.3])
-    with sync_col1:
+    # 5-1) 공시 동기화 및 전체 기간(1999~현재) 구축
+    sc_opt1, sc_opt2 = st.columns(2)
+    with sc_opt1:
+        auto_brief_opt = st.checkbox(
+            "오늘 이후 신규 이슈 공시 자동 브리핑·예상 Q&A 생성",
+            value=True,
+            disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+            key="tab5_auto_brief_opt",
+        )
+    with sc_opt2:
         ai_sum_opt = st.checkbox(
-            "신규 공시 Flash AI 1줄 요약 동시 생성 (소량 토큰 사용)",
+            "신규 공시 Flash 1줄 요약 동시 생성",
             value=False,
             disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
-            key="tab3_ai_sum_opt",
+            key="tab5_ai_sum_opt",
         )
-    with sync_col2:
-        if st.button("🔄 최신 공시 수동 동기화 (14일)", type="primary", use_container_width=True, key="tab3_sync_btn"):
+
+    sb1, sb2 = st.columns(2)
+    with sb1:
+        if st.button("최신 공시 수동 동기화 (14일 증분)", type="primary", use_container_width=True, key="tab5_sync_btn"):
             if not secrets.dart_api_key:
                 st.error("DART_API_KEY가 설정되지 않았습니다.")
             else:
-                with st.spinner("금융감독원 Open DART에서 최근 14일 공시 및 최신 재무를 동기화하는 중..."):
+                with st.spinner("Open DART에서 최근 14일 공시 및 재무를 동기화하는 중..."):
                     sum_fn = (
                         (lambda item: pr_engine.summarize_disclosure_one_line(item, actor_role=current_role))
                         if ai_sum_opt
@@ -872,58 +1602,187 @@ with tab3:
                         max_summarize=5,
                     )
                 if rep.ok:
-                    st.success(rep.message)
+                    msg = rep.message
+                    if auto_brief_opt:
+                        with st.spinner("오늘 이후 신규 이슈 공시 자동 브리핑 및 예상 Q&A 작성 중..."):
+                            briefed = auto_brief_new_today_disclosures(max_items=3)
+                        if briefed:
+                            msg += f" / 자동 브리핑 {len(briefed)}건 생성 완료"
+                    st.success(msg)
                     st.rerun()
                 else:
                     st.error(rep.message)
+    with sb2:
+        if st.button("전체 기간 공시 일괄 구축 (1999~현재)", use_container_width=True, key="tab5_full_btn"):
+            if not secrets.dart_api_key:
+                st.error("DART_API_KEY가 설정되지 않았습니다.")
+            else:
+                with st.spinner(f"{company_name}({stock_code}) 1999년~현재 전체 공시를 수집하는 중... (1~2분 소요)"):
+                    rep_full = dart_client.sync_full_history(db, stock_code=stock_code, company_name=company_name)
+                if rep_full.ok:
+                    st.success(rep_full.message)
+                    st.rerun()
+                else:
+                    st.error(rep_full.message)
 
     st.divider()
 
-    # 3-1) 더벨·딜사이트 기사 스터디 패널 (자본시장 매체 취재 관점 학습)
-    st.markdown("#### 🗞️ 더벨 · 딜사이트 기사 스터디 & 공시 이슈 브리핑")
+    # 5-2) 프로그램 내 직접 데이터 업로드 (업로드 즉시 자동 이슈 브리핑 & 예상 Q&A 작동)
+    st.markdown("#### 직접 데이터 업로드 (업로드 시 4대 매체 관점 자동 브리핑·예상 Q&A)")
     st.caption(
-        "네이버 노출 더벨(thebell)·딜사이트(dealsite) 기사를 스터디해 "
-        "사업보고서·단일판매공급계약체결 등 핵심 공시에서 질의가 들어올 쟁점을 선제 브리핑하고 예상 Q&A를 작성합니다."
+        "IR 자료, 보도자료, 내부 보고서, 실적표, 기존 Q&A(PDF·TXT·MD·CSV·XLSX)를 파일 업로드하거나 "
+        "텍스트로 직접 입력하면 Fernet 암호화 저장 후 즉시 이슈 브리핑과 예상 Q&A를 작성합니다."
     )
 
+    with st.form("direct_data_upload_form", clear_on_submit=True):
+        du_c1, du_c2 = st.columns([2, 1])
+        with du_c1:
+            du_title = st.text_input("자료 제목 *", placeholder="예: 2026년 4분기 잠정실적 내부 요약자료")
+        with du_c2:
+            du_type = st.selectbox("자료 유형", ["보도자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
+        du_file = st.file_uploader("파일 업로드 (PDF, TXT, MD, CSV, XLSX)", type=["pdf", "txt", "md", "csv", "xlsx", "xls"])
+        du_pasted = st.text_area("또는 텍스트 직접 붙여넣기 (파일 미첨부 시 사용)", height=90)
+        du_auto_brief = st.checkbox(
+            "업로드 즉시 4대 매체(더벨·딜사이트·한국경제·매일경제) 관점 이슈 브리핑 및 예상 Q&A 자동 작성",
+            value=True,
+            disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+        )
+        du_submit = st.form_submit_button("데이터 암호화 업로드 및 분석 실행", type="primary", use_container_width=True)
+
+    if du_submit:
+        if du_file is None and not du_pasted.strip():
+            st.error("파일을 선택하거나 텍스트를 직접 입력하세요.")
+        else:
+            try:
+                if du_file is not None:
+                    extracted = extract_text_from_bytes(du_file.name, du_file.getvalue())
+                    fname = du_file.name
+                else:
+                    extracted = du_pasted.strip()
+                    fname = "direct_input.txt"
+
+                final_title = du_title.strip() or fname
+                doc_id = db.add_reference_doc(
+                    crypto,
+                    title=final_title,
+                    doc_type=du_type,
+                    filename=fname,
+                    content=extracted,
+                    uploaded_by=current_role,
+                )
+                sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
+                st.success(f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료.")
+
+                if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
+                    with st.spinner("업로드 자료에 대한 4대 매체 관점 이슈 브리핑 및 예상 Q&A를 자동 작성하는 중..."):
+                        _, br_meta = run_briefing_for_item(
+                            item_key=f"upload:{doc_id}",
+                            report_nm=f"[업로드 자료] {final_title}",
+                            rcept_dt=today_kst_yyyymmdd,
+                            pblntf_ty=du_type,
+                            watch_reason="신규 업로드 자료 자동 이슈 스크리닝",
+                            dart_url="",
+                            excerpt_text=extracted[:7500],
+                        )
+                    st.success(f"자동 이슈 브리핑 및 예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})")
+                st.rerun()
+            except BudgetHardCapError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"데이터 업로드 처리 실패: {exc}")
+
+    ref_docs = db.list_reference_docs(crypto, include_content=True)
+    if ref_docs:
+        with st.expander(f"업로드된 사내 참고 데이터 목록 ({len(ref_docs)}건)", expanded=False):
+            for rd in ref_docs:
+                rd_key = f"upload:{rd['id']}"
+                rd_brief = db.get_disclosure_briefing(crypto, rd_key)
+                rd_badge = "[브리핑 완료] " if rd_brief else ""
+                rc1, rc2, rc3 = st.columns([3.2, 1.4, 0.8])
+                with rc1:
+                    st.markdown(
+                        f"**{rd_badge}[{rd['doc_type']}] {rd['title']}**  \n"
+                        f"<span style='font-size:0.78rem;color:#64748B;'>파일: {rd['filename']} · {rd['char_count']:,}자 · {rd['uploaded_at']}</span>",
+                        unsafe_allow_html=True,
+                    )
+                with rc2:
+                    if st.button(
+                        "브리핑 재생성" if rd_brief else "브리핑 작성",
+                        key=f"ref_brief_{rd['id']}",
+                        use_container_width=True,
+                        disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                    ):
+                        try:
+                            with st.spinner("업로드 자료 브리핑 및 예상 Q&A 작성 중..."):
+                                _, bm = run_briefing_for_item(
+                                    item_key=rd_key,
+                                    report_nm=f"[업로드 자료] {rd['title']}",
+                                    rcept_dt=rd["uploaded_at"][:10].replace("-", ""),
+                                    pblntf_ty=rd["doc_type"],
+                                    watch_reason="업로드 참고자료 이슈 브리핑",
+                                    dart_url="",
+                                    excerpt_text=rd.get("content", "")[:7500],
+                                )
+                            st.success(f"브리핑 작성 완료 (${bm['cost_usd']:.4f})")
+                            st.rerun()
+                        except BudgetHardCapError as exc:
+                            st.error(str(exc))
+                        except Exception as exc:
+                            st.error(f"브리핑 실패: {exc}")
+                with rc3:
+                    if st.button("삭제", key=f"del_ref_{rd['id']}", use_container_width=True):
+                        db.delete_reference_doc(rd["id"])
+                        db.log_audit(
+                            event_type="REF_DOC_DELETED",
+                            actor_role=current_role,
+                            success=True,
+                            detail=f"참고자료 #{rd['id']} ({rd['title']}) 삭제",
+                        )
+                        sync_vault_after_mutation(f"delete ref_doc #{rd['id']}")
+                        st.rerun()
+                if rd_brief:
+                    with st.expander(f"브리핑 보기: {rd['title']}", expanded=False):
+                        render_briefing_block(rd_brief, source_url="", key_prefix=f"upbr_{rd['id']}")
+
+    st.divider()
+
+    # 5-3) 4대 매체(더벨·딜사이트·한국경제·매일경제) 기사 스터디 관리
+    st.markdown("#### 4대 매체(더벨·딜사이트·한국경제·매일경제) 기사 스터디")
     media_articles = db.list_media_articles(stock_code, limit=MAX_PAGE_SIZE)
     media_study_summary = db.get_media_study_summary(crypto)
 
     with st.expander(
-        f"📚 더벨·딜사이트 기사 스터디 관리 (수집 기사 {len(media_articles)}건 · "
+        f"4대 매체 기사 스터디 관리 (수집 기사 {len(media_articles)}건 · "
         f"스터디 요약 {'완료' if media_study_summary else '기본 플레이북 적용'})",
         expanded=False,
     ):
         ms1, ms2 = st.columns(2)
         with ms1:
-            if st.button("🔄 더벨·딜사이트 최신 기사 수집 (무료)", use_container_width=True, key="tab3_fetch_media"):
-                with st.spinner(f"'{company_name}' 관련 더벨·딜사이트 기사를 수집하는 중..."):
-                    fetched, src_lbl = fetch_thebell_dealsite_articles(company_name, max_per_outlet=12)
+            if st.button("4대 매체 최신 기사 수집 (무료)", use_container_width=True, key="tab5_fetch_media"):
+                with st.spinner(f"'{company_name}' 관련 더벨·딜사이트·한국경제·매일경제 기사를 수집하는 중..."):
+                    fetched, src_lbl = fetch_target_media_articles(company_name, max_per_outlet=8)
                     added = db.upsert_media_articles(stock_code, fetched)
                 if fetched:
                     st.success(f"{src_lbl}에서 {len(fetched)}건 조회(신규 {added}건 저장)")
                     st.rerun()
                 else:
-                    st.warning(
-                        "자동 RSS에서 최근 기사가 적게 조회되었습니다. 아래 '기사 수동 추가'로 네이버 노출 더벨·딜사이트 기사를 바로 등록하거나 "
-                        "Secrets에 `NAVER_CLIENT_ID` / `NAVER_CLIENT_SECRET`을 추가해 보세요."
-                    )
+                    st.warning("자동 RSS에서 기사가 조회되지 않았습니다. 아래 수동 추가를 이용하거나 NAVER API 키를 설정하세요.")
         with ms2:
             if st.button(
-                "🧠 수집 기사로 스터디 요약 갱신 (Flash)",
+                "4대 매체 스터디 요약 갱신 (Flash)",
                 use_container_width=True,
                 disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
-                key="tab3_synth_media",
+                key="tab5_synth_media",
             ):
                 try:
-                    with st.spinner("Flash 모델로 더벨·딜사이트 기사 논조·핵심 쟁점을 스터디하는 중..."):
+                    with st.spinner("Flash 모델로 4대 매체 기사 논조·핵심 쟁점을 스터디하는 중..."):
                         study_txt, study_meta = pr_engine.synthesize_media_study(
                             articles=media_articles,
                             actor_role=current_role,
                         )
                     db.save_media_study_summary(crypto, study_txt, updated_by=current_role)
-                    sync_vault_after_mutation("update thebell/dealsite media study")
-                    st.success(f"더벨·딜사이트 스터디 요약 갱신 완료 (${study_meta['cost_usd']:.4f})")
+                    sync_vault_after_mutation("update 4-outlet media study")
+                    st.success(f"4대 매체 스터디 요약 갱신 완료 (${study_meta['cost_usd']:.4f})")
                     st.rerun()
                 except BudgetHardCapError as exc:
                     st.error(str(exc))
@@ -931,21 +1790,21 @@ with tab3:
                     st.error(f"스터디 요약 실패: {exc}")
 
         if media_study_summary:
-            st.markdown("**📌 당사 더벨·딜사이트 스터디 요약 (암호화 저장)**")
+            st.markdown("**당사 4대 매체 스터디 요약 (암호화 저장)**")
             st.info(media_study_summary)
         else:
-            st.caption("기본 내장된 더벨·딜사이트 건설·종합기업 취재 체크리스트(사업보고서·단일판매공급계약체결·PF·유동성)가 자동 적용됩니다.")
+            st.caption("기본 내장된 더벨·딜사이트·한국경제·매일경제 취재 체크리스트가 자동 적용됩니다.")
 
-        with st.expander("➕ 네이버 노출 더벨·딜사이트 기사 수동 추가 (유료/최신 기사 보강)", expanded=False):
-            with st.form("tab3_manual_media_form", clear_on_submit=True):
+        with st.expander("네이버 노출 4대 매체 기사 수동 추가", expanded=False):
+            with st.form("tab5_manual_media_form", clear_on_submit=True):
                 mm_col1, mm_col2 = st.columns([1, 2])
                 with mm_col1:
-                    mm_outlet = st.selectbox("매체", ["더벨", "딜사이트"], key="mm_outlet")
+                    mm_outlet = st.selectbox("매체", ["더벨", "딜사이트", "한국경제", "매일경제"], key="mm_outlet")
                 with mm_col2:
                     mm_date = st.date_input("보도일", value=date.today(), key="mm_date").strftime("%Y-%m-%d")
-                mm_title = st.text_input("기사 제목 *", placeholder="예: 코오롱글로벌, 비주택 수주 확대 속 PF 우발채무 관리 관건")
+                mm_title = st.text_input("기사 제목 *")
                 mm_snippet = st.text_area("기사 핵심 요지 / 기자 질의 포인트", height=80)
-                mm_url = st.text_input("네이버 뉴스 / 원문 URL (선택)", placeholder="https://n.news.naver.com/...")
+                mm_url = st.text_input("기사 URL (선택)")
                 mm_ok = st.form_submit_button("스터디 목록에 추가", type="primary", use_container_width=True)
             if mm_ok:
                 if not mm_title.strip():
@@ -968,8 +1827,9 @@ with tab3:
                     st.rerun()
 
         if media_articles:
-            st.markdown("**수집된 더벨·딜사이트 기사 (최신순)**")
-            for ma in media_articles[:15]:
+            mf_outlet = st.selectbox("매체 필터", ["전체", "더벨", "딜사이트", "한국경제", "매일경제"], key="tab5_m_filter")
+            filtered_ma = [m for m in media_articles if mf_outlet == "전체" or m["outlet"] == mf_outlet]
+            for ma in filtered_ma[:15]:
                 mc_a, mc_b = st.columns([5, 1])
                 with mc_a:
                     link_md = f" — [기사 보기]({ma['url']})" if ma.get("url") else ""
@@ -981,14 +1841,52 @@ with tab3:
                         db.delete_media_article(ma["id"])
                         st.rerun()
 
+    # 5-4) 최근 작성된 이슈 브리핑 및 예상 Q&A 모아보기 (오늘 공시 + 신규 업로드)
+    all_briefings = db.list_disclosure_briefings(crypto, stock_code, limit=MAX_PAGE_SIZE)
+    today_unbriefed, _ = db.search_disclosures(
+        stock_code=stock_code,
+        start_date=today_kst_yyyymmdd,
+        only_watch=True,
+        page=1,
+        page_size=10,
+    )
+    pending_today = [d for d in today_unbriefed if not db.get_disclosure_briefing(crypto, d["rcept_no"])]
+    if pending_today:
+        st.warning(
+            f"[신규 이슈 공시 감지] 오늘({today_kst_iso}) 이후 접수된 미브리핑 이슈 공시가 {len(pending_today)}건 있습니다."
+        )
+        if st.button(
+            f"오늘 신규 이슈 공시 {len(pending_today)}건 일괄 브리핑 및 예상 Q&A 작성 (Pro)",
+            type="primary",
+            use_container_width=True,
+            disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+            key="tab5_brief_today_all",
+        ):
+            with st.spinner("오늘 신규 이슈 공시를 분석하고 브리핑·예상 Q&A를 작성하는 중..."):
+                done_list = auto_brief_new_today_disclosures(max_items=5)
+            st.success(f"{len(done_list)}건의 신규 공시 브리핑 및 예상 Q&A가 완료되었습니다.")
+            st.rerun()
+
+    if all_briefings:
+        with st.expander(f"최근 작성된 공시·업로드 자료 이슈 브리핑 모아보기 ({len(all_briefings)}건)", expanded=False):
+            for br in all_briefings:
+                bdt = br["rcept_dt"]
+                bdt_fmt = f"{bdt[:4]}-{bdt[4:6]}-{bdt[6:8]}" if len(bdt) == 8 else bdt
+                src_url = (
+                    ""
+                    if br["rcept_no"].startswith("upload:")
+                    else f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={br['rcept_no']}"
+                )
+                with st.expander(f"[위험도:{br['risk_level']}] [{bdt_fmt}] {br['report_nm']}", expanded=False):
+                    render_briefing_block(br, source_url=src_url, key_prefix=f"allbr_{br['rcept_no']}")
+
     st.divider()
 
-    # 3-2) 최근 5개년 주요 재무제표 요약 시계열 표
-    st.markdown("#### 📈 최근 5개년 주요 재무제표 요약")
+    # 5-5) 최근 5개년 주요 재무제표 요약 시계열 표
+    st.markdown("#### 최근 5개년 주요 재무제표 요약")
     fin_rows = db.get_financials(stock_code)
     if fin_rows:
         fin_df = pd.DataFrame(fin_rows)
-        # 기간별 컬럼 피벗 (연결 우선 표시)
         pivot_df = (
             fin_df.pivot_table(
                 index="account_nm",
@@ -1012,36 +1910,35 @@ with tab3:
             a for a in pivot_df.index if a not in desired_order
         ]
         pivot_df = pivot_df.loc[ordered_index]
-        # 최신 기간이 왼쪽에 오도록 정렬
         pivot_df = pivot_df[sorted(pivot_df.columns, reverse=True)]
         st.dataframe(pivot_df, use_container_width=True)
     else:
-        st.info("재무 데이터가 아직 없습니다. `DART_API_KEY` 설정 후 상단 [최신 공시 수동 동기화]를 눌러주세요.")
+        st.info("재무 데이터가 아직 없습니다. 상단 [최신 공시 수동 동기화] 또는 [전체 기간 공시 일괄 구축]을 눌러주세요.")
 
     st.divider()
 
-    # 3-3) Open DART 공시 필터 검색 + 이슈 공시 브리핑 & 예상 Q&A
-    st.markdown("#### 📑 Open DART 공시 검색 & 이슈 브리핑 · 예상 Q&A")
-    d_kw = st.text_input("공시명 · 요약 키워드 검색", placeholder="예: 사업보고서, 단일판매, 잠정실적, 채무보증...", key="tab3_kw")
+    # 5-6) 전체 기간 Open DART 공시 검색 & 개별 브리핑·예상 Q&A
+    st.markdown("#### 전체 기간 Open DART 공시 검색 및 이슈 브리핑")
+    d_kw = st.text_input("공시명 · 요약 키워드 검색", placeholder="예: 사업보고서, 단일판매, 잠정실적, 채무보증...", key="tab5_kw")
 
     df1, df2, df3, df4 = st.columns([1.2, 1.4, 1.1, 0.9])
     with df1:
-        d_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab3_ty")
+        d_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab5_ty")
     with df2:
-        d_only_watch = st.checkbox("🚨 이슈·고관심 공시만", value=False, key="tab3_only_watch")
+        d_only_watch = st.checkbox("이슈·고관심 공시만", value=False, key="tab5_only_watch")
     with df3:
-        d_use_dt = st.checkbox("접수일 기간 필터", value=False, key="tab3_use_dt")
+        d_use_dt = st.checkbox("접수일 기간 필터", value=False, key="tab5_use_dt")
     with df4:
-        d_page = st.number_input("페이지", min_value=1, value=1, step=1, key="tab3_page")
+        d_page = st.number_input("페이지", min_value=1, value=1, step=1, key="tab5_page")
 
     d_start = ""
     d_end = ""
     if d_use_dt:
         ddc1, ddc2 = st.columns(2)
         with ddc1:
-            d_start = st.date_input("시작일", value=date.today() - timedelta(days=180), key="tab3_s").strftime("%Y%m%d")
+            d_start = st.date_input("시작일", value=date.today() - timedelta(days=365), key="tab5_s").strftime("%Y%m%d")
         with ddc2:
-            d_end = st.date_input("종료일", value=date.today(), key="tab3_e").strftime("%Y%m%d")
+            d_end = st.date_input("종료일", value=date.today(), key="tab5_e").strftime("%Y%m%d")
 
     disclosures, disc_total = db.search_disclosures(
         stock_code=stock_code,
@@ -1053,10 +1950,8 @@ with tab3:
         page=int(d_page),
         page_size=MAX_PAGE_SIZE,
     )
-    existing_briefings = {
-        b["rcept_no"]: b for b in db.list_disclosure_briefings(crypto, stock_code, limit=MAX_PAGE_SIZE)
-    }
-    st.caption(f"공시 조회 결과: 총 **{disc_total}건** (현재 페이지 {len(disclosures)}건 · 최대 {MAX_PAGE_SIZE}건 제한)")
+    existing_briefings = {b["rcept_no"]: b for b in all_briefings}
+    st.caption(f"공시 조회 결과: 총 {disc_total}건 (현재 페이지 {len(disclosures)}건 · 최대 {MAX_PAGE_SIZE}건 제한)")
 
     if not disclosures:
         st.info("조건에 일치하는 공시가 없습니다.")
@@ -1065,454 +1960,51 @@ with tab3:
             rno = d["rcept_no"]
             raw_dt = d["rcept_dt"]
             dt_fmt = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
-            watch_badge = ""
-            if d.get("is_issue_watch"):
-                sev = d.get("watch_severity", "중간")
-                watch_badge = "🚨 [이슈·높음] " if sev == "높음" else "⚠️ [이슈·중간] "
+            watch_badge = f"[이슈·{d.get('watch_severity', '중간')}] " if d.get("is_issue_watch") else ""
             saved_brief = existing_briefings.get(rno) or db.get_disclosure_briefing(crypto, rno)
-            brief_badge = "✅ [브리핑 완료] " if saved_brief else ""
+            brief_badge = "[브리핑 완료] " if saved_brief else ""
 
             with st.expander(f"{watch_badge}{brief_badge}[{dt_fmt}] [{d['pblntf_ty']}] {d['report_nm']}", expanded=False):
                 st.markdown(f"**제출인:** {d.get('flr_nm') or '-'} · **접수번호:** `{rno}`")
                 if d.get("watch_reason"):
-                    st.warning(f"📌 이슈 감시 사유: {d['watch_reason']}")
+                    st.warning(f"이슈 감시 사유: {d['watch_reason']}")
                 if d.get("summary"):
                     st.info(f"AI 1줄 요약: {d['summary']}")
 
                 bc1, bc2 = st.columns(2)
                 with bc1:
-                    st.link_button("🔗 DART 원문 보기", d["dart_url"], use_container_width=True)
+                    st.link_button("DART 원문 보기", d["dart_url"], use_container_width=True)
                 with bc2:
                     brief_btn_lbl = (
-                        "🔄 브리핑·예상 Q&A 재생성 (Pro)"
+                        "브리핑·예상 Q&A 재생성 (Pro)"
                         if saved_brief
-                        else "📰 이슈 브리핑 & 예상 Q&A 작성 (Pro)"
+                        else "이슈 브리핑 & 예상 Q&A 작성 (Pro)"
                     )
                     if st.button(
                         brief_btn_lbl,
-                        key=f"tab3_brief_btn_{rno}",
+                        key=f"tab5_brief_btn_{rno}",
                         type="primary",
                         use_container_width=True,
                         disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
                     ):
                         try:
-                            with st.spinner("DART 공시 원문 발췌 + 더벨·딜사이트 관점 브리핑 및 예상 Q&A 작성 중..."):
+                            with st.spinner("DART 공시 원문 발췌 및 4대 매체 관점 브리핑·예상 Q&A 작성 중..."):
                                 excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"])
-                                media_ctx = build_media_study_context(media_articles, media_study_summary)
-                                guidelines = db.get_guidelines(crypto)
-                                br_result, br_meta = pr_engine.generate_disclosure_briefing_and_qa(
-                                    disclosure=d,
-                                    disclosure_excerpt=excerpt,
-                                    financials=fin_rows,
-                                    media_study_context=media_ctx,
-                                    guidelines=guidelines,
-                                    actor_role=current_role,
-                                )
-                                db.save_disclosure_briefing(
-                                    crypto,
-                                    rcept_no=rno,
-                                    stock_code=stock_code,
+                                _, br_meta = run_briefing_for_item(
+                                    item_key=rno,
                                     report_nm=d["report_nm"],
                                     rcept_dt=d["rcept_dt"],
-                                    risk_level=br_result.get("risk_level", "중간"),
-                                    briefing=br_result.get("briefing_summary", ""),
-                                    issues_list=br_result.get("key_issues", []),
-                                    qa_items=br_result.get("expected_qa", []),
+                                    pblntf_ty=d["pblntf_ty"],
+                                    watch_reason=d.get("watch_reason", ""),
+                                    dart_url=d["dart_url"],
+                                    excerpt_text=excerpt,
                                 )
-                                sync_vault_after_mutation(f"disclosure briefing {rno}")
-                            st.success(f"브리핑 & 예상 Q&A 저장 완료 (${br_meta['cost_usd']:.4f})")
+                            st.success(f"브리핑 및 예상 Q&A 저장 완료 (${br_meta['cost_usd']:.4f})")
                             st.rerun()
                         except BudgetHardCapError as exc:
                             st.error(str(exc))
                         except Exception as exc:
                             st.error(f"공시 브리핑 생성 오류: {exc}")
 
-                # 저장된 브리핑 및 예상 Q&A 표시
                 if saved_brief:
-                    risk_lvl = saved_brief.get("risk_level", "중간")
-                    risk_icon = "🔴" if risk_lvl == "높음" else ("🟡" if risk_lvl == "중간" else "🟢")
-                    st.markdown(f"##### {risk_icon} 홍보팀 이슈 브리핑 (매체 질의 위험도: **{risk_lvl}** · `{saved_brief['updated_at']}`)")
-                    render_comment_card(
-                        title="① 공시 핵심 팩트 브리핑",
-                        subtitle="더벨·딜사이트 취재 관점 반영",
-                        body=saved_brief.get("briefing", ""),
-                        variant="basic",
-                        copy_label="📋 브리핑 요약 복사",
-                        copy_key=f"brief_sum_{rno}",
-                    )
-                    issues_list = saved_brief.get("issues", [])
-                    if issues_list:
-                        st.markdown("**② 더벨·딜사이트 예상 쟁점 & 리스크 포인트**")
-                        st.markdown("\n".join(f"- {iss}" for iss in issues_list))
-
-                    qa_list = saved_brief.get("qa_items", [])
-                    if qa_list:
-                        st.markdown("**③ 예상 기자 질의 Q&A**")
-                        for q_idx, qa in enumerate(qa_list, start=1):
-                            q_txt = qa.get("question", "")
-                            a_txt = qa.get("recommended_answer", "")
-                            c_txt = qa.get("caution", "")
-                            render_comment_card(
-                                title=f"Q{q_idx}. {q_txt}",
-                                subtitle=f"주의: {c_txt}" if c_txt else "팩트 기반 권장 답변",
-                                body=a_txt,
-                                variant="risk",
-                                copy_label=f"📋 Q{q_idx} 권장 답변 복사",
-                                copy_key=f"brief_qa_{rno}_{q_idx}",
-                            )
-                            if st.button(
-                                f"💾 Q{q_idx} 답변 아카이브에 저장",
-                                key=f"save_brief_qa_{rno}_{q_idx}",
-                                use_container_width=True,
-                            ):
-                                inferred_tag = (
-                                    "수주"
-                                    if any(k in d["report_nm"] for k in ("단일판매", "공급계약"))
-                                    else ("실적·재무" if any(k in d["report_nm"] for k in ("사업보고서", "반기", "분기", "실적")) else "리스크·이슈")
-                                )
-                                new_aid = db.add_qa_archive(
-                                    crypto,
-                                    query=f"[공시 예상질의: {d['report_nm']}] {q_txt}",
-                                    issue_tag=inferred_tag,
-                                    tone="비판·우려" if risk_lvl == "높음" else "중립",
-                                    status="검토 초안",
-                                    basic_comment=a_txt,
-                                    short_comment=a_txt[:220],
-                                    risk_comment=a_txt,
-                                    checkpoints=f"- {c_txt}" if c_txt else "",
-                                    citations=f"- {d['report_nm']} ({dt_fmt}) — [DART 원문]({d['dart_url']})",
-                                    memo="더벨·딜사이트 공시 이슈 브리핑에서 자동 등록",
-                                    author_role=current_role,
-                                )
-                                sync_vault_after_mutation(f"save briefing qa archive #{new_aid}")
-                                st.success(f"답변 아카이브(#{new_aid})에 저장되었습니다!")
-
-    # 3-3) 관리자 전용 엑셀(.xlsx) 내보내기 (일반 팀원에게는 미노출/차단)
-    st.divider()
-    with st.expander("📥 관리자 전용 엑셀(.xlsx) 내보내기", expanded=False):
-        if render_admin_reauth_gate(db, secrets, purpose_label="공시·재무·아카이브 엑셀 내보내기", key_prefix="tab3_export"):
-            if st.button("엑셀 파일 생성 준비", use_container_width=True, key="tab3_prep_xlsx"):
-                disc_all = db.get_all_disclosures_for_admin_export(stock_code)
-                fin_all = db.get_financials(stock_code)
-                arch_all = db.get_all_archive_for_memory_matching(crypto)
-                xlsx_bytes = build_excel_bytes(
-                    {
-                        "공시목록": disc_all,
-                        "재무요약": fin_all,
-                        "답변아카이브": [
-                            {
-                                "ID": a["id"],
-                                "수정일": a["updated_at"],
-                                "상태": a["status"],
-                                "고정": "Y" if a["is_pinned"] else "N",
-                                "이슈태그": a["issue_tag"],
-                                "성향": a["tone"],
-                                "질의": a["query"],
-                                "기본형": a["basic_comment"],
-                                "축약형": a["short_comment"],
-                                "리스크방어형": a["risk_comment"],
-                                "체크포인트": a["checkpoints"],
-                                "출처": a["citations"],
-                                "메모": a["memo"],
-                            }
-                            for a in arch_all
-                        ],
-                    }
-                )
-                st.session_state["_admin_xlsx_bytes"] = xlsx_bytes
-                db.log_audit(
-                    event_type="EXCEL_EXPORT",
-                    actor_role="admin",
-                    success=True,
-                    detail=f"관리자 엑셀 생성 (공시 {len(disc_all)}건, 재무 {len(fin_all)}행, 아카이브 {len(arch_all)}건)",
-                )
-
-            if st.session_state.get("_admin_xlsx_bytes"):
-                st.download_button(
-                    "📥 OTR 통합 엑셀(.xlsx) 다운로드",
-                    data=st.session_state["_admin_xlsx_bytes"],
-                    file_name=f"OTR_{stock_code}_{date.today().strftime('%Y%m%d')}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    use_container_width=True,
-                )
-
-
-# ======================================================================
-# [탭 4] 가이드라인 · 설정 · 보안/비용 (관리자 영역 포함)
-# ======================================================================
-with tab4:
-    st.subheader("⚙️ 홍보 가이드라인 · 설정 · 보안 및 비용 관리")
-
-    # 4-1) 기공개 IR·보도자료·기존 Q&A 참고 자료 업로드 관리 (암호화 저장)
-    st.markdown("### 1. 참고 자료 라이브러리 (암호화 저장)")
-    st.caption("기공개 IR 자료, 보도자료, 기존 Q&A(PDF/TXT/CSV/XLSX)를 업로드하면 텍스트를 추출해 Fernet 암호화 저장하며, 코멘트 작성 시 관련 스니펫만 선별 참조합니다.")
-
-    with st.form("ref_doc_upload_form", clear_on_submit=True):
-        u_title = st.text_input("자료 제목", placeholder="예: 2026년 3분기 실적발표 IR 자료")
-        u_type = st.selectbox("자료 유형", ["보도자료", "IR 자료", "기존 Q&A", "팩트시트", "기타"])
-        u_file = st.file_uploader("파일 선택 (PDF, TXT, CSV, XLSX)", type=["pdf", "txt", "md", "csv", "xlsx", "xls"])
-        u_submit = st.form_submit_button("📤 암호화 저장하기", type="primary", use_container_width=True)
-
-    if u_submit:
-        if u_file is None:
-            st.error("업로드할 파일을 선택하세요.")
-        else:
-            try:
-                extracted = extract_text_from_bytes(u_file.name, u_file.getvalue())
-                doc_id = db.add_reference_doc(
-                    crypto,
-                    title=u_title.strip() or u_file.name,
-                    doc_type=u_type,
-                    filename=u_file.name,
-                    content=extracted,
-                    uploaded_by=current_role,
-                )
-                sync_vault_after_mutation(f"add ref_doc #{doc_id}")
-                st.success(f"'{u_title.strip() or u_file.name}' ({len(extracted):,}자) 암호화 저장 완료!")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"파일 추출 실패: {exc}")
-
-    ref_docs = db.list_reference_docs(crypto, include_content=False)
-    if ref_docs:
-        for rd in ref_docs:
-            rc1, rc2 = st.columns([4, 1])
-            with rc1:
-                st.markdown(
-                    f"📄 **[{rd['doc_type']}] {rd['title']}**  \n"
-                    f"<span style='font-size:0.78rem;color:#64748B;'>파일: {rd['filename']} · {rd['char_count']:,}자 · {rd['uploaded_at']}</span>",
-                    unsafe_allow_html=True,
-                )
-            with rc2:
-                if st.button("삭제", key=f"del_ref_{rd['id']}", use_container_width=True):
-                    db.delete_reference_doc(rd["id"])
-                    db.log_audit(
-                        event_type="REF_DOC_DELETED",
-                        actor_role=current_role,
-                        success=True,
-                        detail=f"참고자료 #{rd['id']} ({rd['title']}) 삭제",
-                    )
-                    sync_vault_after_mutation(f"delete ref_doc #{rd['id']}")
-                    st.rerun()
-    else:
-        st.info("등록된 참고 자료가 없습니다.")
-
-    st.divider()
-
-    # 4-2) 월별 API 비용 현황 (팀원도 조회 가능, 해제·단가/모델 변경은 관리자 전용)
-    st.markdown("### 2. 월 $10 API 예산 및 토큰 사용 현황")
-    render_budget_gauge(budget_status, compact=False)
-
-    if budget_status.by_model:
-        st.dataframe(
-            pd.DataFrame(budget_status.by_model).rename(
-                columns={
-                    "model_tier": "계층",
-                    "model_id": "모델 ID",
-                    "calls": "호출 수",
-                    "input_tokens": "입력 토큰",
-                    "output_tokens": "출력 토큰",
-                    "cost_usd": "추정 비용(USD)",
-                }
-            ),
-            use_container_width=True,
-            hide_index=True,
-        )
-
-    recent_usage = db.list_recent_usage_logs(limit=MAX_PAGE_SIZE)
-    if recent_usage:
-        with st.expander(f"최근 API 호출 로그 (최대 {MAX_PAGE_SIZE}건)", expanded=False):
-            st.dataframe(pd.DataFrame(recent_usage), use_container_width=True, hide_index=True)
-
-    st.divider()
-
-    # 4-3) 관리자 전용 구역 (재인증 필수)
-    st.markdown("### 3. 관리자 전용 영역 (가이드라인 · 종목/모델 · 하드캡 해제 · 감사로그 · 백업)")
-    if render_admin_reauth_gate(
-        db,
-        secrets,
-        purpose_label="가이드라인 수정 · 종목/모델/단가 변경 · $9.50 하드캡 해제 · 감사로그 · 암호화 백업/복원",
-        key_prefix="tab4_admin",
-    ):
-        # (A) 홍보 가이드라인 편집
-        with st.expander("🛡️ 홍보 가이드라인 편집 (금지 표현 · 핵심 메시지 · 대응 기조)", expanded=True):
-            gl = db.get_guidelines(crypto)
-            with st.form("admin_guidelines_form"):
-                gl_forbid = st.text_area("금지 표현 및 차단 프레임", value=gl.get("forbidden_expressions", ""), height=110)
-                gl_core = st.text_area("핵심 메시지", value=gl.get("core_messages", ""), height=110)
-                gl_stance = st.text_area("언론 대응 기조", value=gl.get("response_stance", ""), height=110)
-                gl_save = st.form_submit_button("가이드라인 암호화 저장", type="primary", use_container_width=True)
-            if gl_save:
-                db.save_guidelines(
-                    crypto,
-                    {
-                        "forbidden_expressions": gl_forbid.strip(),
-                        "core_messages": gl_core.strip(),
-                        "response_stance": gl_stance.strip(),
-                    },
-                    updated_by="admin",
-                )
-                db.log_audit(
-                    event_type="GUIDELINES_UPDATED",
-                    actor_role="admin",
-                    success=True,
-                    detail="관리자가 홍보 가이드라인 수정 및 암호화 저장",
-                )
-                sync_vault_after_mutation("update guidelines")
-                st.success("홍보 가이드라인이 암호화 저장되었습니다.")
-
-        # (B) 대상 기업 · 모델 · 토큰 단가 · $9.50 하드캡 제어
-        with st.expander("🎛️ 대상 기업 · Flash/Pro 모델 · 토큰 단가 · $9.50 하드캡 제어", expanded=False):
-            settings = db.get_all_settings()
-            with st.form("admin_model_company_form"):
-                mc1, mc2 = st.columns(2)
-                with mc1:
-                    new_company = st.text_input("대상 기업명", value=settings.get("company_name", DEFAULT_COMPANY_NAME))
-                with mc2:
-                    new_stock = st.text_input("종목코드 (6자리)", value=settings.get("stock_code", DEFAULT_STOCK_CODE))
-
-                mm1, mm2 = st.columns(2)
-                with mm1:
-                    new_flash = st.text_input("Flash 모델 ID (질의분석·공시요약)", value=settings.get("flash_model", DEFAULT_FLASH_MODEL))
-                with mm2:
-                    new_pro = st.text_input("Pro 모델 ID (코멘트·후속Q&A)", value=settings.get("pro_model", DEFAULT_PRO_MODEL))
-
-                st.caption("100만(1M) 토큰당 추정 단가 (USD)")
-                p1, p2, p3, p4 = st.columns(4)
-                with p1:
-                    f_in = st.number_input("Flash 입력($)", min_value=0.0, value=float(settings.get("flash_input_price", "0.10")), step=0.05, format="%.2f")
-                with p2:
-                    f_out = st.number_input("Flash 출력($)", min_value=0.0, value=float(settings.get("flash_output_price", "0.40")), step=0.05, format="%.2f")
-                with p3:
-                    p_in = st.number_input("Pro 입력($)", min_value=0.0, value=float(settings.get("pro_input_price", "1.25")), step=0.10, format="%.2f")
-                with p4:
-                    p_out = st.number_input("Pro 출력($)", min_value=0.0, value=float(settings.get("pro_output_price", "5.00")), step=0.25, format="%.2f")
-
-                save_cfg = st.form_submit_button("기업·모델·단가 설정 저장", type="primary", use_container_width=True)
-
-            if save_cfg:
-                stock_changed = new_stock.strip() != stock_code
-                db.set_setting("company_name", new_company.strip() or DEFAULT_COMPANY_NAME)
-                db.set_setting("stock_code", new_stock.strip() or DEFAULT_STOCK_CODE)
-                db.set_setting("flash_model", new_flash.strip() or DEFAULT_FLASH_MODEL)
-                db.set_setting("pro_model", new_pro.strip() or DEFAULT_PRO_MODEL)
-                db.set_setting("flash_input_price", str(f_in))
-                db.set_setting("flash_output_price", str(f_out))
-                db.set_setting("pro_input_price", str(p_in))
-                db.set_setting("pro_output_price", str(p_out))
-                db.log_audit(
-                    event_type="SETTINGS_UPDATED",
-                    actor_role="admin",
-                    success=True,
-                    detail=f"기업={new_company}({new_stock}), Flash={new_flash}, Pro={new_pro}",
-                )
-                sync_vault_after_mutation("update settings")
-                if stock_changed:
-                    st.session_state["_otr_bootstrapped"] = False
-                    st.success("대상 종목이 변경되었습니다. 새 종목의 공시·재무 초기 구축을 진행합니다.")
-                else:
-                    st.success("모델 및 단가 설정이 저장되었습니다.")
-                st.rerun()
-
-            st.markdown("##### 💰 $9.50 월 하드캡 잠금 제어")
-            hc1, hc2 = st.columns(2)
-            with hc1:
-                if st.button("🔓 하드캡 24시간 한시 해제", use_container_width=True, key="admin_unlock_hc"):
-                    until_str = cost_tracker.activate_admin_override(hours=24, actor_role="admin")
-                    st.warning(f"하드캡이 {until_str} KST까지 한시 해제되었습니다.")
-                    st.rerun()
-            with hc2:
-                if st.button("🔒 하드캡 즉시 재잠금", use_container_width=True, key="admin_relock_hc"):
-                    cost_tracker.revoke_admin_override(actor_role="admin")
-                    st.info("하드캡 자동 차단 정책이 다시 활성화되었습니다.")
-                    st.rerun()
-
-        # (C) 암호화 백업/복원 & GitHub Private 볼트 동기화
-        with st.expander("🔐 암호화 백업/복원 (.enc) 및 GitHub 비공개 저장소 동기화", expanded=False):
-            if secrets.has_github_sync:
-                gh1, gh2 = st.columns(2)
-                with gh1:
-                    if st.button("☁️ GitHub 볼트 즉시 백업 (Push)", use_container_width=True, key="admin_gh_push"):
-                        r = vault_sync.push_to_github("manual admin vault push")
-                        db.log_audit(
-                            event_type="VAULT_GITHUB_PUSH",
-                            actor_role="admin",
-                            success=r.ok,
-                            detail=r.message,
-                        )
-                        (st.success if r.ok else st.error)(r.message)
-                with gh2:
-                    if st.button("☁️ GitHub 볼트 불러오기 (Pull)", use_container_width=True, key="admin_gh_pull"):
-                        r = vault_sync.pull_from_github(replace_existing=True)
-                        invalidate_session_archive_cache()
-                        db.log_audit(
-                            event_type="VAULT_GITHUB_PULL",
-                            actor_role="admin",
-                            success=r.ok,
-                            detail=r.message,
-                        )
-                        (st.success if r.ok else st.error)(r.message)
-                        if r.ok:
-                            st.rerun()
-            else:
-                st.info(
-                    "앱 코드 저장소가 Public인 경우, **별도의 비공개(Private) 백업 전용 저장소**(예: `kxxndah-ee/OTR-vault`, README 포함 생성)를 만든 뒤 "
-                    "`GITHUB_TOKEN`과 `GITHUB_REPO`를 Secrets에 추가하면 암호화 볼트가 자동 동기화됩니다. "
-                    "(보안 가드가 공개 저장소로의 백업 업로드를 자동 차단합니다.)"
-                )
-
-            st.markdown("##### 원클릭 로컬 암호화 백업/복원 (`.enc`)")
-            enc_bytes = vault_sync.create_encrypted_backup_bytes()
-            if st.download_button(
-                "⬇️ 암호화 백업 파일(.enc) 다운로드",
-                data=enc_bytes,
-                file_name=f"otr_vault_{date.today().strftime('%Y%m%d')}.enc",
-                mime="application/octet-stream",
-                use_container_width=True,
-                key="admin_dl_enc",
-            ):
-                db.log_audit(
-                    event_type="VAULT_ENC_DOWNLOAD",
-                    actor_role="admin",
-                    success=True,
-                    detail="관리자 암호화 백업(.enc) 다운로드",
-                )
-
-            up_enc = st.file_uploader("암호화 백업 파일(.enc) 복원 업로드", type=["enc"], key="admin_up_enc")
-            if up_enc is not None:
-                if st.button("⚠️ 선택한 .enc 파일로 아카이브·가이드라인 복원", use_container_width=True, key="admin_restore_enc"):
-                    res = vault_sync.restore_encrypted_backup_bytes(up_enc.getvalue(), replace_existing=True)
-                    invalidate_session_archive_cache()
-                    db.log_audit(
-                        event_type="VAULT_ENC_RESTORE",
-                        actor_role="admin",
-                        success=res.ok,
-                        detail=res.message,
-                    )
-                    (st.success if res.ok else st.error)(res.message)
-                    if res.ok:
-                        st.rerun()
-
-        # (D) 보안 감사 로그 (Audit Log)
-        with st.expander("🧾 보안 감사 로그 (로그인·관리자 작업·내보내기·삭제 이력)", expanded=False):
-            audit_page = st.number_input("감사 로그 페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="admin_audit_page")
-            audit_rows, audit_total = db.list_audit_logs(page=int(audit_page), page_size=MAX_PAGE_SIZE)
-            st.caption(f"전체 감사 로그: **{audit_total}건**")
-            if audit_rows:
-                audit_df = pd.DataFrame(audit_rows)
-                audit_df["success"] = audit_df["success"].map({1: "성공", 0: "실패/차단"})
-                st.dataframe(
-                    audit_df.rename(
-                        columns={
-                            "created_at": "시각(KST)",
-                            "event_type": "이벤트",
-                            "actor_role": "권한",
-                            "success": "결과",
-                            "detail": "상세 내용",
-                        }
-                    )[["시각(KST)", "이벤트", "권한", "결과", "상세 내용"]],
-                    use_container_width=True,
-                    hide_index=True,
-                )
-            else:
-                st.info("기록된 보안 감사 로그가 없습니다.")
+                    render_briefing_block(saved_brief, source_url=d["dart_url"], key_prefix=f"discbr_{rno}")

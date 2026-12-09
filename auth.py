@@ -343,7 +343,7 @@ def render_admin_reauth_gate(
                 st.rerun()
         return True
 
-    st.warning(f"🔒 **{purpose_label}** 기능은 **관리자 비밀번호 재인증** 후에만 사용할 수 있습니다.")
+    st.warning(f"[관리자 인증 필요] **{purpose_label}** 기능은 **관리자 비밀번호 재인증** 후에만 사용할 수 있습니다.")
     with st.form(f"{key_prefix}_admin_reauth_form", clear_on_submit=True):
         admin_pwd = st.text_input(
             "관리자 비밀번호 재입력",

@@ -14,6 +14,7 @@ permissions:
 jobs:
   sync-dart:
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,6 +34,9 @@ jobs:
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DB_ENCRYPTION_KEY: ${{ secrets.DB_ENCRYPTION_KEY }}
+          GITHUB_TOKEN: ${{ secrets.VAULT_GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ vars.OTR_VAULT_REPO || '' }}
           NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
           NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
           OTR_STOCK_CODE: ${{ vars.OTR_STOCK_CODE || '003070' }}

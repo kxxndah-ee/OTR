@@ -18,16 +18,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
           cache: "pip"
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install "opendartreader>=0.2.3" "google-genai>=3.5.0" "cryptography>=43.0.0" "python-dotenv>=1.0.1" "pandas>=2.2.0" "requests>=2.32.0" "pydantic>=2.9.0"
 
       - name: Run hourly incremental Open DART & media headline sync
         env:

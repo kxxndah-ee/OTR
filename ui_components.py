@@ -34,25 +34,19 @@ def render_top_header_with_admin_button(
     admin_open: bool,
 ) -> bool:
     """
-    상단 네이비 헤더 안에 좌측 OTR 브랜드, 우측 상단 '기업명 (종목코드)' pill,
-    그리고 바로 아래에 동일한 반투명 pill 모양의 [관리자] 버튼을 배치합니다.
+    상단 네이비 헤더 안에 좌측 OTR 브랜드, 우측에 반투명 pill 모양의 [관리자] 버튼만 간결히 배치합니다.
     """
-    safe_company = html.escape(company_name)
-    safe_code = html.escape(stock_code)
+    _ = (company_name, stock_code)
     clicked = False
 
     with st.container(key="otr_top_banner"):
-        col_left, col_right = st.columns([2.6, 1.4])
+        col_left, col_right = st.columns([3.0, 1.0])
         with col_left:
             st.markdown(
                 f'<div class="otr-brand-title">{html.escape(APP_NAME)}</div>',
                 unsafe_allow_html=True,
             )
         with col_right:
-            st.markdown(
-                f'<div class="otr-pill-wrap"><span class="otr-company-pill">{safe_company} ({safe_code})</span></div>',
-                unsafe_allow_html=True,
-            )
             btn_label = "업무 화면" if admin_open else "관리자"
             clicked = st.button(btn_label, key="otr_header_admin_toggle", use_container_width=True)
 

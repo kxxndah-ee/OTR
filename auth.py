@@ -247,7 +247,6 @@ def require_auth(db: OTRDatabase, secrets: RuntimeSecrets) -> str:
             pwd = st.text_input(
                 "접속 비밀번호 (팀원 또는 관리자)",
                 type="password",
-                placeholder="비밀번호를 입력하세요",
             )
             submitted = st.form_submit_button("OTR 접속하기", type="primary", use_container_width=True)
 

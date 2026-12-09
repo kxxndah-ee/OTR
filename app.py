@@ -751,7 +751,6 @@ with tab_comment:
     query_text = st.text_area(
         "이슈",
         height=120,
-        placeholder="예) 최근 주택 경기 침체 속에서 주택 사업을 축소하는 것인지, 올해 실적 및 PF 우발채무 관리 현황에 대한 공식 입장을 요청합니다.",
         key="tab1_query_input",
     )
 
@@ -1110,7 +1109,7 @@ with tab_comment:
                             index=ISSUE_TAGS.index(last_gen["issue_tag"]) if last_gen["issue_tag"] in ISSUE_TAGS else 0,
                         )
                     save_pin = st.checkbox("상단 고정(자주 쓰는 공식 답변)", value=False)
-                    save_memo = st.text_input("내부 메모 (기자명·매체·확인 필요 사항 등)", placeholder="예: 2026-12 A경제 김OO 기자 문의 대응")
+                    save_memo = st.text_input("내부 메모")
                     save_ok = st.form_submit_button("상태·메모 업데이트", type="primary", use_container_width=True)
 
                 if save_ok:
@@ -1149,13 +1148,11 @@ with tab_press:
     pr_topic = st.text_area(
         "초안",
         height=130,
-        placeholder="예) 코오롱글로벌이 국내 대형 하이테크 산업시설 신축 공사를 수주함. 계약금액, 발주처, 사업 의미, 포트폴리오 다각화 성과 등을 중심으로 작성.",
         key="pr_topic",
     )
     pr_points = st.text_area(
         "강조 메시지",
         height=85,
-        placeholder="예) 비주택·하이테크 분야 경쟁력 강화 및 균형 잡힌 포트폴리오 다각화 강조",
         key="pr_points",
     )
 
@@ -1280,7 +1277,6 @@ with tab_pushback:
     with pb_url_col:
         pb_url = st.text_input(
             "기사 링크(URL)",
-            placeholder="밀어낼 대상 부정 기사의 네이버 뉴스 또는 언론사 링크 입력 (선택)",
             key="pb_url_input",
         )
     with pb_fetch_col:
@@ -1304,7 +1300,6 @@ with tab_pushback:
         "이슈",
         value=st.session_state.get("pb_neg_text", ""),
         height=110,
-        placeholder="부정 기사 링크를 불러오거나 대응 대상 이슈 요지를 직접 입력하세요.",
         key="pb_neg",
     )
     pb_c1, pb_c2 = st.columns(2)
@@ -1318,7 +1313,6 @@ with tab_pushback:
         pb_pos = st.text_area(
             "강조 메시지",
             height=95,
-            placeholder="예) 하이테크·풍력·인프라 등 비주택 수주 확대 실적, 선제적 유동성 확보 및 포트폴리오 다각화 성과",
             key="pb_pos",
         )
     with pb_auto_col:
@@ -1477,7 +1471,6 @@ with tab_factcheck:
     with fc_url_col:
         fc_url = st.text_input(
             "기사 링크(URL)",
-            placeholder="https://n.news.naver.com/... 또는 언론사 기사 URL 입력",
             key="fc_url_input",
         )
     with fc_btn_col:
@@ -1696,7 +1689,6 @@ with tab_archive:
 
     arch_kw = st.text_input(
         "키워드 검색",
-        placeholder="예: PF, 부채비율, 하이테크, 수주, 레저, 민원...",
         key="tab2_search_kw",
     )
 
@@ -1896,19 +1888,9 @@ with tab_archive:
 
 
 # ======================================================================
-# [탭 6] 데이터 (DART 수동 동기화 + 사업보고서 주석 + 직접 업로드 + 4대 매체 스터디)
+# [탭 6] 데이터 (DART 수동 동기화 + 사업보고서 주석 + 데이터 업로드 + 기사 스터디)
 # ======================================================================
 with tab_db:
-    st.subheader(f"{company_name} ({stock_code}) 데이터 및 이슈 브리핑")
-    last_dart = db.get_setting("last_dart_sync", "미동기화")
-    full_flag = "완료" if db.get_setting(f"full_history_loaded_{stock_code}", "") == "1" else "미구축"
-    notes_cnt_now = db.count_disclosure_notes(stock_code)
-    st.caption(
-        f"마지막 DART 동기화: {last_dart} · 전체 기간 구축: {full_flag} · "
-        f"누적 공시 {db.count_disclosures(stock_code)}건 · 사업보고서 주석·원문 {notes_cnt_now}섹션 · "
-        f"재무 항목 {db.count_financials(stock_code)}행"
-    )
-
     # 6-1) Open DART 수동 동기화 및 전체 기간 공시·주석 구축
     sc_opt1, sc_opt2 = st.columns(2)
     with sc_opt1:
@@ -1982,17 +1964,13 @@ with tab_db:
 
     st.divider()
 
-    # 5-2) 프로그램 내 직접 데이터 업로드 (업로드 즉시 자동 이슈 브리핑 & 예상 Q&A 작동)
-    st.markdown("#### 직접 데이터 업로드 (업로드 시 4대 매체 관점 자동 브리핑·예상 Q&A)")
-    st.caption(
-        "IR 자료, 보도자료, 내부 보고서, 실적표, 기존 Q&A(PDF·TXT·MD·CSV·XLSX)를 파일 업로드하거나 "
-        "텍스트로 직접 입력하면 Fernet 암호화 저장 후 즉시 이슈 브리핑과 예상 Q&A를 작성합니다."
-    )
+    # 6-2) 데이터 업로드 (업로드 시 자동 이슈 브리핑 & 예상 Q&A 작동)
+    st.markdown("#### 데이터 업로드")
 
     with st.form("direct_data_upload_form", clear_on_submit=True):
         du_c1, du_c2 = st.columns([2, 1])
         with du_c1:
-            du_title = st.text_input("자료 제목 *", placeholder="예: 2026년 4분기 잠정실적 내부 요약자료")
+            du_title = st.text_input("자료 제목 *")
         with du_c2:
             du_type = st.selectbox("자료 유형", ["보도자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
         du_file = st.file_uploader("파일 업로드 (PDF, TXT, MD, CSV, XLSX)", type=["pdf", "txt", "md", "csv", "xlsx", "xls"])
@@ -2101,19 +2079,19 @@ with tab_db:
 
     st.divider()
 
-    # 5-3) 4대 매체(더벨·딜사이트·한국경제·매일경제) 기사 스터디 관리
-    st.markdown("#### 4대 매체(더벨·딜사이트·한국경제·매일경제) 기사 스터디")
+    # 6-3) 기사 스터디 관리
+    st.markdown("#### 기사 스터디")
     media_articles = db.list_media_articles(stock_code, limit=MAX_PAGE_SIZE)
     media_study_summary = db.get_media_study_summary(crypto)
 
     with st.expander(
-        f"4대 매체 기사 스터디 관리 (수집 기사 {len(media_articles)}건 · "
+        f"기사 스터디 관리 (수집 기사 {len(media_articles)}건 · "
         f"스터디 요약 {'완료' if media_study_summary else '기본 플레이북 적용'})",
         expanded=False,
     ):
         ms1, ms2 = st.columns(2)
         with ms1:
-            if st.button("4대 매체 최신 기사 수집 (무료)", use_container_width=True, key="tab5_fetch_media"):
+            if st.button("최신 기사 수집 (무료)", use_container_width=True, key="tab5_fetch_media"):
                 with st.spinner(f"'{company_name}' 관련 더벨·딜사이트·한국경제·매일경제 기사를 수집하는 중..."):
                     fetched, src_lbl = fetch_target_media_articles(company_name, max_per_outlet=8)
                     added = db.upsert_media_articles(stock_code, fetched)
@@ -2124,20 +2102,20 @@ with tab_db:
                     st.warning("자동 RSS에서 기사가 조회되지 않았습니다. 아래 수동 추가를 이용하거나 NAVER API 키를 설정하세요.")
         with ms2:
             if st.button(
-                "4대 매체 스터디 요약 갱신 (Flash)",
+                "스터디 요약 갱신 (Flash)",
                 use_container_width=True,
                 disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
                 key="tab5_synth_media",
             ):
                 try:
-                    with st.spinner("Flash 모델로 4대 매체 기사 논조·핵심 쟁점을 스터디하는 중..."):
+                    with st.spinner("Flash 모델로 기사 논조·핵심 쟁점을 스터디하는 중..."):
                         study_txt, study_meta = pr_engine.synthesize_media_study(
                             articles=media_articles,
                             actor_role=current_role,
                         )
                     db.save_media_study_summary(crypto, study_txt, updated_by=current_role)
                     sync_vault_after_mutation("update 4-outlet media study")
-                    st.success(f"4대 매체 스터디 요약 갱신 완료 (${study_meta['cost_usd']:.4f})")
+                    st.success(f"기사 스터디 요약 갱신 완료 (${study_meta['cost_usd']:.4f})")
                     st.rerun()
                 except BudgetHardCapError as exc:
                     st.error(str(exc))
@@ -2145,12 +2123,12 @@ with tab_db:
                     st.error(f"스터디 요약 실패: {exc}")
 
         if media_study_summary:
-            st.markdown("**당사 4대 매체 스터디 요약 (암호화 저장)**")
+            st.markdown("**기사 스터디 요약 (암호화 저장)**")
             st.info(media_study_summary)
         else:
             st.caption("기본 내장된 더벨·딜사이트·한국경제·매일경제 취재 체크리스트가 자동 적용됩니다.")
 
-        with st.expander("네이버 노출 4대 매체 기사 수동 추가", expanded=False):
+        with st.expander("기사 수동 추가", expanded=False):
             with st.form("tab5_manual_media_form", clear_on_submit=True):
                 mm_col1, mm_col2 = st.columns([1, 2])
                 with mm_col1:
@@ -2274,7 +2252,7 @@ with tab_db:
 
     # 5-6) 전체 기간 Open DART 공시 검색 & 개별 브리핑·예상 Q&A
     st.markdown("#### 전체 기간 Open DART 공시 검색 및 이슈 브리핑")
-    d_kw = st.text_input("공시명 · 요약 키워드 검색", placeholder="예: 사업보고서, 단일판매, 잠정실적, 채무보증...", key="tab5_kw")
+    d_kw = st.text_input("공시명 · 요약 키워드 검색", key="tab5_kw")
 
     df1, df2, df3, df4 = st.columns([1.2, 1.4, 1.1, 0.9])
     with df1:

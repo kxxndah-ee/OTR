@@ -1,0 +1,208 @@
+/* OTR (On The Record) PC & 모바일 반응형 UI 스타일시트 */
+
+:root {
+    --otr-primary: #1B4F72;
+    --otr-primary-light: #EBF5FB;
+    --otr-accent: #0D9488;
+    --otr-danger: #DC2626;
+    --otr-warn: #D97706;
+    --otr-bg: #F8FAFC;
+    --otr-card: #FFFFFF;
+    --otr-border: #E2E8F0;
+    --otr-text: #0F172A;
+    --otr-muted: #475569;
+}
+
+/* 상단 브랜드 헤더 */
+.otr-header {
+    background: linear-gradient(135deg, #0F2942 0%, #1B4F72 100%);
+    color: #FFFFFF;
+    padding: 1.05rem 1.25rem;
+    border-radius: 14px;
+    margin-bottom: 1rem;
+    box-shadow: 0 6px 20px rgba(15, 41, 66, 0.14);
+}
+
+.otr-header-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.otr-brand-title {
+    font-size: 1.28rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    margin: 0;
+    color: #FFFFFF;
+}
+
+.otr-brand-sub {
+    font-size: 0.84rem;
+    color: #CBD5E1;
+    margin-top: 0.25rem;
+}
+
+.otr-company-pill {
+    display: inline-block;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #FFFFFF;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.25rem 0.65rem;
+    border-radius: 999px;
+}
+
+/* 코멘트 & 아카이브 카드 UI */
+.otr-card {
+    background: var(--otr-card);
+    border: 1px solid var(--otr-border);
+    border-radius: 12px;
+    padding: 1rem 1.1rem;
+    margin-bottom: 0.65rem;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.otr-card-basic { border-left: 4px solid #1B4F72; }
+.otr-card-short { border-left: 4px solid #0D9488; }
+.otr-card-risk  { border-left: 4px solid #D97706; }
+.otr-card-match { border-left: 4px solid #2563EB; background: #F8FAFF; }
+
+.otr-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.otr-card-title {
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: var(--otr-text);
+}
+
+.otr-card-sub {
+    font-size: 0.78rem;
+    color: var(--otr-muted);
+}
+
+.otr-card-body {
+    font-size: 0.94rem;
+    line-height: 1.68;
+    color: var(--otr-text);
+    white-space: pre-wrap;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
+/* 뱃지 */
+.otr-badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.16rem 0.5rem;
+    border-radius: 999px;
+    margin-right: 0.3rem;
+}
+
+.otr-badge-official { background: #DCFCE7; color: #166534; }
+.otr-badge-draft    { background: #F1F5F9; color: #475569; }
+.otr-badge-pin      { background: #FEF3C7; color: #92400E; }
+.otr-badge-tag      { background: #EBF5FB; color: #1B4F72; }
+.otr-badge-risk     { background: #FEE2E2; color: #991B1B; }
+
+/* 예산 게이지 */
+.otr-gauge-box {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    padding: 0.7rem 0.8rem;
+    margin: 0.4rem 0 0.7rem 0;
+}
+
+.otr-gauge-bar-bg {
+    width: 100%;
+    height: 10px;
+    background: #E2E8F0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 0.4rem 0;
+}
+
+.otr-gauge-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.3s ease;
+}
+
+/* 탭 가독성 개선 */
+.stTabs [data-baseweb="tab-list"] {
+    gap: 0.35rem;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.stTabs [data-baseweb="tab"] {
+    padding: 0.55rem 0.85rem;
+    font-weight: 600;
+    border-radius: 8px 8px 0 0;
+    white-space: nowrap;
+}
+
+/* 아코디언 카드 */
+[data-testid="stExpander"] {
+    border: 1px solid var(--otr-border);
+    border-radius: 10px;
+    background: #FFFFFF;
+    margin-bottom: 0.55rem;
+}
+
+/* 모바일 반응형 (스마트폰 화면 최적화) */
+@media (max-width: 768px) {
+    .block-container {
+        padding-top: 1rem !important;
+        padding-left: 0.65rem !important;
+        padding-right: 0.65rem !important;
+        padding-bottom: 2rem !important;
+    }
+
+    .otr-header {
+        padding: 0.85rem 0.95rem;
+        border-radius: 12px;
+    }
+
+    .otr-brand-title {
+        font-size: 1.12rem;
+    }
+
+    .otr-brand-sub {
+        font-size: 0.78rem;
+    }
+
+    .otr-card {
+        padding: 0.85rem 0.9rem;
+    }
+
+    .otr-card-body {
+        font-size: 0.92rem;
+        line-height: 1.62;
+    }
+
+    .stTabs [data-baseweb="tab"] {
+        font-size: 0.84rem;
+        padding: 0.45rem 0.6rem;
+    }
+
+    /* 모바일 터치 편의성을 위한 버튼 높이·전체 너비 보장 */
+    .stButton > button,
+    .stDownloadButton > button,
+    .stLinkButton > a {
+        min-height: 2.65rem;
+        font-weight: 600;
+    }
+}

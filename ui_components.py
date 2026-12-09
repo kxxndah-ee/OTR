@@ -1,0 +1,217 @@
+"""
+OTR (On The Record) 모바일·PC 반응형 UI 컴포넌트 헬퍼.
+
+- assets/style.css 주입 (static/ 정적 서빙 경로 미사용)
+- 모바일(iOS/Android)·PC 브라우저 모두 동작하는 원터치 클립보드 복사 버튼
+- 카드 UI, 월 $10 예산 게이지, 관리자 전용 메모리 내 엑셀(.xlsx) 생성기
+"""
+
+from __future__ import annotations
+
+import html
+import io
+import json
+from typing import Any
+
+import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+
+from config import APP_NAME, APP_TAGLINE, ASSETS_DIR
+from cost_tracker import BudgetStatus
+
+
+def inject_responsive_css() -> None:
+    css_path = ASSETS_DIR / "style.css"
+    if css_path.exists():
+        css_text = css_path.read_text(encoding="utf-8")
+        st.markdown(f"<style>{css_text}</style>", unsafe_allow_html=True)
+
+
+def render_top_header(company_name: str, stock_code: str, role: str) -> None:
+    safe_company = html.escape(company_name)
+    safe_code = html.escape(stock_code)
+    role_badge = "관리자" if role == "admin" else "홍보팀원"
+    st.markdown(
+        f"""
+        <div class="otr-header">
+            <div class="otr-header-top">
+                <div class="otr-brand-title">🎙️ {html.escape(APP_NAME)}</div>
+                <div>
+                    <span class="otr-company-pill">{safe_company} ({safe_code})</span>
+                    <span class="otr-company-pill">{role_badge}</span>
+                </div>
+            </div>
+            <div class="otr-brand-sub">{html.escape(APP_TAGLINE)}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_copy_button(text: str, label: str = "📋 원터치 복사", key: str = "copy") -> None:
+    """
+    모바일(iOS Safari / Android Chrome) 및 PC 브라우저 호환 원터치 클립보드 복사 버튼.
+    텍스트는 JSON 직렬화로 안전하게 이스케이프해 XSS 및 줄바꿈 깨짐을 차단합니다.
+    """
+    safe_id = "otr_cp_" + "".join(ch if ch.isalnum() else "_" for ch in key)
+    js_payload = json.dumps(text or "", ensure_ascii=False).replace("</", "<\\/")
+    safe_label = html.escape(label)
+
+    widget_html = f"""
+    <div style="margin:0;padding:0;width:100%;">
+      <button id="{safe_id}" type="button" style="
+        width:100%;
+        padding:8px 12px;
+        background:#F1F5F9;
+        color:#0F172A;
+        border:1px solid #CBD5E1;
+        border-radius:8px;
+        font-size:13px;
+        font-weight:600;
+        cursor:pointer;
+        font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+        transition:all 0.15s ease;
+      ">{safe_label}</button>
+    </div>
+    <script>
+      (function() {{
+        const btn = document.getElementById({json.dumps(safe_id)});
+        const textToCopy = {js_payload};
+        const defaultLabel = {json.dumps(label, ensure_ascii=False)};
+        if (!btn) return;
+        btn.addEventListener("click", async function() {{
+          let ok = false;
+          try {{
+            if (navigator.clipboard && window.isSecureContext) {{
+              await navigator.clipboard.writeText(textToCopy);
+              ok = true;
+            }}
+          }} catch (e) {{
+            ok = false;
+          }}
+          if (!ok) {{
+            try {{
+              const ta = document.createElement("textarea");
+              ta.value = textToCopy;
+              ta.style.position = "fixed";
+              ta.style.top = "-9999px";
+              ta.style.left = "-9999px";
+              document.body.appendChild(ta);
+              ta.focus();
+              ta.select();
+              ok = document.execCommand("copy");
+              document.body.removeChild(ta);
+            }} catch (e2) {{
+              ok = false;
+            }}
+          }}
+          if (ok) {{
+            btn.textContent = "✓ 클립보드에 복사되었습니다";
+            btn.style.background = "#DCFCE7";
+            btn.style.borderColor = "#86EFAC";
+            btn.style.color = "#166534";
+          }} else {{
+            btn.textContent = "복사 권한 차단됨 — 텍스트를 직접 선택하세요";
+            btn.style.background = "#FEF3C7";
+            btn.style.borderColor = "#FCD34D";
+            btn.style.color = "#92400E";
+          }}
+          setTimeout(() => {{
+            btn.textContent = defaultLabel;
+            btn.style.background = "#F1F5F9";
+            btn.style.borderColor = "#CBD5E1";
+            btn.style.color = "#0F172A";
+          }}, 2000);
+        }});
+      }})();
+    </script>
+    """
+    components.html(widget_html, height=44)
+
+
+def render_comment_card(
+    *,
+    title: str,
+    subtitle: str,
+    body: str,
+    variant: str = "basic",
+    copy_label: str = "📋 코멘트 복사",
+    copy_key: str = "card",
+) -> None:
+    variant_cls = {
+        "basic": "otr-card-basic",
+        "short": "otr-card-short",
+        "risk": "otr-card-risk",
+        "match": "otr-card-match",
+    }.get(variant, "otr-card-basic")
+
+    st.markdown(
+        f"""
+        <div class="otr-card {variant_cls}">
+            <div class="otr-card-header">
+                <span class="otr-card-title">{html.escape(title)}</span>
+                <span class="otr-card-sub">{html.escape(subtitle)}</span>
+            </div>
+            <div class="otr-card-body">{html.escape(body or '(내용 없음)')}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    if body:
+        render_copy_button(body, label=copy_label, key=copy_key)
+
+
+def render_budget_gauge(status: BudgetStatus, compact: bool = True) -> None:
+    pct = min(100.0, max(0.0, status.usage_pct))
+    if status.is_hard_capped:
+        color = "#DC2626"
+        state_text = "🔒 $9.50 하드캡 잠금"
+    elif status.used_usd >= 7.5:
+        color = "#D97706"
+        state_text = "⚠️ 예산 주의 구간"
+    else:
+        color = "#0D9488"
+        state_text = "정상 운영 중"
+
+    if status.is_override_active:
+        state_text = f"🔓 관리자 한시 해제 (~{status.override_until[5:16]})"
+
+    detail_line = (
+        ""
+        if compact
+        else f"<div style='font-size:0.75rem;color:#64748B;margin-top:0.25rem;'>"
+        f"호출 {status.total_calls}회 · 입력 {status.total_input_tokens:,} / 출력 {status.total_output_tokens:,} tok</div>"
+    )
+
+    st.markdown(
+        f"""
+        <div class="otr-gauge-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;font-weight:700;color:#0F172A;">
+                <span>월 API 예산 ({html.escape(status.month_key)})</span>
+                <span style="color:{color};">${status.used_usd:.3f} / ${status.budget_usd:.2f}</span>
+            </div>
+            <div class="otr-gauge-bar-bg">
+                <div class="otr-gauge-bar-fill" style="width:{pct:.1f}%;background:{color};"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:#475569;">
+                <span>{html.escape(state_text)}</span>
+                <span>잔여 ${status.remaining_usd:.3f}</span>
+            </div>
+            {detail_line}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def build_excel_bytes(sheets: dict[str, list[dict[str, Any]]]) -> bytes:
+    """관리자 전용: 디스크에 평문 .xlsx를 남기지 않고 메모리(BytesIO)에서 엑셀 바이트를 생성합니다."""
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        for sheet_name, rows in sheets.items():
+            safe_sheet = sheet_name[:31]
+            df = pd.DataFrame(rows) if rows else pd.DataFrame([{"안내": "데이터 없음"}])
+            df.to_excel(writer, index=False, sheet_name=safe_sheet)
+    buf.seek(0)
+    return buf.getvalue()

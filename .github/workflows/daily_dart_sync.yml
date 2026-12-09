@@ -1,0 +1,50 @@
+name: Daily Open DART Sync (OTR)
+
+on:
+  schedule:
+    # 평일 오후 6시 10분 KST (UTC 09:10, 월~금)
+    - cron: "10 9 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-dart:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run incremental Open DART sync
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OTR_STOCK_CODE: ${{ vars.OTR_STOCK_CODE || '003070' }}
+          OTR_COMPANY_NAME: ${{ vars.OTR_COMPANY_NAME || '코오롱글로벌' }}
+        run: python auto_sync.py
+
+      - name: Commit updated public DART cache (never commits *.db or secrets)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f data/dart_public_cache.json ]; then
+            git add data/dart_public_cache.json
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(dart): daily incremental disclosure sync"
+              git push
+            else
+              echo "No new disclosures to commit."
+            fi
+          fi

@@ -563,15 +563,35 @@ def build_media_study_context(
     return "\n".join(parts)
 
 
-def _within_days(pub_yyyy_mm_dd: str, days: int) -> bool:
+def _within_date_range(
+    pub_yyyy_mm_dd: str,
+    *,
+    days: int = 7,
+    start_date: str = "",
+    end_date: str = "",
+) -> bool:
     if not pub_yyyy_mm_dd or len(pub_yyyy_mm_dd) < 10:
         return True
+    p = pub_yyyy_mm_dd[:10]
+    if start_date and end_date:
+        return start_date <= p <= end_date
     try:
-        dt = datetime.strptime(pub_yyyy_mm_dd[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        dt = datetime.strptime(p, "%Y-%m-%d").replace(tzinfo=timezone.utc)
         cutoff = datetime.now(timezone.utc) - timedelta(days=days + 1)
         return dt >= cutoff
     except Exception:
         return True
+
+
+def _build_rss_date_filter(period_days: int = 7, start_date: str = "", end_date: str = "") -> str:
+    """Google News RSS 기간 필터 문자열(when:7d / when:30d / after:... before:...)을 생성합니다."""
+    if start_date and end_date:
+        try:
+            end_plus1 = (datetime.strptime(end_date[:10], "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        except Exception:
+            end_plus1 = end_date[:10]
+        return f"after:{start_date[:10]} before:{end_plus1}"
+    return "when:7d" if period_days <= 7 else "when:30d"
 
 
 def _fetch_google_rss_raw(query: str, timeout: int = 9) -> list[dict[str, Any]]:
@@ -615,9 +635,11 @@ def fetch_kgc_period_news(
     company_name: str,
     period_days: int = 7,
     max_articles: int = 25,
+    start_date: str = "",
+    end_date: str = "",
 ) -> list[dict[str, Any]]:
-    """코오롱글로벌(대상 기업)의 최근 일주일(7일) 또는 최근 한달(30일) 기사를 수집합니다."""
-    when_tok = "when:7d" if period_days <= 7 else "when:30d"
+    """코오롱글로벌(대상 기업)의 최근 일주일(7일), 한달(30일), 또는 직접 선택 기간 기사를 수집합니다."""
+    date_clause = _build_rss_date_filter(period_days=period_days, start_date=start_date, end_date=end_date)
     naver_id = get_secret("NAVER_CLIENT_ID")
     naver_secret = get_secret("NAVER_CLIENT_SECRET")
 
@@ -632,7 +654,7 @@ def fetch_kgc_period_news(
                     "X-Naver-Client-Id": naver_id,
                     "X-Naver-Client-Secret": naver_secret,
                 },
-                params={"query": company_name, "display": min(50, max_articles * 2), "sort": "date"},
+                params={"query": company_name, "display": min(80, max_articles * 3), "sort": "date"},
                 timeout=9,
             )
             if resp.status_code == 200:
@@ -641,7 +663,11 @@ def fetch_kgc_period_news(
                     desc = _strip_html(row.get("description", ""))
                     link = str(row.get("link") or row.get("originallink") or "").strip()
                     pub_dt = _parse_pubdate(str(row.get("pubDate", "")))
-                    if not title or title in seen_titles or not _within_days(pub_dt, period_days):
+                    if (
+                        not title
+                        or title in seen_titles
+                        or not _within_date_range(pub_dt, days=period_days, start_date=start_date, end_date=end_date)
+                    ):
                         continue
                     seen_titles.add(title)
                     collected.append(
@@ -660,10 +686,12 @@ def fetch_kgc_period_news(
             pass
 
     if len(collected) < max_articles:
-        rss_items = _fetch_google_rss_raw(f'"{company_name}" {when_tok}', timeout=10)
+        rss_items = _fetch_google_rss_raw(f'"{company_name}" {date_clause}', timeout=10)
         for row in rss_items:
             t = row["title"]
-            if t in seen_titles or not _within_days(row["published_at"], period_days):
+            if t in seen_titles or not _within_date_range(
+                row["published_at"], days=period_days, start_date=start_date, end_date=end_date
+            ):
                 continue
             seen_titles.add(t)
             collected.append(
@@ -686,10 +714,11 @@ def fetch_kgc_period_news(
 def fetch_top20_industry_news(
     period_days: int = 7,
     max_articles: int = 45,
+    start_date: str = "",
+    end_date: str = "",
 ) -> list[dict[str, Any]]:
-    """시공능력평가 상위 20위 건설사의 최근 일주일(7일) 또는 한달(30일) 기사를 병렬 수집합니다."""
-    when_tok = "when:7d" if period_days <= 7 else "when:30d"
-    # 20개 건설사를 4개 그룹(각 5개사)으로 묶어 병렬 RSS 조회 (~1.5초 내 완료)
+    """시공능력평가 상위 20위 건설사의 최근 일주일(7일), 한달(30일), 또는 직접 선택 기간 기사를 병렬 수집합니다."""
+    date_clause = _build_rss_date_filter(period_days=period_days, start_date=start_date, end_date=end_date)
     groups = [
         TOP20_CONSTRUCTORS_2026[0:5],
         TOP20_CONSTRUCTORS_2026[5:10],
@@ -699,10 +728,12 @@ def fetch_top20_industry_news(
 
     def _fetch_group(group: list[tuple[int, str, str]]) -> list[dict[str, Any]]:
         or_clause = " OR ".join(f'"{q}"' for _, _, q in group)
-        raw_items = _fetch_google_rss_raw(f"({or_clause}) {when_tok}", timeout=10)
+        raw_items = _fetch_google_rss_raw(f"({or_clause}) {date_clause}", timeout=10)
         tagged: list[dict[str, Any]] = []
         for item in raw_items:
-            if not _within_days(item["published_at"], period_days):
+            if not _within_date_range(
+                item["published_at"], days=period_days, start_date=start_date, end_date=end_date
+            ):
                 continue
             blob = f"{item['title']} {item['snippet']}".lower()
             matched_co = ""

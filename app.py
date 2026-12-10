@@ -96,7 +96,7 @@ if not hasattr(_retriever_mod, "extract_filing_identity_meta"):
     _retriever_mod = importlib.reload(_retriever_mod)
 if not hasattr(_ai_engine_mod.PREngine, "analyze_top20_industry_trends"):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
-if not hasattr(_media_study_mod, "fetch_top20_industry_news"):
+if not hasattr(_media_study_mod, "_build_rss_date_filter"):
     _media_study_mod = importlib.reload(_media_study_mod)
 if not hasattr(_doc_parser_mod, "_extract_docx_text"):
     _doc_parser_mod = importlib.reload(_doc_parser_mod)
@@ -3381,7 +3381,7 @@ with tab_kgc:
     with kgc_c1:
         kgc_period = st.radio(
             "분석 기간",
-            ["최근 일주일", "최근 한달"],
+            ["최근 일주일", "최근 한달", "직접 선택"],
             horizontal=True,
             key="tab7_kgc_period",
         )
@@ -3395,9 +3395,22 @@ with tab_kgc:
             key="tab7_kgc_run_btn",
         )
 
+    kgc_start_str = ""
+    kgc_end_str = ""
+    if kgc_period == "직접 선택":
+        kd1, kd2 = st.columns(2)
+        with kd1:
+            kgc_dt_start = st.date_input("시작일", value=date.today() - timedelta(days=14), key="tab7_kgc_start")
+            kgc_start_str = kgc_dt_start.strftime("%Y-%m-%d")
+        with kd2:
+            kgc_dt_end = st.date_input("종료일", value=date.today(), key="tab7_kgc_end")
+            kgc_end_str = kgc_dt_end.strftime("%Y-%m-%d")
+
     if kgc_run_clicked:
         if not secrets.gemini_api_key:
             st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+        elif kgc_period == "직접 선택" and kgc_start_str > kgc_end_str:
+            st.error("시작일이 종료일보다 늦을 수 없습니다.")
         else:
             def _set_kgc_progress(pct: int) -> None:
                 kgc_btn_slot.button(
@@ -3410,13 +3423,26 @@ with tab_kgc:
 
             try:
                 p_days = 7 if kgc_period == "최근 일주일" else 30
+                period_lbl = f"{kgc_start_str} ~ {kgc_end_str}" if kgc_period == "직접 선택" else kgc_period
                 _set_kgc_progress(25)
-                kgc_articles = fetch_kgc_period_news(company_name, period_days=p_days, max_articles=25)
+                kgc_articles = fetch_kgc_period_news(
+                    company_name,
+                    period_days=p_days,
+                    max_articles=25,
+                    start_date=kgc_start_str,
+                    end_date=kgc_end_str,
+                )
                 _set_kgc_progress(50)
-                start_dt_kgc = (datetime.now(KST) - timedelta(days=p_days)).strftime("%Y%m%d")
+                if kgc_period == "직접 선택":
+                    start_dt_kgc = kgc_start_str.replace("-", "")
+                    end_dt_kgc = kgc_end_str.replace("-", "")
+                else:
+                    start_dt_kgc = (datetime.now(KST) - timedelta(days=p_days)).strftime("%Y%m%d")
+                    end_dt_kgc = ""
                 raw_recent_discs, _ = db.search_disclosures(
                     stock_code,
                     start_date=start_dt_kgc,
+                    end_date=end_dt_kgc,
                     page=1,
                     page_size=25,
                 )
@@ -3425,7 +3451,7 @@ with tab_kgc:
                 gl_kgc = db.get_guidelines(crypto)
                 _set_kgc_progress(75)
                 kgc_res, kgc_meta = pr_engine.analyze_kgc_issues_and_pr_items(
-                    period_label=kgc_period,
+                    period_label=period_lbl,
                     articles=kgc_articles,
                     recent_disclosures=recent_discs_dedup,
                     financials=fin_kgc,
@@ -3434,7 +3460,7 @@ with tab_kgc:
                 )
                 _set_kgc_progress(100)
                 st.session_state["tab7_last_kgc"] = {
-                    "period": kgc_period,
+                    "period": period_lbl,
                     "articles": kgc_articles,
                     "result": kgc_res,
                     "meta": kgc_meta,
@@ -3525,7 +3551,7 @@ with tab_industry:
     with ind_c1:
         ind_period = st.radio(
             "분석 기간",
-            ["최근 일주일", "최근 한달"],
+            ["최근 일주일", "최근 한달", "직접 선택"],
             horizontal=True,
             key="tab8_ind_period",
         )
@@ -3539,6 +3565,17 @@ with tab_industry:
             key="tab8_ind_run_btn",
         )
 
+    ind_start_str = ""
+    ind_end_str = ""
+    if ind_period == "직접 선택":
+        id1, id2 = st.columns(2)
+        with id1:
+            ind_dt_start = st.date_input("시작일", value=date.today() - timedelta(days=14), key="tab8_ind_start")
+            ind_start_str = ind_dt_start.strftime("%Y-%m-%d")
+        with id2:
+            ind_dt_end = st.date_input("종료일", value=date.today(), key="tab8_ind_end")
+            ind_end_str = ind_dt_end.strftime("%Y-%m-%d")
+
     with st.expander("분석 대상: 시공능력평가 상위 20위 건설사 (2026년 기준)", expanded=False):
         top20_text = " · ".join(f"{rank}위 {name}" for rank, name, _ in TOP20_CONSTRUCTORS_2026)
         st.caption(top20_text)
@@ -3546,6 +3583,8 @@ with tab_industry:
     if ind_run_clicked:
         if not secrets.gemini_api_key:
             st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+        elif ind_period == "직접 선택" and ind_start_str > ind_end_str:
+            st.error("시작일이 종료일보다 늦을 수 없습니다.")
         else:
             def _set_ind_progress(pct: int) -> None:
                 ind_btn_slot.button(
@@ -3558,19 +3597,25 @@ with tab_industry:
 
             try:
                 p_days_ind = 7 if ind_period == "최근 일주일" else 30
+                ind_period_lbl = f"{ind_start_str} ~ {ind_end_str}" if ind_period == "직접 선택" else ind_period
                 _set_ind_progress(30)
-                ind_articles = fetch_top20_industry_news(period_days=p_days_ind, max_articles=45)
+                ind_articles = fetch_top20_industry_news(
+                    period_days=p_days_ind,
+                    max_articles=45,
+                    start_date=ind_start_str,
+                    end_date=ind_end_str,
+                )
                 _set_ind_progress(65)
                 gl_ind = db.get_guidelines(crypto)
                 ind_res, ind_meta = pr_engine.analyze_top20_industry_trends(
-                    period_label=ind_period,
+                    period_label=ind_period_lbl,
                     articles=ind_articles,
                     guidelines=gl_ind,
                     actor_role=current_role,
                 )
                 _set_ind_progress(100)
                 st.session_state["tab8_last_ind"] = {
-                    "period": ind_period,
+                    "period": ind_period_lbl,
                     "articles": ind_articles,
                     "result": ind_res,
                     "meta": ind_meta,

@@ -13,7 +13,9 @@ OTR (On The Record) — 건설·종합기업 홍보팀용 팩트 기반 언론 �
 from __future__ import annotations
 
 import base64
+import html as _html_mod
 import importlib
+import re as _re_mod
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -2213,6 +2215,21 @@ with tab_search:
                     actor_role=current_role,
                 )
                 _set_search_progress(100)
+                # 공시·주석 접수번호 기반 DART 원문 URL 매핑(출처 버튼 바로가기 보장)
+                src_url_pairs: list[tuple[str, str]] = []
+                for d_item in ds_ctx.disclosures:
+                    if d_item.get("dart_url"):
+                        src_url_pairs.append((str(d_item.get("report_nm", "")), str(d_item["dart_url"])))
+                for n_item in ds_ctx.disclosure_notes:
+                    rno_n = str(n_item.get("rcept_no", "")).strip()
+                    if rno_n:
+                        src_url_pairs.append(
+                            (
+                                str(n_item.get("report_nm", "")),
+                                f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rno_n}",
+                            )
+                        )
+
                 st.session_state["tab5_last_ai_answer"] = {
                     "question": ds_raw_input.strip(),
                     "keywords": ds_analysis.keywords,
@@ -2220,6 +2237,7 @@ with tab_search:
                     "result": ds_ans,
                     "meta": ds_pro_meta,
                     "flash_cost": ds_flash_cost,
+                    "src_url_pairs": src_url_pairs,
                     "counts": {
                         "disclosures": len(ds_ctx.disclosures),
                         "notes": len(ds_ctx.disclosure_notes),
@@ -2234,33 +2252,105 @@ with tab_search:
             except Exception as exc:
                 st.error(f"자연어 DB 검색 오류: {exc}")
 
+    def _resolve_citation_url(cite: dict[str, Any], fallback_pairs: list[tuple[str, str]]) -> str:
+        raw_u = str(cite.get("url_or_note", "")).strip()
+        m_http = _re_mod.search(r"https?://[^\s\)\]>]+", raw_u)
+        if m_http:
+            return m_http.group(0)
+        sname = str(cite.get("source_name", "")).strip().lower()
+        for rep_nm, url_val in fallback_pairs:
+            rn_low = rep_nm.lower()
+            if rn_low and (rn_low in sname or sname in rn_low):
+                return url_val
+        if any(k in sname for k in ("사업보고서", "반기보고서", "분기보고서", "재무", "단일판매", "공급계약", "공시")):
+            for _, url_val in fallback_pairs:
+                if url_val.startswith("http"):
+                    return url_val
+        return ""
+
+    def _render_text_with_inline_source_buttons(
+        text: str,
+        citations: list[dict[str, Any]],
+        fallback_pairs: list[tuple[str, str]],
+        append_default_if_none: bool = True,
+    ) -> str:
+        escaped = _html_mod.escape(text or "")
+        replaced_any = False
+
+        def _make_pill(idx_1based: int) -> str:
+            if 1 <= idx_1based <= len(citations):
+                c = citations[idx_1based - 1]
+                sname = str(c.get("source_name", "")).strip() or f"출처 {idx_1based}"
+                short_lbl = sname[:24] + ("..." if len(sname) > 24 else "")
+                url = _resolve_citation_url(c, fallback_pairs)
+                if url:
+                    return (
+                        f'<a class="otr-inline-src-btn" href="{_html_mod.escape(url)}" '
+                        f'target="_blank" rel="noopener noreferrer">출처: {_html_mod.escape(short_lbl)}</a>'
+                    )
+                return f'<span class="otr-inline-src-tag">출처: {_html_mod.escape(short_lbl)}</span>'
+            return f'<span class="otr-inline-src-tag">출처 {idx_1based}</span>'
+
+        def _repl(match: Any) -> str:
+            nonlocal replaced_any
+            replaced_any = True
+            return _make_pill(int(match.group(1)))
+
+        rendered = _re_mod.sub(r"\[출처\s*(\d+)\]", _repl, escaped)
+        if not replaced_any and append_default_if_none and citations:
+            pills = " ".join(_make_pill(i) for i in range(1, min(len(citations), 3) + 1))
+            rendered = f"{rendered} {pills}"
+        return rendered.replace("\n", "<br>")
+
     last_ds_ai = st.session_state.get("tab5_last_ai_answer")
     if last_ds_ai and last_ds_ai.get("question") == ds_raw_input.strip():
         ai_res = last_ds_ai["result"]
         ai_meta = last_ds_ai["meta"]
         ai_cnts = last_ds_ai.get("counts", {})
+        ai_citations = ai_res.get("citations", []) or []
+        src_pairs = last_ds_ai.get("src_url_pairs", []) or []
         tot_ai_cost = float(last_ds_ai.get("flash_cost", 0.0)) + float(ai_meta.get("cost_usd", 0.0))
-        render_comment_card(
-            title="AI DB 자연어 검색 답변",
-            subtitle=(
-                f"근거 선별: 공시 {ai_cnts.get('disclosures', 0)} · 본문/주석 {ai_cnts.get('notes', 0)} · "
-                f"재무 {ai_cnts.get('financials', 0)} · 업로드자료 {ai_cnts.get('refs', 0)} · "
-                f"아카이브 {ai_cnts.get('archives', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
-            ),
-            body=ai_res.get("answer", ""),
-            variant="basic",
-            copy_label="답변 복사",
-            copy_key="tab5_ai_ans_copy",
+
+        ans_html = _render_text_with_inline_source_buttons(
+            ai_res.get("answer", ""),
+            ai_citations,
+            src_pairs,
+            append_default_if_none=True,
         )
+        sub_txt = (
+            f"근거 선별: 공시 {ai_cnts.get('disclosures', 0)} · 본문/주석 {ai_cnts.get('notes', 0)} · "
+            f"재무 {ai_cnts.get('financials', 0)} · 업로드자료 {ai_cnts.get('refs', 0)} · "
+            f"아카이브 {ai_cnts.get('archives', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
+        )
+        st.markdown(
+            f"""
+            <div class="otr-card otr-card-basic">
+                <div class="otr-card-header">
+                    <span class="otr-card-title">DB 검색 답변</span>
+                    <span class="otr-card-sub">{_html_mod.escape(sub_txt)}</span>
+                </div>
+                <div class="otr-card-body">{ans_html}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if ai_res.get("answer"):
+            from ui_components import render_copy_button
+
+            render_copy_button(ai_res["answer"], label="답변 복사", key="tab5_ai_ans_copy")
+
         ai_facts = ai_res.get("key_facts", [])
-        if ai_facts:
+        if ai_facts or ai_res.get("missing_note"):
             with st.container(border=True):
-                st.markdown("**핵심 팩트 근거**")
-                st.markdown("\n".join(f"- {f}" for f in ai_facts if f))
-                ai_cites = format_citations_text(ai_res.get("citations", []))
-                if ai_cites:
-                    st.markdown("**출처**")
-                    st.markdown(ai_cites)
+                if ai_facts:
+                    st.markdown("**핵심 팩트 근거**")
+                    fact_html_lines = [
+                        f"<div style='margin-bottom:0.35rem;line-height:1.65;'>- "
+                        f"{_render_text_with_inline_source_buttons(str(f), ai_citations, src_pairs, append_default_if_none=False)}</div>"
+                        for f in ai_facts
+                        if f
+                    ]
+                    st.markdown("".join(fact_html_lines), unsafe_allow_html=True)
                 if ai_res.get("missing_note"):
                     st.warning(ai_res["missing_note"])
 

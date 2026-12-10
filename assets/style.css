@@ -302,6 +302,46 @@
 .otr-badge-tag      { background: #EBF5FB; color: #1B4F72; }
 .otr-badge-risk     { background: #FEE2E2; color: #991B1B; }
 
+/* 자연어 DB 검색 답변 문장 끝 인라인 출처 바로가기 버튼 */
+.otr-inline-src-btn {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 0.35rem;
+    padding: 0.08rem 0.55rem;
+    border-radius: 999px;
+    background: #EBF5FB;
+    border: 1px solid #BFDBFE;
+    color: #1B4F72 !important;
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-decoration: none !important;
+    vertical-align: middle;
+    line-height: 1.45;
+    white-space: nowrap;
+}
+
+.otr-inline-src-btn:hover {
+    background: #1B4F72;
+    border-color: #1B4F72;
+    color: #FFFFFF !important;
+}
+
+.otr-inline-src-tag {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 0.35rem;
+    padding: 0.08rem 0.5rem;
+    border-radius: 999px;
+    background: #F1F5F9;
+    border: 1px solid #CBD5E1;
+    color: #334155;
+    font-size: 0.74rem;
+    font-weight: 600;
+    vertical-align: middle;
+    line-height: 1.45;
+    white-space: nowrap;
+}
+
 /* 예산 게이지 */
 .otr-gauge-box {
     background: #FFFFFF;

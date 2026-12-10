@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from config import DEFAULT_PRICING, HARD_CAP_USD, MONTHLY_BUDGET_USD
-from database import KST, OTRDatabase, current_month_key
+from database import KST, OTRDatabase, current_month_key, now_kst_str
 
 
 class BudgetHardCapError(RuntimeError):
@@ -36,6 +36,9 @@ class BudgetStatus:
     total_input_tokens: int
     total_output_tokens: int
     by_model: list[dict[str, Any]] = field(default_factory=list)
+    tracked_used_usd: float = 0.0
+    external_offset_usd: float = 0.0
+    last_calibrated_at: str = ""
 
 
 def estimate_tokens(text: str) -> int:
@@ -94,10 +97,25 @@ class CostTracker:
             pass
         return False, ""
 
+    def get_external_offset_usd(self, month_key: str | None = None) -> tuple[float, str]:
+        """당월 Google AI Studio 실제 잔액 기준 보정 오프셋(USD)과 마지막 보정 시각을 반환합니다."""
+        mk = month_key or current_month_key()
+        saved_month = self.db.get_setting("credit_offset_month", "")
+        if saved_month != mk:
+            return 0.0, ""
+        try:
+            offset = float(self.db.get_setting("credit_offset_usd", "0.0"))
+        except ValueError:
+            offset = 0.0
+        last_cal = self.db.get_setting("credit_last_calibrated_at", "")
+        return round(offset, 6), last_cal
+
     def get_budget_status(self, month_key: str | None = None) -> BudgetStatus:
         mk = month_key or current_month_key()
         summary = self.db.get_monthly_usage_summary(mk)
-        used = float(summary["total_cost_usd"])
+        tracked_used = float(summary["total_cost_usd"])
+        ext_offset, last_cal = self.get_external_offset_usd(mk)
+        used = round(max(0.0, tracked_used + ext_offset), 6)
         override_active, override_until = self.is_override_active(mk)
         hard_capped = (used >= HARD_CAP_USD) and (not override_active)
         remaining = max(0.0, MONTHLY_BUDGET_USD - used)
@@ -117,6 +135,60 @@ class CostTracker:
             total_input_tokens=int(summary["input_tokens"]),
             total_output_tokens=int(summary["output_tokens"]),
             by_model=summary["by_model"],
+            tracked_used_usd=tracked_used,
+            external_offset_usd=ext_offset,
+            last_calibrated_at=last_cal,
+        )
+
+    def sync_actual_remaining_usd(
+        self,
+        actual_remaining_usd: float,
+        *,
+        actor_role: str = "admin",
+        note: str = "",
+    ) -> dict[str, float]:
+        """
+        Google AI Studio에서 확인한 실제 월 무료 크레딧 잔액(USD)에 맞춰
+        OTR의 당월 사용량·잔액·$9.50 하드캡 기준을 동기화(보정)합니다.
+        """
+        mk = current_month_key()
+        clamped_rem = max(0.0, min(MONTHLY_BUDGET_USD, float(actual_remaining_usd)))
+        summary = self.db.get_monthly_usage_summary(mk)
+        tracked_used = float(summary["total_cost_usd"])
+        target_used = round(max(0.0, MONTHLY_BUDGET_USD - clamped_rem), 6)
+        offset = round(target_used - tracked_used, 6)
+        cal_time = now_kst_str()
+
+        self.db.set_setting("credit_offset_month", mk)
+        self.db.set_setting("credit_offset_usd", f"{offset:.6f}")
+        self.db.set_setting("credit_last_calibrated_at", cal_time)
+        self.db.log_audit(
+            event_type="CREDIT_CALIBRATED",
+            actor_role=actor_role,
+            success=True,
+            detail=(
+                f"{mk} Google AI Studio 실제 잔액 기준 보정: "
+                f"잔여 ${clamped_rem:.3f} (OTR 추적 ${tracked_used:.4f}, 보정 ${offset:+.4f})"
+                + (f" [{note}]" if note else "")
+            ),
+        )
+        return {
+            "remaining_usd": clamped_rem,
+            "target_used_usd": target_used,
+            "tracked_used_usd": tracked_used,
+            "offset_usd": offset,
+        }
+
+    def reset_credit_offset(self, *, actor_role: str = "admin") -> None:
+        """수동 크레딧 잔액 보정을 초기화하고 OTR 자체 추적값으로 되돌립니다."""
+        self.db.set_setting("credit_offset_month", "")
+        self.db.set_setting("credit_offset_usd", "0.0")
+        self.db.set_setting("credit_last_calibrated_at", "")
+        self.db.log_audit(
+            event_type="CREDIT_CALIBRATION_RESET",
+            actor_role=actor_role,
+            success=True,
+            detail="크레딧 잔액 수동 보정 초기화",
         )
 
     def is_hard_capped(self) -> bool:
@@ -129,7 +201,7 @@ class CostTracker:
             raise BudgetHardCapError(
                 f"월 누적 API 추정 사용액(${status.used_usd:.4f})이 "
                 f"하드캡 한도(${status.hard_cap_usd:.2f})에 도달하여 AI 호출이 자동 차단되었습니다. "
-                "초과 과금 방지를 위해 [가이드라인·설정·보안/비용] 탭에서 관리자 재인증 후 한시 해제하세요."
+                "초과 과금 방지를 위해 상단 [관리자] 버튼에서 관리자 재인증 후 한시 해제하거나 실제 크레딧 잔액을 확인하세요."
             )
         return status
 

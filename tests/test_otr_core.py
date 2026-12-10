@@ -544,6 +544,22 @@ def run_all_tests() -> None:
         )
         assert len(fc_res["items"]) == 2 and fc_meta["cost_usd"] > 0
 
+        # 9-3. AI Studio 실제 크레딧 잔액 보정 및 402 오류 번역 검증
+        from ai_provider import BillingOrCreditError, translate_provider_error
+
+        cal_res = tracker.sync_actual_remaining_usd(0.30, actor_role="admin", note="테스트 잔액 보정")
+        assert abs(cal_res["remaining_usd"] - 0.30) < 1e-6
+        tracker.revoke_admin_override(actor_role="admin")
+        st_cal = tracker.get_budget_status()
+        assert st_cal.is_hard_capped is True and abs(st_cal.remaining_usd - 0.30) < 1e-4
+        tracker.reset_credit_offset(actor_role="admin")
+        assert tracker.get_budget_status().external_offset_usd == 0.0
+
+        err_402 = translate_provider_error(RuntimeError("HTTP 402 Payment Required: prepay credit balance is $0"))
+        assert isinstance(err_402, BillingOrCreditError)
+        err_429 = translate_provider_error(RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded"))
+        assert isinstance(err_429, BillingOrCreditError)
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

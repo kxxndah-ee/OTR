@@ -85,6 +85,7 @@ from config import (
     ISSUE_TAGS,
     MAX_INPUT_TOKEN_WARNING,
     MAX_PAGE_SIZE,
+    MONTHLY_BUDGET_USD,
     TONE_OPTIONS,
     load_secrets,
 )
@@ -374,6 +375,11 @@ with st.sidebar:
     st.caption(f"{company_name} ({stock_code})")
 
     render_budget_gauge(budget_status, compact=True)
+    st.link_button(
+        "AI Studio 결제·크레딧 확인",
+        "https://aistudio.google.com/billing",
+        use_container_width=True,
+    )
 
     st.markdown("**현재 AI 모델 구성**")
     st.caption(f"- Flash: `{flash_model_id}`\n- Pro: `{pro_model_id}`")
@@ -546,6 +552,86 @@ if st.session_state.get("show_admin_panel", False):
                     st.success("대상 종목이 변경되었습니다. 새 종목의 전체 기간 공시·재무 구축을 진행합니다.")
                 else:
                     st.success("모델 및 단가 설정이 저장되었습니다.")
+                st.rerun()
+
+            st.markdown("##### Google AI Studio 크레딧 잔액 동기화(보정)")
+            st.caption(
+                f"당월 OTR 추적 사용액: ${budget_status.tracked_used_usd:.4f} · "
+                f"보정 오프셋: ${budget_status.external_offset_usd:+.4f} · "
+                f"반영 잔여액: ${budget_status.remaining_usd:.3f} / ${budget_status.budget_usd:.2f}"
+                + (f" (마지막 보정: {budget_status.last_calibrated_at})" if budget_status.last_calibrated_at else "")
+            )
+            st.link_button(
+                "AI Studio 결제 화면 열기",
+                "https://aistudio.google.com/billing",
+                use_container_width=True,
+            )
+            cal_unit = st.radio(
+                "입력 통화",
+                ["USD ($)", "KRW (원)"],
+                horizontal=True,
+                key="admin_cal_unit",
+            )
+            with st.form("admin_credit_calibration_form"):
+                if cal_unit == "USD ($)":
+                    cal_usd_val = st.number_input(
+                        "Google AI Studio 실제 잔여 크레딧 (USD)",
+                        min_value=0.0,
+                        max_value=float(MONTHLY_BUDGET_USD),
+                        value=round(float(budget_status.remaining_usd), 2),
+                        step=0.10,
+                        format="%.2f",
+                    )
+                    cal_krw_val = None
+                    cal_fx = 1340.0
+                else:
+                    cc1, cc2 = st.columns(2)
+                    with cc1:
+                        cal_krw_val = st.number_input(
+                            "Google AI Studio 실제 잔여 크레딧 (원)",
+                            min_value=0,
+                            max_value=50000,
+                            value=int(round(float(budget_status.remaining_usd) * 1340.0)),
+                            step=100,
+                        )
+                    with cc2:
+                        cal_fx = st.number_input(
+                            "적용 환율 (원 / $1)",
+                            min_value=900.0,
+                            max_value=2000.0,
+                            value=1340.0,
+                            step=10.0,
+                            format="%.0f",
+                        )
+                    cal_usd_val = None
+                cb1, cb2 = st.columns([2, 1])
+                with cb1:
+                    cal_apply = st.form_submit_button("크레딧 잔액 맞추기", type="primary", use_container_width=True)
+                with cb2:
+                    cal_reset = st.form_submit_button("보정 초기화", use_container_width=True)
+
+            if cal_apply:
+                target_rem_usd = (
+                    float(cal_usd_val)
+                    if cal_unit == "USD ($)" and cal_usd_val is not None
+                    else min(float(MONTHLY_BUDGET_USD), float(cal_krw_val or 0) / max(1.0, float(cal_fx)))
+                )
+                note_str = f"{int(cal_krw_val):,}원 (환율 {int(cal_fx)}원)" if cal_unit == "KRW (원)" else f"${target_rem_usd:.2f}"
+                res_cal = cost_tracker.sync_actual_remaining_usd(
+                    target_rem_usd,
+                    actor_role="admin",
+                    note=note_str,
+                )
+                sync_vault_after_mutation("calibrate credit balance")
+                st.success(
+                    f"OTR 잔여 크레딧을 ${res_cal['remaining_usd']:.3f}로 동기화했습니다. "
+                    f"(추적 ${res_cal['tracked_used_usd']:.4f} + 보정 ${res_cal['offset_usd']:+.4f})"
+                )
+                st.rerun()
+            if cal_reset:
+                cost_tracker.reset_credit_offset(actor_role="admin")
+                sync_vault_after_mutation("reset credit balance calibration")
+                st.info("크레딧 잔액 수동 보정이 초기화되었습니다.")
                 st.rerun()
 
             st.markdown("##### $9.50 월 하드캡 잠금 제어")

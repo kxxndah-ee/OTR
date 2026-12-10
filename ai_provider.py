@@ -102,6 +102,49 @@ def _extract_usage_tokens(interaction: Any, fallback_input: str, fallback_output
     return in_tok, out_tok
 
 
+class BillingOrCreditError(RuntimeError):
+    """Gemini API 결제·선불 크레딧 부족(HTTP 402) 또는 할당량 초과 시 발생하는 예외."""
+
+
+def translate_provider_error(exc: Exception) -> Optional[BillingOrCreditError]:
+    """Gemini API 결제·크레딧 소진·할당량 오류를 사용자 친화적 한국어 메시지로 변환합니다."""
+    raw = str(exc or "")
+    low = raw.lower()
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+
+    is_payment_issue = (
+        code == 402
+        or "402" in low
+        or "payment_required" in low
+        or "payment required" in low
+        or "prepay" in low
+        or "prepaid" in low
+        or "insufficient credit" in low
+        or "billing account" in low
+        or ("credit" in low and ("balance" in low or "depleted" in low or "exhausted" in low))
+    )
+    if is_payment_issue:
+        return BillingOrCreditError(
+            "Google AI Studio 결제·크레딧 잔액 문제로 API 호출이 거부되었습니다. "
+            "사이드바의 [AI Studio 결제·크레딧 확인]에서 선불 잔액 또는 GCP 무료 크레딧 상태를 확인하세요. "
+            f"(원본 오류: {raw[:220]})"
+        )
+
+    is_quota_issue = (
+        code == 429
+        or "resource_exhausted" in low
+        or "quota exceeded" in low
+        or "rate limit" in low
+    )
+    if is_quota_issue:
+        return BillingOrCreditError(
+            "Gemini API 호출 할당량(Quota) 또는 분당 요청 한도에 도달했습니다. "
+            "잠시 후 다시 시도하거나 사이드바의 [AI Studio 결제·크레딧 확인]에서 크레딧 및 등급 상태를 확인하세요. "
+            f"(원본 오류: {raw[:220]})"
+        )
+    return None
+
+
 class GeminiProvider(BaseAIProvider):
     """최신 공식 google-genai SDK (Interactions API) 기반 Gemini 어댑터."""
 
@@ -139,7 +182,13 @@ class GeminiProvider(BaseAIProvider):
         if response_format is not None:
             kwargs["response_format"] = response_format
 
-        interaction = client.interactions.create(**kwargs)
+        try:
+            interaction = client.interactions.create(**kwargs)
+        except Exception as exc:
+            translated = translate_provider_error(exc)
+            if translated is not None:
+                raise translated from exc
+            raise
         text = (getattr(interaction, "output_text", None) or "").strip()
         if not text:
             # steps에서 텍스트 파트 폴백 추출

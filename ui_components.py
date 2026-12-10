@@ -230,11 +230,19 @@ def render_budget_gauge(status: BudgetStatus, compact: bool = True) -> None:
     if status.is_override_active:
         state_text = f"[한시 해제] ~{status.override_until[5:16]}"
 
+    cal_note = ""
+    if status.last_calibrated_at and abs(status.external_offset_usd) > 1e-6:
+        cal_note = (
+            f"<div style='font-size:0.72rem;color:#64748B;margin-top:0.2rem;'>"
+            f"AI Studio 보정 반영 ({html.escape(status.last_calibrated_at[5:16])})</div>"
+        )
+
     detail_line = (
-        ""
+        cal_note
         if compact
         else f"<div style='font-size:0.75rem;color:#64748B;margin-top:0.25rem;'>"
         f"호출 {status.total_calls}회 · 입력 {status.total_input_tokens:,} / 출력 {status.total_output_tokens:,} tok</div>"
+        + cal_note
     )
 
     st.markdown(

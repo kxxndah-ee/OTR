@@ -10,6 +10,8 @@ OTR (On The Record) 4대 핵심 언론(더벨·딜사이트·한국경제·매�
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
 import html
 import re
 import xml.etree.ElementTree as ET
@@ -20,6 +22,30 @@ from urllib.parse import quote_plus
 import requests
 
 from config import get_secret
+
+# 국토교통부 시공능력평가 상위 20위 건설사 (2026년 기준)
+TOP20_CONSTRUCTORS_2026: list[tuple[int, str, str]] = [
+    (1, "삼성물산", "삼성물산 건설"),
+    (2, "현대건설", "현대건설"),
+    (3, "GS건설", "GS건설"),
+    (4, "현대엔지니어링", "현대엔지니어링"),
+    (5, "대우건설", "대우건설"),
+    (6, "DL이앤씨", "DL이앤씨"),
+    (7, "롯데건설", "롯데건설"),
+    (8, "포스코이앤씨", "포스코이앤씨"),
+    (9, "SK에코플랜트", "SK에코플랜트"),
+    (10, "HDC현대산업개발", "HDC현대산업개발"),
+    (11, "한화", "한화 건설부문"),
+    (12, "호반건설", "호반건설"),
+    (13, "DL건설", "DL건설"),
+    (14, "계룡건설산업", "계룡건설"),
+    (15, "두산에너빌리티", "두산에너빌리티"),
+    (16, "서희건설", "서희건설"),
+    (17, "제일건설", "제일건설"),
+    (18, "우미건설", "우미건설"),
+    (19, "쌍용건설", "쌍용건설"),
+    (20, "효성중공업", "효성중공업 건설"),
+]
 
 TARGET_MEDIA_OUTLETS: list[tuple[str, str, str]] = [
     ("더벨", "thebell.co.kr", '(더벨 OR site:thebell.co.kr)'),
@@ -535,3 +561,187 @@ def build_media_study_context(
             lines.append(f"- [{dt} | {outlet}] {title}" + (f" ({snip})" if snip else ""))
         parts.append("\n".join(lines))
     return "\n".join(parts)
+
+
+def _within_days(pub_yyyy_mm_dd: str, days: int) -> bool:
+    if not pub_yyyy_mm_dd or len(pub_yyyy_mm_dd) < 10:
+        return True
+    try:
+        dt = datetime.strptime(pub_yyyy_mm_dd[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days + 1)
+        return dt >= cutoff
+    except Exception:
+        return True
+
+
+def _fetch_google_rss_raw(query: str, timeout: int = 9) -> list[dict[str, Any]]:
+    rss_url = f"https://news.google.com/rss/search?q={quote_plus(query)}&hl=ko&gl=KR&ceid=KR:ko"
+    headers = {"User-Agent": "OTR-PR-Monitor/1.0"}
+    try:
+        resp = requests.get(rss_url, headers=headers, timeout=timeout)
+        if resp.status_code != 200:
+            return []
+        root = ET.fromstring(resp.content)
+    except Exception:
+        return []
+
+    out: list[dict[str, Any]] = []
+    for item in root.findall(".//item"):
+        raw_title = _strip_html(item.findtext("title") or "")
+        link = (item.findtext("link") or "").strip()
+        desc = _strip_html(item.findtext("description") or "")
+        pub_dt = _parse_pubdate(item.findtext("pubDate") or "")
+        source_el = item.find("source")
+        source_name = _strip_html(source_el.text if source_el is not None and source_el.text else "")
+
+        title = raw_title
+        if source_name and title.endswith(f" - {source_name}"):
+            title = title[: -(len(source_name) + 3)].strip()
+        if not title:
+            continue
+        out.append(
+            {
+                "title": title,
+                "outlet": source_name or "언론",
+                "snippet": desc[:300],
+                "url": link,
+                "published_at": pub_dt,
+            }
+        )
+    return out
+
+
+def fetch_kgc_period_news(
+    company_name: str,
+    period_days: int = 7,
+    max_articles: int = 25,
+) -> list[dict[str, Any]]:
+    """코오롱글로벌(대상 기업)의 최근 일주일(7일) 또는 최근 한달(30일) 기사를 수집합니다."""
+    when_tok = "when:7d" if period_days <= 7 else "when:30d"
+    naver_id = get_secret("NAVER_CLIENT_ID")
+    naver_secret = get_secret("NAVER_CLIENT_SECRET")
+
+    collected: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+
+    if naver_id and naver_secret:
+        try:
+            resp = requests.get(
+                "https://openapi.naver.com/v1/search/news.json",
+                headers={
+                    "X-Naver-Client-Id": naver_id,
+                    "X-Naver-Client-Secret": naver_secret,
+                },
+                params={"query": company_name, "display": min(50, max_articles * 2), "sort": "date"},
+                timeout=9,
+            )
+            if resp.status_code == 200:
+                for row in resp.json().get("items", []):
+                    title = _strip_html(row.get("title", ""))
+                    desc = _strip_html(row.get("description", ""))
+                    link = str(row.get("link") or row.get("originallink") or "").strip()
+                    pub_dt = _parse_pubdate(str(row.get("pubDate", "")))
+                    if not title or title in seen_titles or not _within_days(pub_dt, period_days):
+                        continue
+                    seen_titles.add(title)
+                    collected.append(
+                        {
+                            "company": company_name,
+                            "outlet": "네이버뉴스",
+                            "title": title,
+                            "snippet": desc[:300],
+                            "url": link,
+                            "published_at": pub_dt,
+                        }
+                    )
+                    if len(collected) >= max_articles:
+                        break
+        except Exception:
+            pass
+
+    if len(collected) < max_articles:
+        rss_items = _fetch_google_rss_raw(f'"{company_name}" {when_tok}', timeout=10)
+        for row in rss_items:
+            t = row["title"]
+            if t in seen_titles or not _within_days(row["published_at"], period_days):
+                continue
+            seen_titles.add(t)
+            collected.append(
+                {
+                    "company": company_name,
+                    "outlet": row["outlet"],
+                    "title": t,
+                    "snippet": row["snippet"],
+                    "url": row["url"],
+                    "published_at": row["published_at"],
+                }
+            )
+            if len(collected) >= max_articles:
+                break
+
+    collected.sort(key=lambda x: x.get("published_at", ""), reverse=True)
+    return collected[:max_articles]
+
+
+def fetch_top20_industry_news(
+    period_days: int = 7,
+    max_articles: int = 45,
+) -> list[dict[str, Any]]:
+    """시공능력평가 상위 20위 건설사의 최근 일주일(7일) 또는 한달(30일) 기사를 병렬 수집합니다."""
+    when_tok = "when:7d" if period_days <= 7 else "when:30d"
+    # 20개 건설사를 4개 그룹(각 5개사)으로 묶어 병렬 RSS 조회 (~1.5초 내 완료)
+    groups = [
+        TOP20_CONSTRUCTORS_2026[0:5],
+        TOP20_CONSTRUCTORS_2026[5:10],
+        TOP20_CONSTRUCTORS_2026[10:15],
+        TOP20_CONSTRUCTORS_2026[15:20],
+    ]
+
+    def _fetch_group(group: list[tuple[int, str, str]]) -> list[dict[str, Any]]:
+        or_clause = " OR ".join(f'"{q}"' for _, _, q in group)
+        raw_items = _fetch_google_rss_raw(f"({or_clause}) {when_tok}", timeout=10)
+        tagged: list[dict[str, Any]] = []
+        for item in raw_items:
+            if not _within_days(item["published_at"], period_days):
+                continue
+            blob = f"{item['title']} {item['snippet']}".lower()
+            matched_co = ""
+            for rank, name, q in group:
+                if name.lower() in blob or q.split()[0].lower() in blob:
+                    matched_co = f"{rank}위 {name}"
+                    break
+            if not matched_co:
+                matched_co = "상위 20위권"
+            tagged.append(
+                {
+                    "company": matched_co,
+                    "outlet": item["outlet"],
+                    "title": item["title"],
+                    "snippet": item["snippet"],
+                    "url": item["url"],
+                    "published_at": item["published_at"],
+                }
+            )
+        return tagged
+
+    all_rows: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        futures = [ex.submit(_fetch_group, g) for g in groups]
+        for fut in as_completed(futures):
+            try:
+                all_rows.extend(fut.result())
+            except Exception:
+                continue
+
+    deduped: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    all_rows.sort(key=lambda x: x.get("published_at", ""), reverse=True)
+    for row in all_rows:
+        t = row["title"]
+        if t in seen_titles:
+            continue
+        seen_titles.add(t)
+        deduped.append(row)
+        if len(deduped) >= max_articles:
+            break
+    return deduped

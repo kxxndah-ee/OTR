@@ -211,6 +211,101 @@ def _extract_relevant_snippet(content: str, keywords: list[str], max_chars: int 
     return f"{prefix}{snippet}{suffix}"
 
 
+LATEST_CORRECTION_RULE = (
+    "[최신 기재정정 우선 원칙] 동일한 공시(단일판매·공급계약체결, 소송, 채무보증, 사업보고서·반기·분기보고서 등 모든 공시)에 대해 "
+    "원공시와 [기재정정] 공시가 함께 존재하거나 접수일이 다른 동일 건이 있으면, "
+    "반드시 접수일·접수번호가 가장 최신인 기재정정 공시의 수치·계약기간·소송 진행상황·결론만 최종 팩트로 채택하고 "
+    "과거 원공시 수치는 구버전으로 간주해 사용하지 마세요."
+)
+
+
+def _normalize_disclosure_base_key(report_nm: str) -> str:
+    """[기재정정]·[첨부정정]·공백·특수문자를 제거한 공시 기본 식별 키를 생성합니다."""
+    cleaned = re.sub(r"\[[^\]]*(정정|첨부)[^\]]*\]", "", report_nm or "")
+    cleaned = re.sub(r"[\sㆍ·,()\-]+", "", cleaned).lower()
+    return cleaned
+
+
+def deduplicate_disclosures_prefer_latest(
+    disclosures: list[dict[str, Any]],
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """
+    동일 공시(사업보고서·반기·분기보고서, 소송, 단일판매·공급계약체결 등)에서
+    접수일·접수번호가 가장 최신인 [기재정정] 버전을 우선 선택하고 구버전 중복을 제거합니다.
+    """
+    if not disclosures:
+        return []
+    # 최신 접수일·접수번호 우선 정렬
+    ordered = sorted(
+        disclosures,
+        key=lambda d: (str(d.get("rcept_dt", "")), str(d.get("rcept_no", ""))),
+        reverse=True,
+    )
+    deduped: list[dict[str, Any]] = []
+    seen_periodic_keys: set[str] = set()
+    seen_exact_base_same_year: set[tuple[str, str]] = set()
+
+    for d in ordered:
+        nm = str(d.get("report_nm", ""))
+        base = _normalize_disclosure_base_key(nm)
+        rcept_dt = str(d.get("rcept_dt", ""))
+        yr = rcept_dt[:4]
+
+        # 1) 정기보고서(사업/반기/분기보고서): 동일 결산기(예: 사업보고서2025.12)는 최신 기재정정 1건만 유지
+        if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
+            if base in seen_periodic_keys:
+                continue
+            seen_periodic_keys.add(base)
+        # 2) 소송·제재·잠정실적·채무보증 등: 동일 연도·동일 제목 공시 중 최신 정정건 우선 유지
+        elif any(k in nm for k in ("소송", "판결", "손익구조", "잠정", "영업정지", "행정처분", "과징금")):
+            key_sy = (base, yr)
+            if key_sy in seen_exact_base_same_year:
+                continue
+            seen_exact_base_same_year.add(key_sy)
+        # 3) 단일판매·공급계약체결 등: 동일 날짜·동일 제목 중복 시 최신 접수번호 우선 유지
+        else:
+            key_sd = (base, rcept_dt)
+            if key_sd in seen_exact_base_same_year:
+                continue
+            seen_exact_base_same_year.add(key_sd)
+
+        deduped.append(d)
+        if len(deduped) >= limit:
+            break
+    return deduped
+
+
+def deduplicate_notes_prefer_latest(
+    notes: list[dict[str, Any]],
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    """
+    사업보고서·반기·분기보고서 주석/본문 및 공시 원문에서 동일 보고서·동일 섹션의
+    최신 기재정정 버전만 남기고 과거 원공시 중복 섹션을 제거합니다.
+    """
+    if not notes:
+        return []
+    ordered = sorted(
+        notes,
+        key=lambda n: (str(n.get("rcept_dt", "")), str(n.get("rcept_no", ""))),
+        reverse=True,
+    )
+    kept: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    for n in ordered:
+        base_rep = _normalize_disclosure_base_key(str(n.get("report_nm", "")))
+        sec = str(n.get("section_title", "")).strip()
+        k = (base_rep, sec)
+        if k in seen_keys:
+            continue
+        seen_keys.add(k)
+        kept.append(n)
+        if len(kept) >= limit:
+            break
+    return kept
+
+
 def build_selective_context(
     db: OTRDatabase,
     crypto: CryptoManager,
@@ -233,21 +328,23 @@ def build_selective_context(
     ref_limit = 2 if compact_mode else 4
     snippet_chars = 400 if compact_mode else 850
 
-    # 1) 관련 공시 선별
-    disclosures = db.get_disclosures_for_retrieval(
+    # 1) 관련 공시 선별 (동일 건은 최신 [기재정정] 공시 우선 채택)
+    raw_disclosures = db.get_disclosures_for_retrieval(
         stock_code=stock_code,
         keywords=analysis.keywords,
         years=analysis.years,
-        limit=disc_limit,
+        limit=min(15, disc_limit * 3),
     )
+    disclosures = deduplicate_disclosures_prefer_latest(raw_disclosures, limit=disc_limit)
 
-    # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별
-    raw_notes = db.search_disclosure_notes_for_retrieval(
+    # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별 (동일 보고서는 최신 기재정정 우선)
+    raw_notes_all = db.search_disclosure_notes_for_retrieval(
         stock_code=stock_code,
         keywords=analysis.keywords,
         years=analysis.years,
-        limit=note_limit,
+        limit=min(24, note_limit * 3),
     )
+    raw_notes = deduplicate_notes_prefer_latest(raw_notes_all, limit=note_limit)
     disclosure_notes: list[dict[str, Any]] = [
         {
             "rcept_no": n["rcept_no"],
@@ -314,25 +411,27 @@ def build_selective_context(
         )
 
     # 5) 압축 컨텍스트 문자열 조립
-    lines: list[str] = []
-    lines.append("### [선별 공시 자료 (상위 최대 5건)]")
+    lines: list[str] = [LATEST_CORRECTION_RULE, ""]
+    lines.append("### [선별 공시 자료 (동일 건 최신 기재정정 우선 · 상위 최대 5건)]")
     if disclosures:
         for i, d in enumerate(disclosures, start=1):
             dt = d["rcept_dt"]
             dt_fmt = f"{dt[:4]}-{dt[4:6]}-{dt[6:8]}" if len(dt) == 8 else dt
+            corr_tag = " [최신 기재정정 우선 적용]" if ("기재정정" in d["report_nm"] or "정정" in d["report_nm"]) else ""
             summary_part = f" | 요약: {d['summary']}" if d.get("summary") else ""
             lines.append(
-                f"{i}. [{dt_fmt}] {d['report_nm']} (유형: {d['pblntf_ty']}){summary_part} | DART: {d['dart_url']}"
+                f"{i}. [{dt_fmt}] {d['report_nm']}{corr_tag} (유형: {d['pblntf_ty']}, 접수번호: {d['rcept_no']}){summary_part} | DART: {d['dart_url']}"
             )
     else:
         lines.append("- 관련 공시 데이터 없음")
 
-    lines.append("\n### [선별 사업보고서·분기보고서 주석(Notes) 및 공시 원문]")
+    lines.append("\n### [선별 사업보고서 본문·주석(Notes) 및 공시 원문 (최신 기재정정 우선)]")
     if disclosure_notes:
         for n in disclosure_notes:
             ndt = n["rcept_dt"]
             ndt_fmt = f"{ndt[:4]}-{ndt[4:6]}-{ndt[6:8]}" if len(ndt) == 8 else ndt
-            lines.append(f"- [{ndt_fmt} | {n['report_nm']} | {n['section_title']}]\n  {n['snippet']}")
+            corr_n = " [최신 기재정정]" if ("기재정정" in n["report_nm"] or "정정" in n["report_nm"]) else ""
+            lines.append(f"- [{ndt_fmt} | {n['report_nm']}{corr_n} | {n['section_title']}]\n  {n['snippet']}")
     else:
         lines.append("- 저장된 주석 데이터 없음 (Data Upload 및 이슈 브리핑 탭에서 DART 동기화 시 자동 구축)")
 

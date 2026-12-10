@@ -28,7 +28,7 @@ from config import (
 )
 from cost_tracker import CostTracker
 from database import OTRDatabase
-from retriever import QueryAnalysis, RetrievedContextBundle
+from retriever import LATEST_CORRECTION_RULE, QueryAnalysis, RetrievedContextBundle
 from security import PROMPT_INJECTION_DEFENSE_RULES
 
 
@@ -123,6 +123,27 @@ class DBNaturalAnswerSchema(BaseModel):
         default="",
         description="DB에서 확인되지 않은 항목이 있으면 `[DB 내 근거 없음 - 내부 확인 필요]`로 간결히 기재, 없으면 빈 문자열",
     )
+
+
+class PRItemIdeaSchema(BaseModel):
+    title: str = Field(description="기사화 가능한 홍보 아이템 제목 (26~42자)")
+    angle: str = Field(description="기획 각도, 언론 관심 포인트 및 차별화 메시지 (2~3문장)")
+    fact_basis: str = Field(description="활용 가능한 공시·재무·기사 기반 팩트 근거 (미확인 시 내부 확인 필요 표기)")
+    target_format: str = Field(description="추천 배포 형태 및 타깃 매체 (예: 기획 보도자료 / 경제지·산업지)")
+
+
+class KGCAnalysisSchema(BaseModel):
+    executive_summary: str = Field(description="선택 기간(최근 일주일/한달) 코오롱글로벌 보도 흐름 및 핵심 이슈 총평 (3~5문장)")
+    key_issues: list[str] = Field(description="기간 내 언론 보도·공시에서 포착된 주요 이슈 및 논조(긍정/중립/우려) 분석 3~6개")
+    pr_items: list[PRItemIdeaSchema] = Field(description="즉시 기획·배포 가능한 코오롱글로벌 홍보 아이템 3~5건")
+    risk_watch: list[str] = Field(description="단기 모니터링 및 선제 대응이 필요한 리스크·주의 사항 2~4개")
+
+
+class IndustryTrendSchema(BaseModel):
+    executive_summary: str = Field(description="시공능력평가 상위 20위 건설사 최근 동향 및 핵심 이슈 총평 (3~5문장)")
+    major_trends: list[str] = Field(description="업계 공통 핵심 트렌드 및 쟁점 4~6개 (수주·비주택·PF/재무·정비사업·안전·규제 등)")
+    notable_peer_moves: list[str] = Field(description="수집된 기사에서 확인된 주요 건설사별 주목할 움직임·사례 4~6개 (제공된 기사 외 창작 금지)")
+    kgc_implications: list[str] = Field(description="코오롱글로벌 홍보팀 관점 시사점, 선제 대응 및 벤치마킹 홍보 기회 3~5개")
 
 
 class PREngine:
@@ -278,6 +299,7 @@ class PREngine:
 
 [인용 근거 규칙]
 - 인용 근거(⑤)에는 제공된 컨텍스트에 실제로 존재하는 공시명·주석 섹션·접수일·DART 원문 링크·재무 기준 시점만 기재하세요.
+- {LATEST_CORRECTION_RULE}
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -738,6 +760,7 @@ class PREngine:
      (`corrected_fact`에 `DB 내 근거 없음 - 내부 확인 필요` 명시).
 3. DB와 정확히 일치하는 정상 서술은 `items`에 넣지 마세요. 실제로 다르거나 문제 소지가 있는 구절만 정확히 추려내세요.
 4. DB에 없는 수치를 임의로 지어내어 정정 팩트로 쓰지 마세요.
+5. {LATEST_CORRECTION_RULE}
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -822,6 +845,160 @@ class PREngine:
             model_tier="pro",
             model_id=resp.model_id,
             task_type="db_natural_search",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return parsed.model_dump(), {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    # ------------------------------------------------------------------
+    # Pro 계층: KGC (코오롱글로벌 이슈 분석 및 홍보아이템 도출)
+    # ------------------------------------------------------------------
+    def analyze_kgc_issues_and_pr_items(
+        self,
+        *,
+        period_label: str,
+        articles: list[dict[str, Any]],
+        recent_disclosures: list[dict[str, Any]],
+        financials: list[dict[str, Any]],
+        guidelines: dict[str, str],
+        actor_role: str = "member",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """최근 일주일/한달 코오롱글로벌 기사·공시·재무를 종합해 이슈 분석 및 홍보 아이템을 도출합니다."""
+        self.cost_tracker.assert_within_budget()
+        _, pro_model = self.get_models()
+        company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
+        stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
+
+        art_lines = "\n".join(
+            f"- [{a.get('published_at', '-')} | {a.get('outlet', '')}] {a.get('title', '')}"
+            + (f" ({a.get('snippet', '')[:120]})" if a.get("snippet") else "")
+            for a in articles[:25]
+        ) or "- 해당 기간 수집된 외부 기사 없음"
+
+        disc_lines = "\n".join(
+            f"- [{d.get('rcept_dt', '')}] [{d.get('pblntf_ty', '')}] {d.get('report_nm', '')}"
+            + (f" | {d.get('summary', '')}" if d.get("summary") else "")
+            for d in recent_disclosures[:15]
+        ) or "- 해당 기간 공시 없음"
+
+        fin_lines: list[str] = []
+        if financials:
+            grouped: dict[str, list[str]] = {}
+            for f in financials[:20]:
+                grouped.setdefault(f"{f['period_label']} ({f['fs_div']})", []).append(
+                    f"{f['account_nm']}: {f['amount_display']}"
+                )
+            for k, vals in grouped.items():
+                fin_lines.append(f"- {k}: " + ", ".join(vals))
+        fin_block = "\n".join(fin_lines) if fin_lines else "- 재무 데이터 없음"
+
+        system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
+
+당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 전략 PR 디렉터입니다.
+선택 기간({period_label}) 동안 수집된 {company_name} 관련 언론 기사와 최신 공시·재무 데이터를 종합 분석해:
+1) 기간 내 언론 보도 흐름과 핵심 이슈·리스크를 객관적으로 정리하고,
+2) 현재 시장·언론 관심사에 맞춰 즉시 기사화·보도자료화가 가능한 실전 홍보 아이템 3~5건을 도출해 JSON으로 작성하세요.
+출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+
+[필수 원칙]
+1. 제공된 기사와 공시·재무에 없는 수치나 미확인 수주·목표치는 지어내지 말고 `[내부 확인 필요]`로 표시하세요.
+2. '탈주택'·'주택 축소' 등 오독 프레임을 배제하고 '균형 잡힌 포트폴리오 다각화' 기조를 유지하세요.
+3. {LATEST_CORRECTION_RULE}
+
+[회사 홍보 가이드라인]
+- 금지 표현: {guidelines.get('forbidden_expressions', '')}
+- 핵심 메시지: {guidelines.get('core_messages', '')}
+"""
+        user_prompt = (
+            f"[분석 기간] {period_label}\n\n"
+            f"[{company_name} 최근 기사 목록 ({len(articles)}건)]\n{art_lines}\n\n"
+            f"[{company_name} 최근 공시 ({len(recent_disclosures)}건, 최신 기재정정 우선)]\n{disc_lines}\n\n"
+            f"[{company_name} 최근 재무 요약]\n{fin_block}"
+        )
+
+        provider = self._get_provider()
+        resp = provider.generate_json(
+            model=pro_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            json_schema=KGCAnalysisSchema.model_json_schema(),
+        )
+        parsed = KGCAnalysisSchema.model_validate(resp.parsed_json)
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="pro",
+            model_id=resp.model_id,
+            task_type="kgc_issue_pr_items",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return parsed.model_dump(), {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    # ------------------------------------------------------------------
+    # Pro 계층: 업계 (시공능력평가 상위 20위 건설사 동향 및 이슈 분석)
+    # ------------------------------------------------------------------
+    def analyze_top20_industry_trends(
+        self,
+        *,
+        period_label: str,
+        articles: list[dict[str, Any]],
+        guidelines: dict[str, str],
+        actor_role: str = "member",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """시공능력평가 상위 20위 건설사의 최근 일주일/한달 기사를 분석해 업계 동향과 당사 시사점을 도출합니다."""
+        self.cost_tracker.assert_within_budget()
+        _, pro_model = self.get_models()
+        company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
+
+        art_lines = "\n".join(
+            f"- [{a.get('published_at', '-')} | {a.get('company', '')} | {a.get('outlet', '')}] {a.get('title', '')}"
+            + (f" ({a.get('snippet', '')[:110]})" if a.get("snippet") else "")
+            for a in articles[:45]
+        ) or "- 해당 기간 수집된 업계 기사 없음"
+
+        system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
+
+당신은 대한민국 건설·종합기업 산업 전담 홍보 전략 애널리스트입니다.
+제공된 **국토교통부 시공능력평가 상위 20위 건설사**의 {period_label} 언론 기사 목록만을 분석해:
+1) 업계 전체의 핵심 동향과 공통 이슈 트렌드,
+2) 주요 건설사별 주목할 움직임·사례(반드시 제공된 기사 목록에 있는 사실만 인용, 허위 사례 창작 금지),
+3) {company_name} 홍보팀 관점의 시사점 및 벤치마킹/선제 홍보 기회를 JSON으로 정리하세요.
+출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+
+[회사 홍보 가이드라인 참고]
+- 핵심 메시지: {guidelines.get('core_messages', '')}
+"""
+        user_prompt = (
+            f"[분석 기간] {period_label}\n"
+            f"[분석 대상] 시공능력평가 상위 20위 건설사\n\n"
+            f"[수집된 상위 20위 건설사 기사 목록 ({len(articles)}건)]\n{art_lines}"
+        )
+
+        provider = self._get_provider()
+        resp = provider.generate_json(
+            model=pro_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            json_schema=IndustryTrendSchema.model_json_schema(),
+        )
+        parsed = IndustryTrendSchema.model_validate(resp.parsed_json)
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="pro",
+            model_id=resp.model_id,
+            task_type="industry_top20_trends",
             input_tokens=resp.input_tokens,
             output_tokens=resp.output_tokens,
             actor_role=actor_role,

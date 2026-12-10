@@ -39,12 +39,12 @@ def main() -> None:
         assert len(at.tabs) == 0, "오입력 후에도 탭이 노출되어서는 안 됨"
         assert len(at.error) >= 1, f"오입력 경고 메시지가 표시되어야 함 (errors={at.error})"
 
-        # 3) 팀원 비밀번호 로그인 성공 → 6개 메인 업무 탭 정상 렌더링
+        # 3) 팀원 비밀번호 로그인 성공 → 8개 메인 업무 탭 정상 렌더링
         at.text_input[0].input("team-pass-123")
         at.button[0].click().run()
         assert not at.exception, f"로그인 후 예외 발생: {at.exception}"
-        assert len(at.tabs) == 6, (
-            f"6개 메인 탭이 렌더링되어야 함 (실제: {len(at.tabs)}, "
+        assert len(at.tabs) == 8, (
+            f"8개 메인 탭이 렌더링되어야 함 (실제: {len(at.tabs)}, "
             f"errors={[e.value for e in at.error]}, auth={at.session_state.get('auth_authenticated')})"
         )
 

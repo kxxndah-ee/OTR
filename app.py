@@ -81,6 +81,7 @@ import dart_client as _dart_client_mod
 import database as _database_mod
 import doc_parser as _doc_parser_mod
 import media_study as _media_study_mod
+import retriever as _retriever_mod
 
 # Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
 if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
@@ -91,9 +92,11 @@ if not hasattr(_database_mod.OTRDatabase, "get_disclosure_notes_for_cache"):
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod, "get_public_dart_cache_meta"):
     _dart_client_mod = importlib.reload(_dart_client_mod)
-if not hasattr(_ai_engine_mod.PREngine, "answer_db_natural_query"):
+if not hasattr(_retriever_mod, "deduplicate_disclosures_prefer_latest"):
+    _retriever_mod = importlib.reload(_retriever_mod)
+if not hasattr(_ai_engine_mod.PREngine, "analyze_top20_industry_trends"):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
-if not hasattr(_media_study_mod, "fetch_peer_similar_issues"):
+if not hasattr(_media_study_mod, "fetch_top20_industry_news"):
     _media_study_mod = importlib.reload(_media_study_mod)
 if not hasattr(_doc_parser_mod, "_extract_docx_text"):
     _doc_parser_mod = importlib.reload(_doc_parser_mod)
@@ -122,12 +125,16 @@ from dart_client import DartClient, PBLNTF_TYPE_LABELS
 from database import KST, OTRDatabase
 from doc_parser import extract_text_from_bytes
 from media_study import (
+    TOP20_CONSTRUCTORS_2026,
     build_media_study_context,
+    fetch_kgc_period_news,
     fetch_peer_similar_issues,
     fetch_target_media_articles,
+    fetch_top20_industry_news,
 )
 from retriever import (
     build_selective_context,
+    deduplicate_disclosures_prefer_latest,
     local_analyze_query,
     match_similar_archives,
 )
@@ -1130,9 +1137,9 @@ if st.session_state.get("show_admin_panel", False):
 
 
 # ======================================================================
-# 7) 메인 홍보 업무 6개 탭 (순서 번호 표기 · 이모지 전면 미사용)
+# 7) 메인 홍보 업무 8개 탭 (순서 번호 표기 · 이모지 전면 미사용)
 # ======================================================================
-tab_comment, tab_press, tab_pushback, tab_factcheck, tab_search, tab_db = st.tabs(
+tab_comment, tab_press, tab_pushback, tab_factcheck, tab_search, tab_db, tab_kgc, tab_industry = st.tabs(
     [
         "1. 코멘트",
         "2. 보도자료",
@@ -1140,6 +1147,8 @@ tab_comment, tab_press, tab_pushback, tab_factcheck, tab_search, tab_db = st.tab
         "4. 팩트체크",
         "5. 데이터 검색",
         "6. 데이터 업로드",
+        "7. KGC",
+        "8. 업계",
     ]
 )
 
@@ -2326,7 +2335,7 @@ with tab_search:
             f"""
             <div class="otr-card otr-card-basic">
                 <div class="otr-card-header">
-                    <span class="otr-card-title">DB 검색 답변</span>
+                    <span class="otr-card-title">답변</span>
                     <span class="otr-card-sub">{_html_mod.escape(sub_txt)}</span>
                 </div>
                 <div class="otr-card-body">{ans_html}</div>
@@ -2982,8 +2991,58 @@ with tab_db:
                 render_briefing_block(last_up_brief, source_url="", key_prefix=f"latest_up_{last_up_key}")
 
     ref_docs = db.list_reference_docs(crypto, include_content=True)
+    st.markdown(f"#### 업로드된 파일 리스트 ({len(ref_docs)}건)")
     if ref_docs:
-        with st.expander(f"업로드된 사내 참고 데이터 목록 ({len(ref_docs)}건)", expanded=False):
+        up_page_size = 10
+        up_total = len(ref_docs)
+        up_total_pages = max(1, (up_total + up_page_size - 1) // up_page_size)
+        up_cur_page = int(st.session_state.get("tab6_upload_list_page", 1))
+        up_cur_page = max(1, min(up_total_pages, up_cur_page))
+        st.session_state["tab6_upload_list_page"] = up_cur_page
+        up_start = (up_cur_page - 1) * up_page_size
+        up_slice = ref_docs[up_start : up_start + up_page_size]
+
+        with st.container(border=True):
+            th1, th2, th3, th4 = st.columns([0.55, 1.35, 3.0, 1.1])
+            th1.markdown("**No**")
+            th2.markdown("**업로드 날짜**")
+            th3.markdown("**제목**")
+            th4.markdown("**다운로드**")
+            for idx_u, rd in enumerate(up_slice):
+                row_no_u = up_total - (up_start + idx_u)
+                r1, r2, r3, r4 = st.columns([0.55, 1.35, 3.0, 1.1], vertical_alignment="center")
+                r1.write(str(row_no_u))
+                r2.write(str(rd.get("uploaded_at", ""))[:10])
+                r3.write(f"[{rd.get('doc_type', '')}] {rd.get('title', '')}")
+                dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
+                dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
+                r4.download_button(
+                    "다운로드",
+                    data=dl_bytes,
+                    file_name=f"{dl_stem}.txt",
+                    mime="text/plain",
+                    key=f"tab6_dl_ref_{rd['id']}_{up_cur_page}",
+                    use_container_width=True,
+                )
+
+        if up_total_pages > 1:
+            up_p1, up_p2, up_p3 = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
+            with up_p1:
+                if st.button("<", key="tab6_up_prev", disabled=(up_cur_page <= 1), use_container_width=True):
+                    st.session_state["tab6_upload_list_page"] = max(1, up_cur_page - 1)
+                    st.rerun()
+            with up_p2:
+                st.markdown(
+                    f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
+                    f"{up_cur_page} / {up_total_pages} 페이지 (표시 {up_start + 1}~{min(up_start + up_page_size, up_total)} / 총 {up_total}건)</div>",
+                    unsafe_allow_html=True,
+                )
+            with up_p3:
+                if st.button(">", key="tab6_up_next", disabled=(up_cur_page >= up_total_pages), use_container_width=True):
+                    st.session_state["tab6_upload_list_page"] = min(up_total_pages, up_cur_page + 1)
+                    st.rerun()
+
+        with st.expander(f"업로드 자료 브리핑·삭제 관리 ({len(ref_docs)}건)", expanded=False):
             for rd in ref_docs:
                 rd_key = f"upload:{rd['id']}"
                 rd_brief = db.get_disclosure_briefing(crypto, rd_key)
@@ -3298,3 +3357,271 @@ with tab_db:
 
                 if saved_brief:
                     render_briefing_block(saved_brief, source_url=d["dart_url"], key_prefix=f"discbr_{rno}")
+
+
+# ======================================================================
+# [탭 7] KGC (코오롱글로벌 최근 일주일·한달 이슈 분석 및 홍보아이템 도출)
+# ======================================================================
+with tab_kgc:
+    if budget_status.is_hard_capped:
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 분석 실행이 잠금되었습니다.")
+
+    kgc_c1, kgc_c2 = st.columns([2.6, 1.2], vertical_alignment="bottom")
+    with kgc_c1:
+        kgc_period = st.radio(
+            "분석 기간",
+            ["최근 일주일", "최근 한달"],
+            horizontal=True,
+            key="tab7_kgc_period",
+        )
+    with kgc_c2:
+        kgc_btn_slot = st.empty()
+        kgc_run_clicked = kgc_btn_slot.button(
+            "분석 실행",
+            type="primary",
+            use_container_width=True,
+            disabled=budget_status.is_hard_capped,
+            key="tab7_kgc_run_btn",
+        )
+
+    if kgc_run_clicked:
+        if not secrets.gemini_api_key:
+            st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+        else:
+            def _set_kgc_progress(pct: int) -> None:
+                kgc_btn_slot.button(
+                    f"분석중...({pct}%)",
+                    type="primary",
+                    use_container_width=True,
+                    disabled=True,
+                    key=f"tab7_kgc_busy_{pct}",
+                )
+
+            try:
+                p_days = 7 if kgc_period == "최근 일주일" else 30
+                _set_kgc_progress(25)
+                kgc_articles = fetch_kgc_period_news(company_name, period_days=p_days, max_articles=25)
+                _set_kgc_progress(50)
+                start_dt_kgc = (datetime.now(KST) - timedelta(days=p_days)).strftime("%Y%m%d")
+                raw_recent_discs, _ = db.search_disclosures(
+                    stock_code,
+                    start_date=start_dt_kgc,
+                    page=1,
+                    page_size=25,
+                )
+                recent_discs_dedup = deduplicate_disclosures_prefer_latest(raw_recent_discs, limit=15)
+                fin_kgc = db.get_financials(stock_code)
+                gl_kgc = db.get_guidelines(crypto)
+                _set_kgc_progress(75)
+                kgc_res, kgc_meta = pr_engine.analyze_kgc_issues_and_pr_items(
+                    period_label=kgc_period,
+                    articles=kgc_articles,
+                    recent_disclosures=recent_discs_dedup,
+                    financials=fin_kgc,
+                    guidelines=gl_kgc,
+                    actor_role=current_role,
+                )
+                _set_kgc_progress(100)
+                st.session_state["tab7_last_kgc"] = {
+                    "period": kgc_period,
+                    "articles": kgc_articles,
+                    "result": kgc_res,
+                    "meta": kgc_meta,
+                }
+                st.rerun()
+            except BudgetHardCapError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"KGC 이슈 분석 오류: {exc}")
+
+    last_kgc = st.session_state.get("tab7_last_kgc")
+    if last_kgc:
+        k_res = last_kgc["result"]
+        k_meta = last_kgc["meta"]
+        k_arts = last_kgc.get("articles", [])
+        st.divider()
+        st.caption(
+            f"분석 기간: {last_kgc['period']} · 수집 기사 {len(k_arts)}건 · "
+            f"모델: `{k_meta.get('model_id')}` · 추정 비용 ${k_meta.get('cost_usd', 0.0):.4f}"
+        )
+        render_comment_card(
+            title=f"1. {company_name} 이슈 총평 ({last_kgc['period']})",
+            subtitle="기사·공시·재무 종합 분석",
+            body=k_res.get("executive_summary", ""),
+            variant="basic",
+            copy_label="총평 복사",
+            copy_key="tab7_kgc_sum",
+        )
+        k_issues = k_res.get("key_issues", [])
+        if k_issues:
+            with st.container(border=True):
+                st.markdown("#### 2. 주요 이슈 및 보도 논조 분석")
+                st.markdown("\n".join(f"- {iss}" for iss in k_issues))
+
+        pr_ideas = k_res.get("pr_items", [])
+        if pr_ideas:
+            st.markdown("#### 3. 도출된 홍보 아이템")
+            for idx_p, idea in enumerate(pr_ideas, start=1):
+                idea_body = (
+                    f"[기획 각도]\n{idea.get('angle', '')}\n\n"
+                    f"[팩트 근거]\n{idea.get('fact_basis', '')}\n\n"
+                    f"[추천 배포 형태·매체]\n{idea.get('target_format', '')}"
+                )
+                render_comment_card(
+                    title=f"아이템 {idx_p}. {idea.get('title', '')}",
+                    subtitle=idea.get("target_format", "홍보 기획안"),
+                    body=idea_body,
+                    variant="short",
+                    copy_label=f"아이템 {idx_p} 복사",
+                    copy_key=f"tab7_pr_item_{idx_p}",
+                )
+
+        k_risks = k_res.get("risk_watch", [])
+        if k_risks:
+            with st.container(border=True):
+                st.markdown("#### 4. 리스크 모니터링 및 주의 사항")
+                st.markdown("\n".join(f"- {r}" for r in k_risks))
+
+        if k_arts:
+            with st.expander(f"분석에 활용한 {company_name} 기사 목록 ({len(k_arts)}건)", expanded=False):
+                art_df_k = pd.DataFrame(
+                    [
+                        {
+                            "날짜": a.get("published_at", "-"),
+                            "매체": a.get("outlet", ""),
+                            "제목": a.get("title", ""),
+                            "링크": a.get("url", ""),
+                        }
+                        for a in k_arts
+                    ]
+                )
+                st.dataframe(
+                    art_df_k,
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={"링크": st.column_config.LinkColumn("원문", display_text="기사 보기")},
+                )
+
+
+# ======================================================================
+# [탭 8] 업계 (시공능력평가 상위 20위 건설사 최근 일주일·한달 동향 및 이슈 분석)
+# ======================================================================
+with tab_industry:
+    if budget_status.is_hard_capped:
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 분석 실행이 잠금되었습니다.")
+
+    ind_c1, ind_c2 = st.columns([2.6, 1.2], vertical_alignment="bottom")
+    with ind_c1:
+        ind_period = st.radio(
+            "분석 기간",
+            ["최근 일주일", "최근 한달"],
+            horizontal=True,
+            key="tab8_ind_period",
+        )
+    with ind_c2:
+        ind_btn_slot = st.empty()
+        ind_run_clicked = ind_btn_slot.button(
+            "분석 실행",
+            type="primary",
+            use_container_width=True,
+            disabled=budget_status.is_hard_capped,
+            key="tab8_ind_run_btn",
+        )
+
+    with st.expander("분석 대상: 시공능력평가 상위 20위 건설사 (2026년 기준)", expanded=False):
+        top20_text = " · ".join(f"{rank}위 {name}" for rank, name, _ in TOP20_CONSTRUCTORS_2026)
+        st.caption(top20_text)
+
+    if ind_run_clicked:
+        if not secrets.gemini_api_key:
+            st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+        else:
+            def _set_ind_progress(pct: int) -> None:
+                ind_btn_slot.button(
+                    f"분석중...({pct}%)",
+                    type="primary",
+                    use_container_width=True,
+                    disabled=True,
+                    key=f"tab8_ind_busy_{pct}",
+                )
+
+            try:
+                p_days_ind = 7 if ind_period == "최근 일주일" else 30
+                _set_ind_progress(30)
+                ind_articles = fetch_top20_industry_news(period_days=p_days_ind, max_articles=45)
+                _set_ind_progress(65)
+                gl_ind = db.get_guidelines(crypto)
+                ind_res, ind_meta = pr_engine.analyze_top20_industry_trends(
+                    period_label=ind_period,
+                    articles=ind_articles,
+                    guidelines=gl_ind,
+                    actor_role=current_role,
+                )
+                _set_ind_progress(100)
+                st.session_state["tab8_last_ind"] = {
+                    "period": ind_period,
+                    "articles": ind_articles,
+                    "result": ind_res,
+                    "meta": ind_meta,
+                }
+                st.rerun()
+            except BudgetHardCapError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"업계 동향 분석 오류: {exc}")
+
+    last_ind = st.session_state.get("tab8_last_ind")
+    if last_ind:
+        i_res = last_ind["result"]
+        i_meta = last_ind["meta"]
+        i_arts = last_ind.get("articles", [])
+        st.divider()
+        st.caption(
+            f"분석 기간: {last_ind['period']} · 시공능력평가 상위 20위 수집 기사 {len(i_arts)}건 · "
+            f"모델: `{i_meta.get('model_id')}` · 추정 비용 ${i_meta.get('cost_usd', 0.0):.4f}"
+        )
+        render_comment_card(
+            title=f"1. 건설업계 핵심 동향 총평 ({last_ind['period']})",
+            subtitle="시공능력평가 상위 20위 건설사 기준",
+            body=i_res.get("executive_summary", ""),
+            variant="basic",
+            copy_label="동향 총평 복사",
+            copy_key="tab8_ind_sum",
+        )
+        if i_res.get("major_trends"):
+            with st.container(border=True):
+                st.markdown("#### 2. 업계 공통 주요 트렌드 및 이슈")
+                st.markdown("\n".join(f"- {tr}" for tr in i_res["major_trends"]))
+        if i_res.get("notable_peer_moves"):
+            with st.container(border=True):
+                st.markdown("#### 3. 주요 건설사별 주목할 움직임")
+                st.markdown("\n".join(f"- {mv}" for mv in i_res["notable_peer_moves"]))
+        if i_res.get("kgc_implications"):
+            render_comment_card(
+                title=f"4. {company_name} 홍보팀 시사점 및 벤치마킹 기회",
+                subtitle="업계 동향 기반 선제 대응 방향",
+                body="\n".join(f"- {imp}" for imp in i_res["kgc_implications"]),
+                variant="short",
+                copy_label="시사점 복사",
+                copy_key="tab8_ind_imp",
+            )
+        if i_arts:
+            with st.expander(f"수집된 상위 20위 건설사 기사 목록 ({len(i_arts)}건)", expanded=False):
+                art_df_i = pd.DataFrame(
+                    [
+                        {
+                            "건설사": a.get("company", ""),
+                            "날짜": a.get("published_at", "-"),
+                            "매체": a.get("outlet", ""),
+                            "제목": a.get("title", ""),
+                            "링크": a.get("url", ""),
+                        }
+                        for a in i_arts
+                    ]
+                )
+                st.dataframe(
+                    art_df_i,
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={"링크": st.column_config.LinkColumn("원문", display_text="기사 보기")},
+                )

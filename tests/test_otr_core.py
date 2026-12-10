@@ -608,6 +608,23 @@ def run_all_tests() -> None:
         docx_text = extract_text_from_bytes("draft_article.docx", docx_buf.getvalue())
         assert "팩트체크 테스트 본문" in docx_text
 
+        # 9-5. 동일 공시 최신 기재정정 우선 선택 및 시공능력평가 20위 목록 검증
+        from media_study import TOP20_CONSTRUCTORS_2026
+        from retriever import deduplicate_disclosures_prefer_latest
+
+        assert len(TOP20_CONSTRUCTORS_2026) == 20
+        dup_test = [
+            {"rcept_dt": "20260320", "rcept_no": "20260320000001", "report_nm": "사업보고서 (2025.12)"},
+            {"rcept_dt": "20260410", "rcept_no": "20260410000002", "report_nm": "[기재정정]사업보고서 (2025.12)"},
+            {"rcept_dt": "20260501", "rcept_no": "20260501000001", "report_nm": "소송등의제기ㆍ신청"},
+            {"rcept_dt": "20260815", "rcept_no": "20260815000005", "report_nm": "[기재정정]소송등의제기ㆍ신청"},
+        ]
+        dedup_out = deduplicate_disclosures_prefer_latest(dup_test, limit=5)
+        dedup_names = [d["report_nm"] for d in dedup_out]
+        assert len(dedup_out) == 2
+        assert "[기재정정]사업보고서 (2025.12)" in dedup_names
+        assert "[기재정정]소송등의제기ㆍ신청" in dedup_names
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

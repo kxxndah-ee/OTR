@@ -511,11 +511,14 @@ class OTRDatabase:
                     score += 2.0
             if clean_years and any(d["rcept_dt"].startswith(y) for y in clean_years):
                 score += 2.5
-            # 최신 공시 소폭 가중치
-            recency_bonus = max(0.0, 1.0 - idx * 0.01)
+            # 동일 건 기재정정·최신 공시 우선 가중치
+            nm_low = d["report_nm"].lower()
+            if "기재정정" in nm_low or "정정" in nm_low:
+                score += 2.2
+            recency_bonus = max(0.0, 2.0 - idx * 0.015)
             scored.append((score + recency_bonus, d))
 
-        scored.sort(key=lambda pair: (pair[0], pair[1]["rcept_dt"]), reverse=True)
+        scored.sort(key=lambda pair: (pair[0], pair[1]["rcept_dt"], pair[1]["rcept_no"]), reverse=True)
         return [d for _, d in scored[:safe_limit]]
 
     def upsert_financials(self, items: list[dict[str, Any]]) -> int:

@@ -708,6 +708,47 @@ class OTRDatabase:
         scored.sort(key=lambda pair: (pair[0], pair[1]["rcept_dt"]), reverse=True)
         return [d for _, d in scored[:safe_limit]]
 
+    def search_disclosure_notes(
+        self,
+        stock_code: str,
+        *,
+        keyword: str = "",
+        page: int = 1,
+        page_size: int = MAX_PAGE_SIZE,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """사업보고서·반기·분기보고서 주석(Notes) 원문에서 키워드로 검색합니다. (최대 30건/쪽)"""
+        limit = clamp_limit(page_size)
+        offset = max(0, (max(1, int(page)) - 1) * limit)
+        clauses = ["stock_code = ?"]
+        params: list[Any] = [stock_code]
+
+        kw = (keyword or "").strip()
+        if kw:
+            tokens = [t for t in kw.split() if t]
+            for tok in tokens[:6]:
+                like = f"%{tok}%"
+                clauses.append("(report_nm LIKE ? OR section_title LIKE ? OR content LIKE ?)")
+                params.extend([like, like, like])
+
+        where_sql = " AND ".join(clauses)
+        with self._connect() as conn:
+            total_row = conn.execute(
+                f"SELECT COUNT(*) AS cnt FROM disclosure_notes WHERE {where_sql}",
+                tuple(params),
+            ).fetchone()
+            total = int(total_row["cnt"]) if total_row else 0
+            rows = conn.execute(
+                f"""
+                SELECT id, rcept_no, stock_code, report_nm, rcept_dt, section_title, content
+                FROM disclosure_notes
+                WHERE {where_sql}
+                ORDER BY rcept_dt DESC, id ASC
+                LIMIT ? OFFSET ?
+                """,
+                tuple(params + [limit, offset]),
+            ).fetchall()
+        return [dict(r) for r in rows], total
+
     # ------------------------------------------------------------------
     # QA Archive (Encrypted at Rest)
     # ------------------------------------------------------------------

@@ -522,6 +522,10 @@ def run_all_tests() -> None:
             sections=note_secs,
         )
         assert saved_n >= 2 and db.count_disclosure_notes("003070") >= 2
+        note_hits, note_total = db.search_disclosure_notes("003070", keyword="책임준공", page=1, page_size=999)
+        assert note_total >= 1 and len(note_hits) >= 1 and len(note_hits) <= MAX_PAGE_SIZE
+        inj_notes, _ = db.search_disclosure_notes("003070", keyword="' OR '1'='1'; DROP TABLE disclosure_notes; --")
+        assert isinstance(inj_notes, list) and db.count_disclosure_notes("003070") >= 2
 
         ctx_with_notes = build_selective_context(
             db,

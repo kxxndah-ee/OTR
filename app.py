@@ -74,6 +74,7 @@ from article_fetcher import fetch_article_from_url
 from auth import logout_user, render_admin_reauth_gate, require_auth
 import config as _config_mod
 import cost_tracker as _cost_tracker_mod
+import database as _database_mod
 import doc_parser as _doc_parser_mod
 import media_study as _media_study_mod
 
@@ -82,6 +83,8 @@ if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
 if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon":
     _config_mod = importlib.reload(_config_mod)
+if not hasattr(_database_mod.OTRDatabase, "search_disclosure_notes"):
+    _database_mod = importlib.reload(_database_mod)
 if not hasattr(_media_study_mod, "fetch_peer_similar_issues"):
     _media_study_mod = importlib.reload(_media_study_mod)
 if not hasattr(_doc_parser_mod, "_extract_docx_text"):
@@ -1104,13 +1107,13 @@ if st.session_state.get("show_admin_panel", False):
 # ======================================================================
 # 7) 메인 홍보 업무 6개 탭 (순서 번호 표기 · 이모지 전면 미사용)
 # ======================================================================
-tab_comment, tab_press, tab_pushback, tab_factcheck, tab_archive, tab_db = st.tabs(
+tab_comment, tab_press, tab_pushback, tab_factcheck, tab_search, tab_db = st.tabs(
     [
         "1. 코멘트",
         "2. 보도자료",
         "3. 밀어내기",
         "4. 팩트체크",
-        "5. 아카이브",
+        "5. 데이터 검색",
         "6. 데이터 업로드",
     ]
 )
@@ -2108,253 +2111,501 @@ with tab_factcheck:
 
 
 # ======================================================================
-# [탭 5] 아카이브
+# [탭 5] 데이터 검색 (DB 전체 통합 검색: 공시 · 사업보고서 주석 · 재무 · 업로드 자료 · 아카이브)
 # ======================================================================
-with tab_archive:
-    st.subheader("아카이브")
-    st.caption("기존 대응 이력을 키워드로 빠르게 검색해 AI 토큰 소모 없이 재활용합니다. (본문 Fernet 암호화 저장)")
+def _extract_keyword_snippet(text: str, keyword: str, radius: int = 180) -> str:
+    clean = " ".join((text or "").split())
+    if not clean:
+        return ""
+    tokens = [t.strip().lower() for t in (keyword or "").split() if t.strip()]
+    if not tokens:
+        return clean[: radius * 2] + ("..." if len(clean) > radius * 2 else "")
+    low = clean.lower()
+    pos = -1
+    for tok in tokens:
+        idx = low.find(tok)
+        if idx != -1:
+            pos = idx
+            break
+    if pos == -1:
+        return clean[: radius * 2] + ("..." if len(clean) > radius * 2 else "")
+    start = max(0, pos - radius)
+    end = min(len(clean), pos + radius)
+    prefix = "..." if start > 0 else ""
+    suffix = "..." if end < len(clean) else ""
+    return f"{prefix}{clean[start:end]}{suffix}"
 
-    with st.expander("AI 없이 수동 Q&A 직접 등록", expanded=False):
-        with st.form("manual_qa_create_form", clear_on_submit=True):
-            m_query = st.text_area("이슈 / 기자 질의 *", height="content")
-            mc1, mc2, mc3 = st.columns(3)
-            with mc1:
-                m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag")
-            with mc2:
-                m_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=1, key="m_tone")
-            with mc3:
-                m_status = st.selectbox("상태", ARCHIVE_STATUSES, index=1, key="m_status")
-            m_basic = st.text_area("1. 기본형 코멘트 *", height="content")
-            m_short = st.text_area("2. 축약형 (단신·인용용)", height="content")
-            m_risk = st.text_area("3. 리스크 방어형", height="content")
-            m_check = st.text_area("4. 리스크 관리 체크포인트", height="content")
-            m_cite = st.text_area("5. 인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
-            m_memo = st.text_input("내부 메모")
-            m_pin = st.checkbox("상단 고정(Pin)", value=False)
-            m_submit = st.form_submit_button("수동 Q&A 암호화 등록", type="primary", use_container_width=True)
 
-        if m_submit:
-            if not m_query.strip() or not m_basic.strip():
-                st.error("이슈와 1. 기본형 코멘트는 필수 입력 항목입니다.")
-            else:
-                aid = db.add_qa_archive(
-                    crypto,
-                    query=m_query.strip(),
-                    issue_tag=m_tag,
-                    tone=m_tone,
-                    status=m_status,
-                    basic_comment=m_basic.strip(),
-                    short_comment=m_short.strip(),
-                    risk_comment=m_risk.strip(),
-                    checkpoints=m_check.strip(),
-                    citations=m_cite.strip(),
-                    followup_qa="",
-                    memo=m_memo.strip(),
-                    is_pinned=m_pin,
-                    author_role=current_role,
-                )
-                sync_vault_after_mutation(f"manual add archive #{aid}")
-                st.success(f"수동 Q&A(#{aid})가 아카이브에 등록되었습니다.")
-                st.rerun()
-
-    arch_kw = st.text_input(
-        "키워드 검색",
-        key="tab2_search_kw",
+with tab_search:
+    ds_kw = st.text_input("키워드 검색", key="tab5_db_search_kw")
+    ds_scope = st.radio(
+        "검색 대상",
+        ["전체 통합", "공시", "사업보고서 주석", "재무제표", "업로드 자료", "아카이브"],
+        horizontal=True,
+        key="tab5_db_scope",
     )
 
-    fc1, fc2, fc3 = st.columns(3)
-    with fc1:
-        f_tag = st.selectbox("이슈 태그", ["전체"] + ISSUE_TAGS, key="tab2_f_tag")
-    with fc2:
-        f_status = st.selectbox(
-            "상태 필터",
-            ["전체", "팀 공식 확정만", "자주 쓰는 답변(고정)"],
-            key="tab2_f_status",
-        )
-    with fc3:
-        f_tone = st.selectbox("기사 성향", ["전체"] + TONE_OPTIONS, key="tab2_f_tone")
-
-    fc4, fc5, fc6 = st.columns(3)
-    with fc4:
-        use_date_filter = st.checkbox("기간 필터 적용", value=False, key="tab2_use_dt")
-    with fc5:
-        f_sort = st.selectbox("정렬", ["최신순", "조회순"], key="tab2_sort")
-    with fc6:
-        arch_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab2_page")
-
-    f_start_str = ""
-    f_end_str = ""
-    if use_date_filter:
-        dc1, dc2 = st.columns(2)
-        with dc1:
-            dt_start = st.date_input("시작일", value=date.today() - timedelta(days=90), key="tab2_dt_start")
-            f_start_str = dt_start.strftime("%Y-%m-%d")
-        with dc2:
-            dt_end = st.date_input("종료일", value=date.today(), key="tab2_dt_end")
-            f_end_str = dt_end.strftime("%Y-%m-%d")
-
-    arch_items, arch_total = db.list_qa_archive_decrypted(
-        crypto,
-        issue_tag=f_tag,
-        status_filter=f_status,
-        tone=f_tone,
-        start_date=f_start_str,
-        end_date=f_end_str,
-        keyword=arch_kw,
-        sort_by=f_sort,
-        page=int(arch_page),
-        page_size=MAX_PAGE_SIZE,
+    cnt_disc_all = db.count_disclosures(stock_code)
+    cnt_notes_all = db.count_disclosure_notes(stock_code)
+    cnt_fin_all = db.count_financials(stock_code)
+    all_ref_docs_search = db.list_reference_docs(crypto, include_content=True)
+    cnt_arch_all = db.count_qa_archive()
+    st.caption(
+        f"DB 현황: 공시 {cnt_disc_all}건 · 사업보고서 주석 {cnt_notes_all}섹션 · "
+        f"재무 {cnt_fin_all}행 · 업로드 자료 {len(all_ref_docs_search)}건 · 아카이브 {cnt_arch_all}건"
     )
 
-    st.caption(f"검색 결과: 총 {arch_total}건 (현재 페이지 {len(arch_items)}건 표시 · 최대 {MAX_PAGE_SIZE}건 제한)")
+    kw_tokens = [t.strip().lower() for t in ds_kw.split() if t.strip()]
 
-    if not arch_items:
-        st.info("조건에 일치하는 저장된 답변이 없습니다.")
-    else:
-        for item in arch_items:
-            aid = item["id"]
-            badges: list[str] = []
-            if item["is_pinned"]:
-                badges.append("[고정]")
-            badges.append("[공식 확정]" if item["status"] == "팀 공식 확정" else "[초안]")
-            header_text = (
-                f"{' '.join(badges)} [{item['issue_tag']}] "
-                f"{item['query'][:48]}{'...' if len(item['query']) > 48 else ''} "
-                f"— {item['updated_at'][:10]} (조회 {item['view_count']})"
+    def _filter_ref_docs(doc_type_filter: str = "전체") -> list[dict[str, Any]]:
+        matched: list[dict[str, Any]] = []
+        for rd in all_ref_docs_search:
+            if doc_type_filter != "전체" and rd.get("doc_type") != doc_type_filter:
+                continue
+            blob = f"{rd.get('title', '')} {rd.get('doc_type', '')} {rd.get('filename', '')} {rd.get('content', '')}".lower()
+            if not kw_tokens or all(tok in blob for tok in kw_tokens):
+                matched.append(rd)
+        return matched
+
+    def _filter_financials() -> list[dict[str, Any]]:
+        rows_f = db.get_financials(stock_code)
+        if not kw_tokens:
+            return rows_f
+        return [
+            r
+            for r in rows_f
+            if all(
+                tok in f"{r.get('bsns_year', '')} {r.get('period_label', '')} {r.get('account_nm', '')} {r.get('amount_display', '')}".lower()
+                for tok in kw_tokens
+            )
+        ]
+
+    # (1) 전체 통합 검색
+    if ds_scope == "전체 통합":
+        u_discs, u_disc_tot = db.search_disclosures(stock_code, keyword=ds_kw, page=1, page_size=10)
+        u_notes, u_note_tot = db.search_disclosure_notes(stock_code, keyword=ds_kw, page=1, page_size=10)
+        u_fins = _filter_financials()
+        u_docs = _filter_ref_docs("전체")
+        u_archs, u_arch_tot = db.list_qa_archive_decrypted(crypto, keyword=ds_kw, page=1, page_size=10)
+
+        if ds_kw.strip():
+            st.info(
+                f"'{ds_kw.strip()}' 통합 검색 결과 — "
+                f"공시 {u_disc_tot}건 · 사업보고서 주석 {u_note_tot}섹션 · "
+                f"재무 {len(u_fins)}항목 · 업로드 자료 {len(u_docs)}건 · 아카이브 {u_arch_tot}건"
             )
 
-            with st.expander(header_text, expanded=False):
-                st.markdown(
-                    f"**질의 원문:** {item['query']}\n\n"
-                    f"**분류:** `{item['issue_tag']}` · `{item['tone']}` · `{item['status']}` · "
-                    f"최종 수정 `{item['updated_at']}` · 조회 `{item['view_count']}회`"
-                )
-                if item["memo"]:
-                    st.info(f"메모: {item['memo']}")
+        with st.expander(f"공시 ({u_disc_tot}건)", expanded=bool(ds_kw.strip() and u_disc_tot > 0)):
+            if not u_discs:
+                st.caption("일치하는 공시가 없습니다.")
+            else:
+                for d in u_discs:
+                    dt_raw = d["rcept_dt"]
+                    dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                    c_l, c_r = st.columns([3.4, 1.0], vertical_alignment="center")
+                    with c_l:
+                        st.markdown(f"**[{dt_f}] [{d['pblntf_ty']}] {d['report_nm']}**")
+                        if d.get("summary"):
+                            st.caption(d["summary"])
+                    with c_r:
+                        st.link_button("DART 원문", d["dart_url"], use_container_width=True)
 
-                render_comment_card(
-                    title="1. 기본형 코멘트",
-                    subtitle=item["status"],
-                    body=item["basic_comment"],
-                    variant="basic",
-                    copy_label="기본형 복사",
-                    copy_key=f"arch_basic_{aid}",
-                )
-                if item["short_comment"]:
-                    render_comment_card(
-                        title="2. 축약형 (단신·인용용)",
-                        subtitle="1~2문장",
-                        body=item["short_comment"],
-                        variant="short",
-                        copy_label="축약형 복사",
-                        copy_key=f"arch_short_{aid}",
+        with st.expander(f"사업보고서 주석 ({u_note_tot}섹션)", expanded=bool(ds_kw.strip() and u_note_tot > 0)):
+            if not u_notes:
+                st.caption("일치하는 사업보고서 주석이 없습니다.")
+            else:
+                for n in u_notes:
+                    dt_raw = n["rcept_dt"]
+                    dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                    st.markdown(f"**[{dt_f}] {n['report_nm']} — {n['section_title']}**")
+                    st.caption(_extract_keyword_snippet(n["content"], ds_kw, radius=200))
+
+        with st.expander(f"재무제표 ({len(u_fins)}항목)", expanded=bool(ds_kw.strip() and len(u_fins) > 0)):
+            if not u_fins:
+                st.caption("일치하는 재무 항목이 없습니다.")
+            else:
+                fin_df_u = pd.DataFrame(u_fins)
+                piv_u = fin_df_u.pivot_table(
+                    index="account_nm",
+                    columns="period_label",
+                    values="amount_display",
+                    aggfunc="first",
+                ).fillna("-")
+                order_accts = ["매출액", "영업이익", "영업이익률(%)", "당기순이익", "자산총계", "부채총계", "자본총계", "부채비율(%)"]
+                existing_order = [a for a in order_accts if a in piv_u.index]
+                piv_u = piv_u.reindex(existing_order + [a for a in piv_u.index if a not in existing_order])
+                piv_u = piv_u[sorted(piv_u.columns, reverse=True)]
+                piv_u.index.name = "계정과목"
+                st.dataframe(piv_u, use_container_width=True)
+
+        with st.expander(f"업로드 자료 ({len(u_docs)}건)", expanded=bool(ds_kw.strip() and len(u_docs) > 0)):
+            if not u_docs:
+                st.caption("일치하는 업로드 자료가 없습니다.")
+            else:
+                for rd in u_docs[:MAX_PAGE_SIZE]:
+                    st.markdown(f"**[{rd['doc_type']}] {rd['title']}** ({rd['filename']} · {rd['uploaded_at'][:10]})")
+                    st.caption(_extract_keyword_snippet(rd.get("content", ""), ds_kw, radius=200))
+
+        with st.expander(f"아카이브 ({u_arch_tot}건)", expanded=bool(ds_kw.strip() and u_arch_tot > 0)):
+            if not u_archs:
+                st.caption("일치하는 아카이브가 없습니다.")
+            else:
+                for item in u_archs:
+                    st.markdown(
+                        f"**[{item['issue_tag']}] {item['query'][:60]}** "
+                        f"({item['status']} · {item['updated_at'][:10]})"
                     )
-                if item["risk_comment"]:
+                    st.caption(_extract_keyword_snippet(item.get("basic_comment", ""), ds_kw, radius=180))
+
+    # (2) 공시 상세 검색
+    elif ds_scope == "공시":
+        ds_f1, ds_f2, ds_f3, ds_f4 = st.columns([1.2, 1.3, 1.1, 0.9])
+        with ds_f1:
+            ds_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab5s_ty")
+        with ds_f2:
+            ds_period = st.selectbox("기간", ["전체 기간", "최근 1년", "최근 3년", "최근 5년", "최근 30일"], index=0, key="tab5s_period")
+        with ds_f3:
+            ds_watch = st.checkbox("이슈 공시만 보기", value=False, key="tab5s_watch")
+        with ds_f4:
+            ds_page = st.number_input("페이지 (30건/쪽)", min_value=1, value=1, step=1, key="tab5s_page")
+
+        ds_days_map = {"전체 기간": None, "최근 30일": 30, "최근 1년": 365, "최근 3년": 1095, "최근 5년": 1825}
+        ds_days = ds_days_map[ds_period]
+        ds_start = (datetime.now(KST) - timedelta(days=ds_days)).strftime("%Y%m%d") if ds_days is not None else ""
+        disc_rows_s, disc_tot_s = db.search_disclosures(
+            stock_code,
+            keyword=ds_kw,
+            pblntf_ty=ds_ty,
+            start_date=ds_start,
+            only_watch=ds_watch,
+            page=int(ds_page),
+            page_size=MAX_PAGE_SIZE,
+        )
+        st.caption(f"공시 검색 결과: 총 {disc_tot_s}건 (현재 페이지 {len(disc_rows_s)}건 · 최대 {MAX_PAGE_SIZE}건 제한)")
+        if not disc_rows_s:
+            st.info("조건에 일치하는 공시가 없습니다.")
+        else:
+            for d in disc_rows_s:
+                dt_raw = d["rcept_dt"]
+                dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                w_tag = f"[이슈·{d['watch_severity']}] " if d.get("is_issue_watch") else ""
+                with st.expander(f"{w_tag}[{dt_f}] [{d['pblntf_ty']}] {d['report_nm']}", expanded=False):
+                    st.markdown(f"**제출인:** {d['flr_nm'] or company_name} · **접수번호:** `{d['rcept_no']}`")
+                    if d.get("watch_reason"):
+                        st.warning(f"이슈 감시 사유: {d['watch_reason']}")
+                    if d.get("summary"):
+                        st.info(f"AI 1줄 요약: {d['summary']}")
+                    st.link_button("DART 원문 보기", d["dart_url"], use_container_width=True)
+
+    # (3) 사업보고서 주석 원문 검색
+    elif ds_scope == "사업보고서 주석":
+        dn_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab5s_note_page")
+        note_rows_s, note_tot_s = db.search_disclosure_notes(
+            stock_code,
+            keyword=ds_kw,
+            page=int(dn_page),
+            page_size=MAX_PAGE_SIZE,
+        )
+        st.caption(f"사업보고서 주석 검색 결과: 총 {note_tot_s}섹션 (현재 페이지 {len(note_rows_s)}섹션)")
+        if not note_rows_s:
+            st.info("일치하는 사업보고서 주석이 없습니다. 필요 시 [6. 데이터 업로드]에서 DART 동기화를 실행하세요.")
+        else:
+            for n in note_rows_s:
+                dt_raw = n["rcept_dt"]
+                dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                with st.expander(f"[{dt_f}] {n['report_nm']} — {n['section_title']}", expanded=False):
+                    if ds_kw.strip():
+                        st.info(_extract_keyword_snippet(n["content"], ds_kw, radius=240))
                     render_comment_card(
-                        title="3. 리스크 방어형",
-                        subtitle="비판·우려 대응",
-                        body=item["risk_comment"],
-                        variant="risk",
-                        copy_label="방어형 복사",
-                        copy_key=f"arch_risk_{aid}",
+                        title=f"{n['report_nm']} | {n['section_title']}",
+                        subtitle=f"접수일 {dt_f}",
+                        body=n["content"][:4000],
+                        variant="basic",
+                        copy_label="주석 본문 복사",
+                        copy_key=f"ds_note_copy_{n['id']}",
                     )
-                if item["checkpoints"]:
-                    st.markdown("**4. 리스크 관리 체크포인트**")
-                    st.markdown(item["checkpoints"])
-                if item["citations"]:
-                    st.markdown("**5. 인용 근거 및 출처**")
-                    st.markdown(item["citations"])
-                if item["followup_qa"]:
-                    st.markdown("**예상 후속 질문 Q&A**")
-                    st.text(item["followup_qa"])
 
-                act1, act2, act3 = st.columns(3)
-                with act1:
-                    pin_lbl = "고정 해제" if item["is_pinned"] else "상단 고정"
-                    if st.button(pin_lbl, key=f"arch_pin_{aid}", use_container_width=True):
-                        db.toggle_archive_pin(aid)
-                        sync_vault_after_mutation(f"toggle pin #{aid}")
-                        st.rerun()
-                with act2:
-                    next_status = "검토 초안" if item["status"] == "팀 공식 확정" else "팀 공식 확정"
-                    st_lbl = "초안 전환" if item["status"] == "팀 공식 확정" else "공식 확정 전환"
-                    if st.button(st_lbl, key=f"arch_status_{aid}", use_container_width=True):
-                        db.set_archive_status(aid, next_status)
-                        sync_vault_after_mutation(f"set status #{aid}")
-                        st.rerun()
-                with act3:
-                    if st.button("활용 기록 (+1)", key=f"arch_view_{aid}", use_container_width=True):
-                        db.increment_archive_view(aid)
-                        invalidate_session_archive_cache()
-                        st.rerun()
+    # (4) 재무제표 검색
+    elif ds_scope == "재무제표":
+        fin_rows_s = _filter_financials()
+        if not fin_rows_s:
+            st.info("조건에 일치하는 재무 데이터가 없습니다.")
+        else:
+            fin_df_s = pd.DataFrame(fin_rows_s)
+            piv_s = fin_df_s.pivot_table(
+                index="account_nm",
+                columns="period_label",
+                values="amount_display",
+                aggfunc="first",
+            ).fillna("-")
+            order_accts = ["매출액", "영업이익", "영업이익률(%)", "당기순이익", "자산총계", "부채총계", "자본총계", "부채비율(%)"]
+            existing_order = [a for a in order_accts if a in piv_s.index]
+            piv_s = piv_s.reindex(existing_order + [a for a in piv_s.index if a not in existing_order])
+            piv_s = piv_s[sorted(piv_s.columns, reverse=True)]
+            piv_s.index.name = "계정과목"
+            st.dataframe(piv_s, use_container_width=True)
 
-                edit_open = st.checkbox("이 답변 내용 직접 수정", key=f"arch_edit_chk_{aid}")
-                if edit_open:
-                    with st.form(f"arch_edit_form_{aid}"):
-                        e_query = st.text_area("질의 원문", value=item["query"], height="content")
-                        ec1, ec2, ec3 = st.columns(3)
-                        with ec1:
-                            e_tag = st.selectbox(
-                                "이슈 태그",
-                                ISSUE_TAGS,
-                                index=ISSUE_TAGS.index(item["issue_tag"]) if item["issue_tag"] in ISSUE_TAGS else 0,
-                            )
-                        with ec2:
-                            e_tone = st.selectbox(
-                                "기사 성향",
-                                TONE_OPTIONS,
-                                index=TONE_OPTIONS.index(item["tone"]) if item["tone"] in TONE_OPTIONS else 0,
-                            )
-                        with ec3:
-                            e_status = st.selectbox(
-                                "상태",
-                                ARCHIVE_STATUSES,
-                                index=ARCHIVE_STATUSES.index(item["status"]) if item["status"] in ARCHIVE_STATUSES else 0,
-                            )
-                        e_basic = st.text_area("1. 기본형", value=item["basic_comment"], height="content")
-                        e_short = st.text_area("2. 축약형", value=item["short_comment"], height="content")
-                        e_risk = st.text_area("3. 리스크 방어형", value=item["risk_comment"], height="content")
-                        e_check = st.text_area("4. 체크포인트", value=item["checkpoints"], height="content")
-                        e_cite = st.text_area("5. 인용 근거", value=item["citations"], height="content")
-                        e_fq = st.text_area("예상 후속 Q&A", value=item["followup_qa"], height="content")
-                        e_memo = st.text_input("메모", value=item["memo"])
-                        e_pin = st.checkbox("상단 고정", value=item["is_pinned"])
-                        e_save = st.form_submit_button("변경사항 암호화 저장", type="primary", use_container_width=True)
+    # (5) 업로드 자료 검색
+    elif ds_scope == "업로드 자료":
+        doc_types_all = ["전체", "보도자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"]
+        ds_doc_ty = st.selectbox("자료 유형", doc_types_all, key="tab5s_doc_ty")
+        matched_docs = _filter_ref_docs(ds_doc_ty)
+        st.caption(f"업로드 자료 검색 결과: 총 {len(matched_docs)}건 (최대 {MAX_PAGE_SIZE}건 표시)")
+        if not matched_docs:
+            st.info("조건에 일치하는 업로드 자료가 없습니다.")
+        else:
+            for rd in matched_docs[:MAX_PAGE_SIZE]:
+                with st.expander(f"[{rd['doc_type']}] {rd['title']} — {rd['uploaded_at'][:10]} ({rd['char_count']:,}자)", expanded=False):
+                    st.caption(f"파일명: {rd['filename']} · 등록일시: {rd['uploaded_at']}")
+                    if ds_kw.strip():
+                        st.info(_extract_keyword_snippet(rd.get("content", ""), ds_kw, radius=240))
+                    render_comment_card(
+                        title=rd["title"],
+                        subtitle=f"{rd['doc_type']} · {rd['filename']}",
+                        body=(rd.get("content", "") or "")[:4000],
+                        variant="basic",
+                        copy_label="자료 본문 복사",
+                        copy_key=f"ds_doc_copy_{rd['id']}",
+                    )
 
-                    if e_save:
-                        db.update_qa_archive(
-                            aid,
-                            crypto,
-                            query=e_query.strip(),
-                            issue_tag=e_tag,
-                            tone=e_tone,
-                            status=e_status,
-                            basic_comment=e_basic.strip(),
-                            short_comment=e_short.strip(),
-                            risk_comment=e_risk.strip(),
-                            checkpoints=e_check.strip(),
-                            citations=e_cite.strip(),
-                            followup_qa=e_fq.strip(),
-                            memo=e_memo.strip(),
-                            is_pinned=e_pin,
+    # (6) 아카이브 검색 및 관리
+    elif ds_scope == "아카이브":
+        with st.expander("AI 없이 수동 Q&A 직접 등록", expanded=False):
+            with st.form("manual_qa_create_form", clear_on_submit=True):
+                m_query = st.text_area("이슈 / 기자 질의 *", height="content")
+                mc1, mc2, mc3 = st.columns(3)
+                with mc1:
+                    m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag")
+                with mc2:
+                    m_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=1, key="m_tone")
+                with mc3:
+                    m_status = st.selectbox("상태", ARCHIVE_STATUSES, index=1, key="m_status")
+                m_basic = st.text_area("1. 기본형 코멘트 *", height="content")
+                m_short = st.text_area("2. 축약형 (단신·인용용)", height="content")
+                m_risk = st.text_area("3. 리스크 방어형", height="content")
+                m_check = st.text_area("4. 리스크 관리 체크포인트", height="content")
+                m_cite = st.text_area("5. 인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
+                m_memo = st.text_input("내부 메모")
+                m_pin = st.checkbox("상단 고정(Pin)", value=False)
+                m_submit = st.form_submit_button("수동 Q&A 암호화 등록", type="primary", use_container_width=True)
+
+            if m_submit:
+                if not m_query.strip() or not m_basic.strip():
+                    st.error("이슈와 1. 기본형 코멘트는 필수 입력 항목입니다.")
+                else:
+                    aid = db.add_qa_archive(
+                        crypto,
+                        query=m_query.strip(),
+                        issue_tag=m_tag,
+                        tone=m_tone,
+                        status=m_status,
+                        basic_comment=m_basic.strip(),
+                        short_comment=m_short.strip(),
+                        risk_comment=m_risk.strip(),
+                        checkpoints=m_check.strip(),
+                        citations=m_cite.strip(),
+                        followup_qa="",
+                        memo=m_memo.strip(),
+                        is_pinned=m_pin,
+                        author_role=current_role,
+                    )
+                    sync_vault_after_mutation(f"manual add archive #{aid}")
+                    st.success(f"수동 Q&A(#{aid})가 아카이브에 등록되었습니다.")
+                    st.rerun()
+
+        fc1, fc2, fc3 = st.columns(3)
+        with fc1:
+            f_tag = st.selectbox("이슈 태그", ["전체"] + ISSUE_TAGS, key="tab2_f_tag")
+        with fc2:
+            f_status = st.selectbox(
+                "상태 필터",
+                ["전체", "팀 공식 확정만", "자주 쓰는 답변(고정)"],
+                key="tab2_f_status",
+            )
+        with fc3:
+            f_tone = st.selectbox("기사 성향", ["전체"] + TONE_OPTIONS, key="tab2_f_tone")
+
+        fc4, fc5, fc6 = st.columns(3)
+        with fc4:
+            use_date_filter = st.checkbox("기간 필터 적용", value=False, key="tab2_use_dt")
+        with fc5:
+            f_sort = st.selectbox("정렬", ["최신순", "조회순"], key="tab2_sort")
+        with fc6:
+            arch_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab2_page")
+
+        f_start_str = ""
+        f_end_str = ""
+        if use_date_filter:
+            dc1, dc2 = st.columns(2)
+            with dc1:
+                dt_start = st.date_input("시작일", value=date.today() - timedelta(days=90), key="tab2_dt_start")
+                f_start_str = dt_start.strftime("%Y-%m-%d")
+            with dc2:
+                dt_end = st.date_input("종료일", value=date.today(), key="tab2_dt_end")
+                f_end_str = dt_end.strftime("%Y-%m-%d")
+
+        arch_items, arch_total = db.list_qa_archive_decrypted(
+            crypto,
+            issue_tag=f_tag,
+            status_filter=f_status,
+            tone=f_tone,
+            start_date=f_start_str,
+            end_date=f_end_str,
+            keyword=ds_kw,
+            sort_by=f_sort,
+            page=int(arch_page),
+            page_size=MAX_PAGE_SIZE,
+        )
+
+        st.caption(f"검색 결과: 총 {arch_total}건 (현재 페이지 {len(arch_items)}건 표시 · 최대 {MAX_PAGE_SIZE}건 제한)")
+
+        if not arch_items:
+            st.info("조건에 일치하는 저장된 답변이 없습니다.")
+        else:
+            for item in arch_items:
+                aid = item["id"]
+                badges: list[str] = []
+                if item["is_pinned"]:
+                    badges.append("[고정]")
+                badges.append("[공식 확정]" if item["status"] == "팀 공식 확정" else "[초안]")
+                header_text = (
+                    f"{' '.join(badges)} [{item['issue_tag']}] "
+                    f"{item['query'][:48]}{'...' if len(item['query']) > 48 else ''} "
+                    f"— {item['updated_at'][:10]} (조회 {item['view_count']})"
+                )
+
+                with st.expander(header_text, expanded=False):
+                    st.markdown(
+                        f"**질의 원문:** {item['query']}\n\n"
+                        f"**분류:** `{item['issue_tag']}` · `{item['tone']}` · `{item['status']}` · "
+                        f"최종 수정 `{item['updated_at']}` · 조회 `{item['view_count']}회`"
+                    )
+                    if item["memo"]:
+                        st.info(f"메모: {item['memo']}")
+
+                    render_comment_card(
+                        title="1. 기본형 코멘트",
+                        subtitle=item["status"],
+                        body=item["basic_comment"],
+                        variant="basic",
+                        copy_label="기본형 복사",
+                        copy_key=f"arch_basic_{aid}",
+                    )
+                    if item["short_comment"]:
+                        render_comment_card(
+                            title="2. 축약형 (단신·인용용)",
+                            subtitle="1~2문장",
+                            body=item["short_comment"],
+                            variant="short",
+                            copy_label="축약형 복사",
+                            copy_key=f"arch_short_{aid}",
                         )
-                        sync_vault_after_mutation(f"update archive #{aid}")
-                        st.success("수정 내용이 암호화 저장되었습니다.")
-                        st.rerun()
-
-                del_confirm = st.checkbox("삭제 확인 (체크 후 아래 삭제 버튼 활성화)", key=f"arch_del_chk_{aid}")
-                if del_confirm:
-                    if st.button("아카이브 영구 삭제 실행", key=f"arch_del_btn_{aid}", use_container_width=True):
-                        db.delete_qa_archive(aid)
-                        db.log_audit(
-                            event_type="ARCHIVE_DELETED",
-                            actor_role=current_role,
-                            success=True,
-                            detail=f"아카이브 #{aid} 삭제 (태그: {item['issue_tag']}, 상태: {item['status']})",
+                    if item["risk_comment"]:
+                        render_comment_card(
+                            title="3. 리스크 방어형",
+                            subtitle="비판·우려 대응",
+                            body=item["risk_comment"],
+                            variant="risk",
+                            copy_label="방어형 복사",
+                            copy_key=f"arch_risk_{aid}",
                         )
-                        sync_vault_after_mutation(f"delete archive #{aid}")
-                        st.warning(f"아카이브 #{aid}가 삭제되었습니다.")
-                        st.rerun()
+                    if item["checkpoints"]:
+                        st.markdown("**4. 리스크 관리 체크포인트**")
+                        st.markdown(item["checkpoints"])
+                    if item["citations"]:
+                        st.markdown("**5. 인용 근거 및 출처**")
+                        st.markdown(item["citations"])
+                    if item["followup_qa"]:
+                        st.markdown("**예상 후속 질문 Q&A**")
+                        st.text(item["followup_qa"])
+
+                    act1, act2, act3 = st.columns(3)
+                    with act1:
+                        pin_lbl = "고정 해제" if item["is_pinned"] else "상단 고정"
+                        if st.button(pin_lbl, key=f"arch_pin_{aid}", use_container_width=True):
+                            db.toggle_archive_pin(aid)
+                            sync_vault_after_mutation(f"toggle pin #{aid}")
+                            st.rerun()
+                    with act2:
+                        next_status = "검토 초안" if item["status"] == "팀 공식 확정" else "팀 공식 확정"
+                        st_lbl = "초안 전환" if item["status"] == "팀 공식 확정" else "공식 확정 전환"
+                        if st.button(st_lbl, key=f"arch_status_{aid}", use_container_width=True):
+                            db.set_archive_status(aid, next_status)
+                            sync_vault_after_mutation(f"set status #{aid}")
+                            st.rerun()
+                    with act3:
+                        if st.button("활용 기록 (+1)", key=f"arch_view_{aid}", use_container_width=True):
+                            db.increment_archive_view(aid)
+                            invalidate_session_archive_cache()
+                            st.rerun()
+
+                    edit_open = st.checkbox("이 답변 내용 직접 수정", key=f"arch_edit_chk_{aid}")
+                    if edit_open:
+                        with st.form(f"arch_edit_form_{aid}"):
+                            e_query = st.text_area("질의 원문", value=item["query"], height="content")
+                            ec1, ec2, ec3 = st.columns(3)
+                            with ec1:
+                                e_tag = st.selectbox(
+                                    "이슈 태그",
+                                    ISSUE_TAGS,
+                                    index=ISSUE_TAGS.index(item["issue_tag"]) if item["issue_tag"] in ISSUE_TAGS else 0,
+                                )
+                            with ec2:
+                                e_tone = st.selectbox(
+                                    "기사 성향",
+                                    TONE_OPTIONS,
+                                    index=TONE_OPTIONS.index(item["tone"]) if item["tone"] in TONE_OPTIONS else 0,
+                                )
+                            with ec3:
+                                e_status = st.selectbox(
+                                    "상태",
+                                    ARCHIVE_STATUSES,
+                                    index=ARCHIVE_STATUSES.index(item["status"]) if item["status"] in ARCHIVE_STATUSES else 0,
+                                )
+                            e_basic = st.text_area("1. 기본형", value=item["basic_comment"], height="content")
+                            e_short = st.text_area("2. 축약형", value=item["short_comment"], height="content")
+                            e_risk = st.text_area("3. 리스크 방어형", value=item["risk_comment"], height="content")
+                            e_check = st.text_area("4. 체크포인트", value=item["checkpoints"], height="content")
+                            e_cite = st.text_area("5. 인용 근거", value=item["citations"], height="content")
+                            e_fq = st.text_area("예상 후속 Q&A", value=item["followup_qa"], height="content")
+                            e_memo = st.text_input("메모", value=item["memo"])
+                            e_pin = st.checkbox("상단 고정", value=item["is_pinned"])
+                            e_save = st.form_submit_button("변경사항 암호화 저장", type="primary", use_container_width=True)
+
+                        if e_save:
+                            db.update_qa_archive(
+                                aid,
+                                crypto,
+                                query=e_query.strip(),
+                                issue_tag=e_tag,
+                                tone=e_tone,
+                                status=e_status,
+                                basic_comment=e_basic.strip(),
+                                short_comment=e_short.strip(),
+                                risk_comment=e_risk.strip(),
+                                checkpoints=e_check.strip(),
+                                citations=e_cite.strip(),
+                                followup_qa=e_fq.strip(),
+                                memo=e_memo.strip(),
+                                is_pinned=e_pin,
+                            )
+                            sync_vault_after_mutation(f"update archive #{aid}")
+                            st.success("수정 내용이 암호화 저장되었습니다.")
+                            st.rerun()
+
+                    del_confirm = st.checkbox("삭제 확인 (체크 후 아래 삭제 버튼 활성화)", key=f"arch_del_chk_{aid}")
+                    if del_confirm:
+                        if st.button("아카이브 영구 삭제 실행", key=f"arch_del_btn_{aid}", use_container_width=True):
+                            db.delete_qa_archive(aid)
+                            db.log_audit(
+                                event_type="ARCHIVE_DELETED",
+                                actor_role=current_role,
+                                success=True,
+                                detail=f"아카이브 #{aid} 삭제 (태그: {item['issue_tag']}, 상태: {item['status']})",
+                            )
+                            sync_vault_after_mutation(f"delete archive #{aid}")
+                            st.warning(f"아카이브 #{aid}가 삭제되었습니다.")
+                            st.rerun()
 
 
 # ======================================================================

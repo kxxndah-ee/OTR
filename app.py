@@ -88,11 +88,11 @@ if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
 if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon":
     _config_mod = importlib.reload(_config_mod)
-if not hasattr(_database_mod.OTRDatabase, "get_disclosure_notes_for_cache"):
+if not hasattr(_database_mod.OTRDatabase, "get_contract_and_lawsuit_disclosures"):
     _database_mod = importlib.reload(_database_mod)
-if not hasattr(_dart_client_mod, "get_public_dart_cache_meta"):
+if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
     _dart_client_mod = importlib.reload(_dart_client_mod)
-if not hasattr(_retriever_mod, "deduplicate_disclosures_prefer_latest"):
+if not hasattr(_retriever_mod, "extract_filing_identity_meta"):
     _retriever_mod = importlib.reload(_retriever_mod)
 if not hasattr(_ai_engine_mod.PREngine, "analyze_top20_industry_trends"):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
@@ -2908,13 +2908,24 @@ with tab_db:
                 else:
                     st.error(rep_full.message)
     with sb3:
-        if st.button("사업보고서 주석 추가 수집", use_container_width=True, key="tab5_notes_btn"):
+        if st.button("사업보고서 주석·계약 본문 수집", use_container_width=True, key="tab5_notes_btn"):
             if not secrets.dart_api_key:
                 st.error("DART_API_KEY가 설정되지 않았습니다.")
             else:
-                with st.spinner("최근 사업보고서·반기·분기보고서 주석(Notes) 원문을 수집하는 중..."):
+                with st.spinner("최근 사업보고서 본문·주석 및 전체 기간 단일판매·소송 본문을 수집하는 중..."):
                     added_n = dart_client.sync_periodic_notes(db, stock_code, max_reports=6)
-                st.success(f"사업보고서 주석·원문 {added_n}섹션을 추가 저장했습니다. (누적 {db.count_disclosure_notes(stock_code)}섹션)")
+                    added_cl, rem_cl = dart_client.sync_all_contract_and_lawsuit_notes(
+                        db,
+                        stock_code,
+                        max_batch=80,
+                        time_budget_sec=90.0,
+                    )
+                st.success(
+                    f"사업보고서 본문·주석 {added_n}섹션, 단일판매·소송 본문 {added_cl}건을 추가 저장했습니다. "
+                    f"(누적 {db.count_disclosure_notes(stock_code)}섹션"
+                    + (f", 미수집 잔여 {rem_cl}건 — 다시 누르시면 이어서 수집" if rem_cl > 0 else ", 전체 수집 완료")
+                    + ")"
+                )
                 st.rerun()
 
     st.divider()

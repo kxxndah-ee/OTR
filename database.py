@@ -755,10 +755,10 @@ class OTRDatabase:
     def get_disclosure_notes_for_cache(
         self,
         stock_code: str,
-        limit: int = 250,
+        limit: int = 650,
     ) -> list[dict[str, Any]]:
-        """공개 DART 캐시 저장용(내부 동기화 전용)으로 최근 사업보고서 본문·주석 섹션을 조회합니다."""
-        safe_lim = max(1, min(400, int(limit)))
+        """공개 DART 캐시 저장용(내부 동기화 전용)으로 최근 사업보고서 본문·주석 및 단일판매·소송 전체 원문을 조회합니다."""
+        safe_lim = max(1, min(900, int(limit)))
         with self._connect() as conn:
             rows = conn.execute(
                 """
@@ -769,6 +769,26 @@ class OTRDatabase:
                 LIMIT ?
                 """,
                 (stock_code, safe_lim),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_contract_and_lawsuit_disclosures(self, stock_code: str) -> list[dict[str, Any]]:
+        """전체 기간 단일판매·공급계약체결 및 소송·판결 공시 목록을 최신순으로 조회합니다 (본문 일괄 수집용)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT rcept_no, stock_code, report_nm, rcept_dt, pblntf_ty
+                FROM disclosures
+                WHERE stock_code = ?
+                  AND (
+                      report_nm LIKE '%단일판매%'
+                      OR report_nm LIKE '%공급계약%'
+                      OR report_nm LIKE '%소송%'
+                      OR report_nm LIKE '%판결%'
+                  )
+                ORDER BY rcept_dt DESC, rcept_no DESC
+                """,
+                (stock_code,),
             ).fetchall()
         return [dict(r) for r in rows]
 

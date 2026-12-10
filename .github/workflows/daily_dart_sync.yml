@@ -14,7 +14,7 @@ permissions:
 jobs:
   sync-dart:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

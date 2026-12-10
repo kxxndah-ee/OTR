@@ -82,6 +82,18 @@ def main() -> int:
     if not report.ok:
         return 1
 
+    # 전체 기간 단일판매·공급계약체결 및 소송·판결 본문 일괄·증분 백필 (이미 수집된 건은 자동 건너뜀)
+    try:
+        added_cl, remain_cl = dart.sync_all_contract_and_lawsuit_notes(
+            db,
+            stock_code=stock_code,
+            max_batch=260,
+            time_budget_sec=260.0,
+        )
+        print(f"[OTR auto_sync] 단일판매·소송 본문 수집: 신규 {added_cl}건 저장 (잔여 {remain_cl}건)")
+    except Exception as exc:
+        print(f"[OTR auto_sync] 단일판매·소송 본문 수집 건너뜀: {exc}")
+
     # 4대 매체(더벨·딜사이트·한국경제·매일경제) 최신 공개 기사 헤드라인 수집
     try:
         articles, src_label = fetch_target_media_articles(company_name, max_per_outlet=8)

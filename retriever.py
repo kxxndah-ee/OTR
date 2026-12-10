@@ -226,49 +226,151 @@ def _normalize_disclosure_base_key(report_nm: str) -> str:
     return cleaned
 
 
+def _norm_entity_key(text: str) -> str:
+    return re.sub(r"[\sㆍ·,()\[\]\-·\"']+", "", (text or "")).lower()[:80]
+
+
+def extract_filing_identity_meta(content: str, report_nm: str = "") -> dict[str, str]:
+    """
+    Open DART 공시 본문에서 동일 건(원공시 ↔ 기재정정) 판별용 핵심 식별자를 추출합니다.
+    - prev_submit_dt: 정정공시 상단의 '정정관련 공시서류제출일' (YYYYMMDD)
+    - contract_name: 단일판매·공급계약체결의 '체결계약명' / '공사명' / '판매·공급계약 내용'
+    - contract_dt: '계약(수주)일자' (YYYYMMDD)
+    - case_id: 소송 공시의 '사건번호' 또는 '사건의 명칭(사건명)'
+    """
+    if not content:
+        return {"prev_submit_dt": "", "contract_name": "", "contract_dt": "", "case_id": ""}
+
+    # 줄바꿈·과도한 공백을 단일 줄바꿈으로 정리
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in content.splitlines()]
+    lines = [ln for ln in lines if ln]
+
+    def _find_after_label(patterns: list[str], max_lookahead: int = 3) -> str:
+        for i, ln in enumerate(lines):
+            low = ln.lower()
+            for pat in patterns:
+                if pat.lower() in low:
+                    # 같은 줄에 콜론(:) 뒤에 값이 있는 경우
+                    m_inline = re.search(re.escape(pat) + r"\s*[:：]\s*(.+)", ln, flags=re.I)
+                    if m_inline and m_inline.group(1).strip() not in ("-", ""):
+                        return m_inline.group(1).strip()
+                    # 다음 비어있지 않은 줄에 값이 있는 표준 DART 표 형식
+                    for j in range(1, max_lookahead + 1):
+                        if i + j < len(lines):
+                            cand = lines[i + j].strip()
+                            if cand and cand not in ("-", ":", "ㆍ"):
+                                return cand
+        return ""
+
+    raw_prev_dt = _find_after_label(["정정관련 공시서류제출일", "정정관련 공시서류 제출일", "최초 공시일"])
+    m_pdt = re.search(r"(19|20)\d{2}[\-\.\s/년]*(\d{1,2})[\-\.\s/월]*(\d{1,2})", raw_prev_dt)
+    prev_submit_dt = f"{m_pdt.group(0)[:4]}{int(m_pdt.group(2)):02d}{int(m_pdt.group(3)):02d}" if m_pdt else ""
+
+    contract_name = _find_after_label(
+        ["체결계약명", "판매ㆍ공급계약 내용", "판매·공급계약 내용", "공사명", "계약명"]
+    )
+    if contract_name and len(contract_name) > 120:
+        contract_name = contract_name[:120]
+
+    raw_cdt = _find_after_label(["계약(수주)일자", "계약일자", "수주일자"])
+    m_cdt = re.search(r"(19|20)\d{2}[\-\.\s/년]*(\d{1,2})[\-\.\s/월]*(\d{1,2})", raw_cdt)
+    contract_dt = f"{m_cdt.group(0)[:4]}{int(m_cdt.group(2)):02d}{int(m_cdt.group(3)):02d}" if m_cdt else ""
+
+    case_id = ""
+    if any(k in (report_nm or "") for k in ("소송", "판결")):
+        case_id = _find_after_label(["사건번호", "사건의 명칭", "사건명"])
+        if case_id and len(case_id) > 120:
+            case_id = case_id[:120]
+
+    return {
+        "prev_submit_dt": prev_submit_dt,
+        "contract_name": contract_name,
+        "contract_dt": contract_dt,
+        "case_id": case_id,
+    }
+
+
 def deduplicate_disclosures_prefer_latest(
     disclosures: list[dict[str, Any]],
     limit: int = 5,
+    notes_by_rcept: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """
-    동일 공시(사업보고서·반기·분기보고서, 소송, 단일판매·공급계약체결 등)에서
-    접수일·접수번호가 가장 최신인 [기재정정] 버전을 우선 선택하고 구버전 중복을 제거합니다.
+    동일 공시(사업보고서·반기·분기보고서, 단일판매·공급계약체결, 소송 등)에서
+    본문의 체결계약명·사건명·정정관련 공시서류제출일과 공시명을 함께 대조해
+    접수일·접수번호가 가장 최신인 [기재정정] 버전만 남기고 구버전 중복을 제거합니다.
     """
     if not disclosures:
         return []
-    # 최신 접수일·접수번호 우선 정렬
     ordered = sorted(
         disclosures,
         key=lambda d: (str(d.get("rcept_dt", "")), str(d.get("rcept_no", ""))),
         reverse=True,
     )
+    notes_map = notes_by_rcept or {}
+
     deduped: list[dict[str, Any]] = []
     seen_periodic_keys: set[str] = set()
-    seen_exact_base_same_year: set[tuple[str, str]] = set()
+    seen_contract_keys: set[str] = set()
+    seen_case_keys: set[str] = set()
+    superseded_base_dates: set[tuple[str, str]] = set()
+    seen_fallback_base_year: set[tuple[str, str]] = set()
 
     for d in ordered:
         nm = str(d.get("report_nm", ""))
         base = _normalize_disclosure_base_key(nm)
         rcept_dt = str(d.get("rcept_dt", ""))
+        rcept_no = str(d.get("rcept_no", ""))
         yr = rcept_dt[:4]
 
-        # 1) 정기보고서(사업/반기/분기보고서): 동일 결산기(예: 사업보고서2025.12)는 최신 기재정정 1건만 유지
+        # 정정 체인에서 이미 더 최신 정정공시가 대체(supersede)한 과거 제출일 공시면 제외
+        if (base, rcept_dt) in superseded_base_dates:
+            continue
+
+        body_text = notes_map.get(rcept_no, "")
+        meta = extract_filing_identity_meta(body_text, nm) if body_text else {
+            "prev_submit_dt": "",
+            "contract_name": "",
+            "contract_dt": "",
+            "case_id": "",
+        }
+        if meta["prev_submit_dt"]:
+            superseded_base_dates.add((base, meta["prev_submit_dt"]))
+
+        # 1) 정기보고서(사업/반기/분기보고서): 동일 결산기 최신 1건만 유지
         if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
             if base in seen_periodic_keys:
                 continue
             seen_periodic_keys.add(base)
-        # 2) 소송·제재·잠정실적·채무보증 등: 동일 연도·동일 제목 공시 중 최신 정정건 우선 유지
-        elif any(k in nm for k in ("소송", "판결", "손익구조", "잠정", "영업정지", "행정처분", "과징금")):
+
+        # 2) 단일판매·공급계약체결: 체결계약명(본문 파싱) 기준 동일 계약 최신 1건만 유지
+        #    (같은 날짜에 서로 다른 2개 공사가 올라와도 계약명이 다르면 둘 다 보존)
+        elif any(k in nm for k in ("단일판매", "공급계약")):
+            cname_key = _norm_entity_key(meta["contract_name"])
+            if cname_key:
+                if cname_key in seen_contract_keys:
+                    continue
+                seen_contract_keys.add(cname_key)
+
+        # 3) 소송·판결: 사건번호/사건명 기준 동일 소송 최신 1건만 유지
+        elif any(k in nm for k in ("소송", "판결")):
+            case_key = _norm_entity_key(meta["case_id"])
+            if case_key:
+                if case_key in seen_case_keys:
+                    continue
+                seen_case_keys.add(case_key)
+            else:
+                key_sy = (base, yr)
+                if key_sy in seen_fallback_base_year:
+                    continue
+                seen_fallback_base_year.add(key_sy)
+
+        # 4) 잠정실적·손익구조·행정처분 등: 동일 연도·동일 공시명 최신 1건 유지
+        elif any(k in nm for k in ("손익구조", "잠정", "영업정지", "행정처분", "과징금")):
             key_sy = (base, yr)
-            if key_sy in seen_exact_base_same_year:
+            if key_sy in seen_fallback_base_year:
                 continue
-            seen_exact_base_same_year.add(key_sy)
-        # 3) 단일판매·공급계약체결 등: 동일 날짜·동일 제목 중복 시 최신 접수번호 우선 유지
-        else:
-            key_sd = (base, rcept_dt)
-            if key_sd in seen_exact_base_same_year:
-                continue
-            seen_exact_base_same_year.add(key_sd)
+            seen_fallback_base_year.add(key_sy)
 
         deduped.append(d)
         if len(deduped) >= limit:
@@ -281,8 +383,8 @@ def deduplicate_notes_prefer_latest(
     limit: int = 8,
 ) -> list[dict[str, Any]]:
     """
-    사업보고서·반기·분기보고서 주석/본문 및 공시 원문에서 동일 보고서·동일 섹션의
-    최신 기재정정 버전만 남기고 과거 원공시 중복 섹션을 제거합니다.
+    사업보고서 본문·주석 및 단일판매·소송 원문에서
+    동일 보고서·동일 계약명·동일 소송사건·정정 체인의 최신 [기재정정] 버전만 남기고 구버전을 제거합니다.
     """
     if not notes:
         return []
@@ -292,14 +394,48 @@ def deduplicate_notes_prefer_latest(
         reverse=True,
     )
     kept: list[dict[str, Any]] = []
-    seen_keys: set[tuple[str, str]] = set()
+    seen_periodic_sec: set[tuple[str, str]] = set()
+    seen_contract_keys: set[str] = set()
+    seen_case_keys: set[str] = set()
+    superseded_base_dates: set[tuple[str, str]] = set()
+
     for n in ordered:
-        base_rep = _normalize_disclosure_base_key(str(n.get("report_nm", "")))
+        nm = str(n.get("report_nm", ""))
+        base_rep = _normalize_disclosure_base_key(nm)
+        rcept_dt = str(n.get("rcept_dt", ""))
         sec = str(n.get("section_title", "")).strip()
-        k = (base_rep, sec)
-        if k in seen_keys:
+        content = str(n.get("content", ""))
+
+        if (base_rep, rcept_dt) in superseded_base_dates:
             continue
-        seen_keys.add(k)
+
+        if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
+            k = (base_rep, sec)
+            if k in seen_periodic_sec:
+                continue
+            seen_periodic_sec.add(k)
+        elif any(k in nm for k in ("단일판매", "공급계약", "소송", "판결")):
+            meta = extract_filing_identity_meta(content, nm)
+            if meta["prev_submit_dt"]:
+                superseded_base_dates.add((base_rep, meta["prev_submit_dt"]))
+            if any(k in nm for k in ("단일판매", "공급계약")):
+                ck = _norm_entity_key(meta["contract_name"])
+                if ck:
+                    if ck in seen_contract_keys:
+                        continue
+                    seen_contract_keys.add(ck)
+            else:
+                sk = _norm_entity_key(meta["case_id"])
+                if sk:
+                    if sk in seen_case_keys:
+                        continue
+                    seen_case_keys.add(sk)
+        else:
+            k = (base_rep, sec)
+            if k in seen_periodic_sec:
+                continue
+            seen_periodic_sec.add(k)
+
         kept.append(n)
         if len(kept) >= limit:
             break
@@ -328,21 +464,32 @@ def build_selective_context(
     ref_limit = 2 if compact_mode else 4
     snippet_chars = 400 if compact_mode else 850
 
-    # 1) 관련 공시 선별 (동일 건은 최신 [기재정정] 공시 우선 채택)
+    # 1) 관련 공시 선별 (본문 체결계약명·사건명·정정관련 공시서류제출일까지 대조해 최신 [기재정정] 우선 채택)
     raw_disclosures = db.get_disclosures_for_retrieval(
         stock_code=stock_code,
         keywords=analysis.keywords,
         years=analysis.years,
-        limit=min(15, disc_limit * 3),
+        limit=min(20, disc_limit * 4),
     )
-    disclosures = deduplicate_disclosures_prefer_latest(raw_disclosures, limit=disc_limit)
+    notes_by_rcept: dict[str, str] = {}
+    for rd in raw_disclosures:
+        rno = str(rd.get("rcept_no", ""))
+        if rno:
+            nlist = db.get_disclosure_notes_by_rcept(rno)
+            if nlist:
+                notes_by_rcept[rno] = str(nlist[0].get("content", ""))
+    disclosures = deduplicate_disclosures_prefer_latest(
+        raw_disclosures,
+        limit=disc_limit,
+        notes_by_rcept=notes_by_rcept,
+    )
 
-    # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별 (동일 보고서는 최신 기재정정 우선)
+    # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별 (동일 계약/소송/보고서는 최신 기재정정 우선)
     raw_notes_all = db.search_disclosure_notes_for_retrieval(
         stock_code=stock_code,
         keywords=analysis.keywords,
         years=analysis.years,
-        limit=min(24, note_limit * 3),
+        limit=min(30, note_limit * 4),
     )
     raw_notes = deduplicate_notes_prefer_latest(raw_notes_all, limit=note_limit)
     disclosure_notes: list[dict[str, Any]] = [

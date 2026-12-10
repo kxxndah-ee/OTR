@@ -610,7 +610,7 @@ def run_all_tests() -> None:
 
         # 9-5. 동일 공시 최신 기재정정 우선 선택 및 시공능력평가 20위 목록 검증
         from media_study import TOP20_CONSTRUCTORS_2026
-        from retriever import deduplicate_disclosures_prefer_latest
+        from retriever import deduplicate_disclosures_prefer_latest, extract_filing_identity_meta
 
         assert len(TOP20_CONSTRUCTORS_2026) == 20
         dup_test = [
@@ -618,12 +618,25 @@ def run_all_tests() -> None:
             {"rcept_dt": "20260410", "rcept_no": "20260410000002", "report_nm": "[기재정정]사업보고서 (2025.12)"},
             {"rcept_dt": "20260501", "rcept_no": "20260501000001", "report_nm": "소송등의제기ㆍ신청"},
             {"rcept_dt": "20260815", "rcept_no": "20260815000005", "report_nm": "[기재정정]소송등의제기ㆍ신청"},
+            {"rcept_dt": "20260508", "rcept_no": "20260508000010", "report_nm": "단일판매ㆍ공급계약체결"},
+            {"rcept_dt": "20261209", "rcept_no": "20261209800001", "report_nm": "[기재정정]단일판매ㆍ공급계약체결"},
+            {"rcept_dt": "20261209", "rcept_no": "20261209800531", "report_nm": "[기재정정]단일판매ㆍ공급계약체결"},
         ]
-        dedup_out = deduplicate_disclosures_prefer_latest(dup_test, limit=5)
-        dedup_names = [d["report_nm"] for d in dedup_out]
-        assert len(dedup_out) == 2
-        assert "[기재정정]사업보고서 (2025.12)" in dedup_names
-        assert "[기재정정]소송등의제기ㆍ신청" in dedup_names
+        notes_map_test = {
+            "20260508000010": "- 체결계약명\n평택 고덕 공공폐수처리시설4단계 건설공사\n7. 계약(수주)일자\n2023-07-11",
+            "20261209800001": "2. 정정관련 공시서류제출일\n2026-05-08\n- 체결계약명\n평택 고덕 공공폐수처리시설4단계 건설공사",
+            "20261209800531": "2. 정정관련 공시서류제출일\n2025-12-05\n- 체결계약명\n국회대로 지하차도 건설공사 1공구",
+        }
+        meta_chk = extract_filing_identity_meta(notes_map_test["20261209800001"], "[기재정정]단일판매ㆍ공급계약체결")
+        assert meta_chk["prev_submit_dt"] == "20260508" and "평택 고덕" in meta_chk["contract_name"]
+
+        dedup_out = deduplicate_disclosures_prefer_latest(dup_test, limit=10, notes_by_rcept=notes_map_test)
+        dedup_rnos = [d["rcept_no"] for d in dedup_out]
+        assert "20260410000002" in dedup_rnos and "20260320000001" not in dedup_rnos
+        assert "20260815000005" in dedup_rnos and "20260501000001" not in dedup_rnos
+        # 같은 날(20261209) 서로 다른 계약 2건은 모두 유지되고, 구버전(20260508)은 자동 제외
+        assert "20261209800001" in dedup_rnos and "20261209800531" in dedup_rnos
+        assert "20260508000010" not in dedup_rnos
 
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re

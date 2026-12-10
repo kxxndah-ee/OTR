@@ -184,8 +184,8 @@ def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
     ]
     financials = db.get_financials(stock_code)
     media_articles = db.list_media_articles(stock_code, limit=30)
-    # 최근 사업보고서·반기·분기보고서 본문(사업의 내용) 및 주석 전문을 공개 캐시에 포함 (최대 250섹션)
-    notes_rows = db.get_disclosure_notes_for_cache(stock_code, limit=250)
+    # 최근 사업보고서·반기·분기보고서 본문/주석 및 전체 기간 단일판매·공급계약체결·소송 본문을 공개 캐시에 포함
+    notes_rows = db.get_disclosure_notes_for_cache(stock_code, limit=650)
     payload = {
         "stock_code": stock_code,
         "company_name": company_name,
@@ -371,8 +371,19 @@ def extract_report_note_sections(xml_texts: list[str], report_nm: str) -> list[t
 
     is_periodic = any(k in report_nm for k in ("사업보고서", "반기보고서", "분기보고서"))
     if not is_periodic:
-        # 단일판매·공급계약체결 등 일반 핵심 공시는 원문 전체(최대 12,000자) 보관
-        return [("공시 원문 전체", full_plain[:12_000])]
+        # 불필요한 연속 빈 줄 정리 (단일판매·공급계약체결·소송 원문을 깔끔하고 가볍게 보관)
+        compact_lines = [re.sub(r"\s+", " ", ln).strip() for ln in full_plain.splitlines()]
+        compact_plain = "\n".join(ln for ln in compact_lines if ln)
+        from retriever import extract_filing_identity_meta
+
+        meta = extract_filing_identity_meta(compact_plain, report_nm)
+        if any(k in report_nm for k in ("단일판매", "공급계약")) and meta.get("contract_name"):
+            sec_lbl = f"계약 원문 | {meta['contract_name'][:60]}"
+        elif any(k in report_nm for k in ("소송", "판결")) and meta.get("case_id"):
+            sec_lbl = f"소송 원문 | {meta['case_id'][:60]}"
+        else:
+            sec_lbl = "공시 원문 전체"
+        return [(sec_lbl, compact_plain[:10_000])]
 
     sections: list[tuple[str, str]] = []
 
@@ -562,6 +573,60 @@ class DartClient:
             saved_sections_total += saved
             processed_reports += 1
         return saved_sections_total
+
+    def sync_all_contract_and_lawsuit_notes(
+        self,
+        db: OTRDatabase,
+        stock_code: str,
+        max_batch: int = 260,
+        time_budget_sec: float = 240.0,
+    ) -> tuple[int, int]:
+        """
+        전체 기간(1999~현재) 단일판매·공급계약체결 및 소송·판결 공시의 본문 전체를
+        Open DART에서 증분 수집합니다. (이미 저장된 접수번호는 건너뛰어 재실행 시 초고속 동작)
+        반환: (이번에 신규 저장된 건수, 아직 미수집 잔여 건수)
+        """
+        import time as _time
+
+        if not self.api_key:
+            return 0, 0
+        targets = db.get_contract_and_lawsuit_disclosures(stock_code)
+        missing: list[dict[str, Any]] = []
+        for d in targets:
+            rno = d["rcept_no"]
+            existing = db.get_disclosure_notes_by_rcept(rno)
+            if existing:
+                # 구버전 라벨("공시 원문 전체")만 있고 계약명/사건명 라벨이 없는 극소수 최신건은 그대로 유지 가능
+                continue
+            missing.append(d)
+
+        if not missing:
+            return 0, 0
+
+        started = _time.monotonic()
+        saved_count = 0
+        for idx, d in enumerate(missing):
+            if idx >= max_batch:
+                break
+            if (_time.monotonic() - started) >= time_budget_sec:
+                break
+            rno = d["rcept_no"]
+            xml_docs = self._fetch_raw_xml_docs(rno)
+            if not xml_docs:
+                continue
+            sections = extract_report_note_sections(xml_docs, d["report_nm"])
+            if sections:
+                db.upsert_disclosure_notes(
+                    rcept_no=rno,
+                    stock_code=stock_code,
+                    report_nm=d["report_nm"],
+                    rcept_dt=d["rcept_dt"],
+                    sections=sections,
+                )
+                saved_count += 1
+
+        remaining = max(0, len(missing) - saved_count)
+        return saved_count, remaining
 
     def fetch_disclosure_excerpt(
         self,

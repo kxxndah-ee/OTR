@@ -22,7 +22,11 @@ from config import DEFAULT_COMPANY_NAME, DEFAULT_STOCK_CODE, load_secrets
 from cost_tracker import CostTracker
 from dart_client import DartClient, load_public_dart_cache, save_public_dart_cache
 from database import KST, OTRDatabase
-from media_study import build_media_study_context, fetch_target_media_articles
+from media_study import (
+    build_media_study_context,
+    fetch_peer_similar_issues,
+    fetch_target_media_articles,
+)
 
 
 def main() -> int:
@@ -119,14 +123,39 @@ def main() -> int:
                     if db.get_disclosure_briefing(crypto, rno) is not None:
                         continue
                     excerpt = dart.fetch_disclosure_excerpt(rno, d["report_nm"], db=db)
+                    try:
+                        peer_arts, peer_topics = fetch_peer_similar_issues(
+                            title=d["report_nm"],
+                            doc_type=d.get("pblntf_ty", ""),
+                            excerpt_text=excerpt,
+                            company_name=company_name,
+                            max_per_outlet=2,
+                            max_total=10,
+                        )
+                    except Exception:
+                        peer_arts, peer_topics = [], []
                     br_res, _ = engine.generate_disclosure_briefing_and_qa(
                         disclosure=d,
                         disclosure_excerpt=excerpt,
                         financials=fin_rows,
                         media_study_context=media_ctx,
                         guidelines=guidelines,
+                        peer_similar_articles=peer_arts,
+                        peer_topic_labels=peer_topics,
                         actor_role="system",
                     )
+                    combined_issues = list(br_res.get("key_issues", []))
+                    for pc in br_res.get("peer_comparison", []):
+                        if pc and str(pc).strip():
+                            combined_issues.append(f"[타사사례] {str(pc).strip()}")
+                    for art in peer_arts[:8]:
+                        dt = art.get("published_at") or "-"
+                        outlet = art.get("outlet") or "매체"
+                        atitle = art.get("title") or ""
+                        aurl = art.get("url") or ""
+                        if atitle:
+                            line = f"[{dt} | {outlet}] [{atitle}]({aurl})" if aurl.startswith("http") else f"[{dt} | {outlet}] {atitle}"
+                            combined_issues.append(f"[타사기사] {line}")
                     db.save_disclosure_briefing(
                         crypto,
                         rcept_no=rno,
@@ -135,7 +164,7 @@ def main() -> int:
                         rcept_dt=d["rcept_dt"],
                         risk_level=br_res.get("risk_level", "중간"),
                         briefing=br_res.get("briefing_summary", ""),
-                        issues_list=br_res.get("key_issues", []),
+                        issues_list=combined_issues,
                         qa_items=br_res.get("expected_qa", []),
                     )
                     created += 1

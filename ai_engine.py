@@ -70,9 +70,13 @@ class FollowupQAResultSchema(BaseModel):
 
 class DisclosureBriefingSchema(BaseModel):
     risk_level: Literal["높음", "중간", "낮음"] = Field(description="더벨·딜사이트·한국경제·매일경제 등 언론 질의·이슈화 위험도")
-    briefing_summary: str = Field(description="홍보팀 내부 공유용 핵심 팩트 브리핑 (3~5문장)")
-    key_issues: list[str] = Field(description="더벨·딜사이트·한국경제·매일경제 시각에서 문제가 되거나 기자 질의가 집중될 수 있는 쟁점 3~5개")
-    expected_qa: list[FollowupQAItemSchema] = Field(description="기자 예상 질의 및 팩트 기반 권장 답변 Q&A 3~5건")
+    briefing_summary: str = Field(description="홍보팀 내부 공유용 핵심 팩트 브리핑 — 언론 관심 포인트와 문제 소지 요약 (3~5문장)")
+    key_issues: list[str] = Field(description="언론에서 관심을 가질 포인트 또는 문제가 되어 기자 질의가 집중될 수 있는 쟁점 3~5개")
+    peer_comparison: list[str] = Field(
+        default_factory=list,
+        description="제공된 더벨·딜사이트·한국경제·매일경제 타사 유사 이슈 기사를 근거로, 타사 사례에서 언론이 문제 삼았던 각도와 당사 시사점 2~4개 (제공된 기사 외 허위 사례 창작 금지)",
+    )
+    expected_qa: list[FollowupQAItemSchema] = Field(description="타사 유사 이슈 보도 패턴을 반영한 기자 예상 질의 및 팩트 기반 권장 답변 Q&A 3~5건")
 
 
 class PressReleaseSchema(BaseModel):
@@ -436,12 +440,16 @@ class PREngine:
         financials: list[dict[str, Any]],
         media_study_context: str,
         guidelines: dict[str, str],
+        peer_similar_articles: list[dict[str, Any]] | None = None,
+        peer_topic_labels: list[str] | None = None,
         actor_role: str = "member",
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """
-        4대 매체(더벨·딜사이트·한국경제·매일경제) 취재 문법과 스터디 결과를 반영해
-        신규 공시 또는 신규 업로드 자료의 이슈 브리핑과 예상 기자 Q&A를 Pro 모델로 작성합니다.
+        4대 매체(더벨·딜사이트·한국경제·매일경제) 취재 문법, 스터디 결과 및 타사 유사 이슈 기사를 반영해
+        보도자료·IR자료·공시의 언론 관심/문제 포인트 분석과 예상 기자 Q&A를 Pro 모델로 작성합니다.
         """
+        from media_study import format_peer_issues_context
+
         self.cost_tracker.assert_within_budget()
         _, pro_model = self.get_models()
         company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
@@ -456,19 +464,24 @@ class PREngine:
             for lbl, vals in grouped.items():
                 fin_lines.append(f"- {lbl}: " + ", ".join(vals))
         fin_block = "\n".join(fin_lines) if fin_lines else "- DB 내 재무 데이터 없음"
+        peer_block = format_peer_issues_context(peer_similar_articles or [], peer_topic_labels)
 
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
-당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 공시 리스크 대응 및 4대 핵심 언론(더벨·딜사이트·한국경제·매일경제) 전담 브리핑 전문가입니다.
-제공된 공시 또는 신규 업로드 자료, 재무 데이터, 4대 매체 스터디 컨텍스트, 사내 홍보 가이드라인을 종합해
-언론에서 이슈·문제가 되거나 날카로운 기자 질의가 들어올 수 있는 포인트를 선제 브리핑하고 예상 Q&A를 JSON으로 작성하세요.
+당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 공시·IR·보도자료 리스크 대응 및 4대 핵심 언론(더벨·딜사이트·한국경제·매일경제) 전담 브리핑 전문가입니다.
+제공된 보도자료·IR자료·공시 원문, 재무 데이터, 4대 매체 스터디 컨텍스트, 그리고 **더벨·딜사이트·한국경제·매일경제에서 수집된 타사 유사 이슈 기사**를 종합해:
+1) 언론에서 기사화 관심을 가질 만한 포인트와 문제가 될 수 있는 리스크 지점을 분석하고,
+2) 타사 유사 이슈 보도에서 기자들이 파고들었던 쟁점·프레임을 당사 자료와 대조(peer_comparison)한 뒤,
+3) 실제 출입기자가 던질 날카로운 예상 Q&A를 JSON으로 작성하세요.
 출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
 
 [절대 팩트·PR 가드레일]
 1. 제공된 원문 발췌와 재무 DB에 없는 수치·계약 조건·미확정 계획은 절대 지어내지 말고 반드시 `[DB 내 근거 없음 - 내부 확인 필요]`라고 명시하세요.
-2. '탈주택'·'주택 축소' 같은 오독 프레임을 차단하고 '균형 잡힌 포트폴리오 다각화' 기조를 유지하세요.
-3. 특히 사업보고서/반기·분기보고서는 원가율·미청구공사·PF 우발채무·단기차입금 유동성·수주잔고 비중을,
-   단일판매·공급계약체결(및 정정공시)은 매출 대비 규모·발주처·수익성·기간연장/금액변동 사유를 중점 점검하세요.
+2. 타사 유사 이슈(peer_comparison)는 반드시 아래 `[4대 매체 타사 유사 이슈 최근 기사]` 목록에 실제로 제공된 매체·제목·내용만 근거로 정리하세요. 목록에 없는 타사 기사명·기업명·수치를 지어내지 마세요.
+3. '탈주택'·'주택 축소' 같은 오독 프레임을 차단하고 '균형 잡힌 포트폴리오 다각화' 기조를 유지하세요.
+4. 특히 사업보고서/반기·분기보고서는 원가율·미청구공사·PF 우발채무·단기차입금 유동성·수주잔고 비중을,
+   단일판매·공급계약체결(및 정정공시)은 매출 대비 규모·발주처·수익성·기간연장/금액변동 사유를,
+   보도자료·IR자료는 과장·오독 소지·타사 대비 수익성/재무 건전성 비교 질의를 중점 점검하세요.
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -482,7 +495,7 @@ class PREngine:
         raw_dt = str(disclosure.get("rcept_dt", ""))
         dt_fmt = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
         user_prompt = (
-            f"[분석 대상 공시/업로드 자료]\n"
+            f"[분석 대상 보도자료/IR자료/공시]\n"
             f"- 제목/보고서명: {disclosure.get('report_nm', '')}\n"
             f"- 접수일/등록일: {dt_fmt}\n"
             f"- 유형: {disclosure.get('pblntf_ty', '')}\n"
@@ -490,7 +503,8 @@ class PREngine:
             f"- 출처 링크: {disclosure.get('dart_url', '')}\n\n"
             f"[원문 핵심 발췌]\n{disclosure_excerpt or '(원문 발췌 없음 — 제목·재무 DB 기준으로 확인 필요 항목 중심 브리핑)'}\n\n"
             f"[당사 최근 재무 요약]\n{fin_block}\n\n"
-            f"[4대 매체(더벨·딜사이트·한국경제·매일경제) 취재 문법 및 최근 기사 스터디]\n{media_study_context}"
+            f"[4대 매체(더벨·딜사이트·한국경제·매일경제) 타사 유사 이슈 최근 기사]\n{peer_block}\n\n"
+            f"[4대 매체 취재 문법 및 당사 최근 기사 스터디]\n{media_study_context}"
         )
 
         provider = self._get_provider()

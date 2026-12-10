@@ -260,6 +260,262 @@ def _fetch_via_google_news_rss(company_name: str, max_per_outlet: int = 8) -> li
     return collected
 
 
+# 타사 유사 이슈 검색용 건설·종합기업 언론 관심·리스크 분류표
+# (주제 라벨, 본문 매칭 키워드 리스트, 4대 매체 검색 쿼리)
+PEER_ISSUE_TAXONOMY: list[tuple[str, list[str], str]] = [
+    (
+        "PF·우발채무·책임준공",
+        ["pf", "프로젝트파이낸싱", "책임준공", "우발채무", "지급보증", "채무보증", "자금보충", "브릿지론", "채무인수"],
+        "건설사 PF 우발채무 책임준공",
+    ),
+    (
+        "실적·원가율·수익성",
+        ["영업이익", "적자", "원가율", "미청구공사", "잠정실적", "손익구조", "대손충당금", "어닝", "순손실", "매출액"],
+        "건설사 원가율 영업이익 미청구공사",
+    ),
+    (
+        "단일판매·수주·계약정정",
+        ["단일판매", "공급계약", "수주", "기재정정", "계약기간", "계약금액", "해지", "수주잔고", "공사도급"],
+        "건설사 단일판매 공급계약 정정 수주",
+    ),
+    (
+        "유동성·차입·신용등급",
+        ["유상증자", "회사채", "단기차입", "차환", "부채비율", "신용등급", "유동성", "전환사채", "사채", "현금흐름"],
+        "건설사 유동성 회사채 차환 신용등급",
+    ),
+    (
+        "비주택·하이테크·신사업",
+        ["하이테크", "비주택", "데이터센터", "플랜트", "풍력", "수소", "인프라", "산업시설", "신사업", "포트폴리오"],
+        "건설사 하이테크 비주택 데이터센터 수주",
+    ),
+    (
+        "주택·분양·정비사업",
+        ["분양", "미분양", "재건축", "재개발", "정비사업", "공사비", "주택", "아파트", "도급증액", "청약"],
+        "건설사 분양 미분양 공사비 정비사업",
+    ),
+    (
+        "안전·하자·법무리스크",
+        ["안전", "사고", "중대재해", "하자", "민원", "소송", "과징금", "공정위", "영업정지", "행정처분", "부실시공"],
+        "건설사 안전사고 하자 소송 과징금",
+    ),
+    (
+        "지배구조·자산매각·배당",
+        ["자산매각", "구조조정", "합병", "분할", "최대주주", "지배구조", "배당", "계열사", "특수관계인", "레저", "골프"],
+        "건설사 자산매각 구조조정 지배구조 배당",
+    ),
+]
+
+
+def extract_peer_issue_queries(
+    title: str,
+    doc_type: str,
+    excerpt_text: str,
+    max_queries: int = 2,
+) -> list[tuple[str, str]]:
+    """
+    업로드된 보도자료·IR자료·공시에서 언론이 관심을 갖거나 문제 삼을 수 있는
+    핵심 이슈 주제를 점수화해 타사 유사 이슈 검색용 (주제 라벨, 검색 쿼리) 목록을 반환합니다.
+    """
+    title_low = (title or "").lower()
+    body_low = (excerpt_text or "")[:6000].lower()
+    type_low = (doc_type or "").lower()
+
+    scored: list[tuple[int, str, str]] = []
+    for label, keywords, query in PEER_ISSUE_TAXONOMY:
+        score = 0
+        for kw in keywords:
+            kl = kw.lower()
+            if kl in title_low:
+                score += 5
+            if kl in body_low:
+                score += min(4, body_low.count(kl))
+            if kl in type_low:
+                score += 2
+        if score > 0:
+            scored.append((score, label, query))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    selected = [(lbl, q) for _, lbl, q in scored[:max_queries]]
+
+    if not selected:
+        if any(k in type_low for k in ("ir", "실적", "재무")):
+            selected = [("실적·원가율·수익성", "건설사 원가율 영업이익 실적")]
+        elif "보도자료" in type_low:
+            selected = [("비주택·수주·포트폴리오", "건설사 수주 실적 사업 전략")]
+        else:
+            selected = [("건설사 공시·리스크", "건설사 공시 실적 리스크")]
+    return selected
+
+
+def fetch_peer_similar_issues(
+    *,
+    title: str,
+    doc_type: str,
+    excerpt_text: str,
+    company_name: str,
+    max_per_outlet: int = 2,
+    max_total: int = 12,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """
+    더벨·딜사이트·한국경제·매일경제 4대 매체에서 업로드 자료·공시와 유사한
+    타사(동종업계) 이슈 기사를 검색해 반환합니다. (당사 기사 제외)
+    """
+    topic_queries = extract_peer_issue_queries(title, doc_type, excerpt_text, max_queries=2)
+    topic_labels = [lbl for lbl, _ in topic_queries]
+    company_norm = (company_name or "").strip().lower()
+
+    naver_id = get_secret("NAVER_CLIENT_ID")
+    naver_secret = get_secret("NAVER_CLIENT_SECRET")
+
+    collected: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    outlet_counts: dict[str, int] = {name: 0 for name, _, _ in TARGET_MEDIA_OUTLETS}
+
+    outlet_match_tokens = {
+        "더벨": ("더벨", "thebell"),
+        "딜사이트": ("딜사이트", "dealsite"),
+        "한국경제": ("한국경제", "한경", "hankyung"),
+        "매일경제": ("매일경제", "매경", "mk.co.kr"),
+    }
+    headers = {"User-Agent": "OTR-PR-Monitor/1.0"}
+
+    for topic_label, base_query in topic_queries:
+        if len(collected) >= max_total:
+            break
+        for outlet_name, domain_hint, query_clause in TARGET_MEDIA_OUTLETS:
+            if len(collected) >= max_total or outlet_counts[outlet_name] >= max_per_outlet:
+                continue
+
+            found_for_pair = False
+            # 1) Naver News API 우선 (설정된 경우)
+            if naver_id and naver_secret:
+                try:
+                    resp = requests.get(
+                        "https://openapi.naver.com/v1/search/news.json",
+                        headers={
+                            "X-Naver-Client-Id": naver_id,
+                            "X-Naver-Client-Secret": naver_secret,
+                        },
+                        params={
+                            "query": f"{base_query} {outlet_name}",
+                            "display": 10,
+                            "sort": "date",
+                        },
+                        timeout=8,
+                    )
+                    if resp.status_code == 200:
+                        for row in resp.json().get("items", []):
+                            orig = str(row.get("originallink") or row.get("link") or "").strip()
+                            link = str(row.get("link") or orig).strip()
+                            art_title = _strip_html(row.get("title", ""))
+                            desc = _strip_html(row.get("description", ""))
+                            if not art_title or art_title in seen_titles:
+                                continue
+                            if company_norm and company_norm in f"{art_title} {desc}".lower():
+                                continue
+                            if domain_hint not in orig.lower() and outlet_name not in art_title and outlet_name not in desc:
+                                continue
+                            seen_titles.add(art_title)
+                            collected.append(
+                                {
+                                    "outlet": outlet_name,
+                                    "title": art_title,
+                                    "snippet": desc[:300],
+                                    "url": link,
+                                    "published_at": _parse_pubdate(str(row.get("pubDate", ""))),
+                                    "topic_label": topic_label,
+                                    "source_type": "peer_naver",
+                                }
+                            )
+                            outlet_counts[outlet_name] += 1
+                            found_for_pair = True
+                            if outlet_counts[outlet_name] >= max_per_outlet or len(collected) >= max_total:
+                                break
+                except Exception:
+                    pass
+
+            if found_for_pair or outlet_counts[outlet_name] >= max_per_outlet or len(collected) >= max_total:
+                continue
+
+            # 2) 공개 Google News RSS 폴백
+            q = f"{base_query} {query_clause}"
+            rss_url = f"https://news.google.com/rss/search?q={quote_plus(q)}&hl=ko&gl=KR&ceid=KR:ko"
+            try:
+                resp = requests.get(rss_url, headers=headers, timeout=8)
+                if resp.status_code != 200:
+                    continue
+                root = ET.fromstring(resp.content)
+            except Exception:
+                continue
+
+            for item in root.findall(".//item"):
+                raw_title = _strip_html(item.findtext("title") or "")
+                link = (item.findtext("link") or "").strip()
+                desc = _strip_html(item.findtext("description") or "")
+                pub_dt = _parse_pubdate(item.findtext("pubDate") or "")
+                source_el = item.find("source")
+                source_name = _strip_html(source_el.text if source_el is not None and source_el.text else "")
+
+                clean_title = re.sub(
+                    r"\s*-\s*(더벨|thebell|딜사이트|dealsite|한국경제|한경닷컴|매일경제|매경).*$",
+                    "",
+                    raw_title,
+                    flags=re.I,
+                ).strip()
+                if not clean_title or clean_title in seen_titles:
+                    continue
+                if company_norm and company_norm in f"{clean_title} {desc}".lower():
+                    continue
+                check_blob = f"{raw_title} {source_name} {desc}".lower()
+                if not any(tok in check_blob for tok in outlet_match_tokens[outlet_name]):
+                    continue
+
+                seen_titles.add(clean_title)
+                collected.append(
+                    {
+                        "outlet": outlet_name,
+                        "title": clean_title,
+                        "snippet": desc[:300],
+                        "url": link,
+                        "published_at": pub_dt,
+                        "topic_label": topic_label,
+                        "source_type": "peer_rss",
+                    }
+                )
+                outlet_counts[outlet_name] += 1
+                if outlet_counts[outlet_name] >= max_per_outlet or len(collected) >= max_total:
+                    break
+
+    return collected, topic_labels
+
+
+def format_peer_issues_context(
+    peer_articles: list[dict[str, Any]],
+    topic_labels: list[str] | None = None,
+) -> str:
+    """수집된 4대 매체 타사 유사 이슈 기사를 AI 프롬프트용 압축 블록으로 포맷합니다."""
+    topics_str = ", ".join(topic_labels or []) or "일반 산업·재무 이슈"
+    if not peer_articles:
+        return (
+            f"[감지된 언론 관심·리스크 주제: {topics_str}]\n"
+            "- 실시간 4대 매체 타사 유사 기사 조회 결과 없음 (4대 매체 일반 취재 문법 기준으로 분석하되, 확인되지 않은 타사 기사명·수치는 지어내지 말 것)"
+        )
+    lines = [f"[감지된 언론 관심·리스크 주제: {topics_str}]"]
+    for art in peer_articles[:12]:
+        dt = art.get("published_at") or "-"
+        outlet = art.get("outlet") or "매체"
+        topic = art.get("topic_label") or ""
+        t = art.get("title") or ""
+        snip = (art.get("snippet") or "")[:140]
+        url = art.get("url") or ""
+        lines.append(
+            f"- [{dt} | {outlet} | {topic}] {t}"
+            + (f" ({snip})" if snip else "")
+            + (f" | 링크: {url}" if url else "")
+        )
+    return "\n".join(lines)
+
+
 def build_media_study_context(
     articles: list[dict[str, Any]],
     study_summary: str = "",

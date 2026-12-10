@@ -560,6 +560,44 @@ def run_all_tests() -> None:
         err_429 = translate_provider_error(RuntimeError("429 RESOURCE_EXHAUSTED quota exceeded"))
         assert isinstance(err_429, BillingOrCreditError)
 
+        # 9-4. 타사 유사 이슈 키워드 추출 및 DOCX 텍스트 추출 검증
+        import io as _io
+        import zipfile as _zf
+        from doc_parser import extract_text_from_bytes
+        from media_study import extract_peer_issue_queries, format_peer_issues_context
+
+        peer_qs = extract_peer_issue_queries(
+            "2026년 4분기 잠정실적 및 PF 책임준공 관리 현황",
+            "IR 자료",
+            "원가율 상승과 미청구공사, PF 우발채무 및 책임준공 약정 관리 방안을 설명합니다.",
+        )
+        assert len(peer_qs) == 2
+        peer_ctx_txt = format_peer_issues_context(
+            [
+                {
+                    "outlet": "더벨",
+                    "title": "A건설 PF 책임준공 부담 점검",
+                    "snippet": "중견 건설사 PF 우발채무 점검",
+                    "url": "https://example.com/1",
+                    "published_at": "2026-12-09",
+                    "topic_label": peer_qs[0][0],
+                }
+            ],
+            [q[0] for q in peer_qs],
+        )
+        assert "더벨" in peer_ctx_txt and "A건설" in peer_ctx_txt
+
+        docx_buf = _io.BytesIO()
+        with _zf.ZipFile(docx_buf, "w") as zf_out:
+            zf_out.writestr(
+                "word/document.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                "<w:body><w:p><w:r><w:t>코오롱글로벌 기사 초안 팩트체크 테스트 본문</w:t></w:r></w:p></w:body></w:document>",
+            )
+        docx_text = extract_text_from_bytes("draft_article.docx", docx_buf.getvalue())
+        assert "팩트체크 테스트 본문" in docx_text
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

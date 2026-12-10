@@ -74,12 +74,18 @@ from article_fetcher import fetch_article_from_url
 from auth import logout_user, render_admin_reauth_gate, require_auth
 import config as _config_mod
 import cost_tracker as _cost_tracker_mod
+import doc_parser as _doc_parser_mod
+import media_study as _media_study_mod
 
-# Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError 방지
+# Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
 if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
 if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon":
     _config_mod = importlib.reload(_config_mod)
+if not hasattr(_media_study_mod, "fetch_peer_similar_issues"):
+    _media_study_mod = importlib.reload(_media_study_mod)
+if not hasattr(_doc_parser_mod, "_extract_docx_text"):
+    _doc_parser_mod = importlib.reload(_doc_parser_mod)
 
 from config import (
     APP_NAME,
@@ -104,7 +110,11 @@ from cost_tracker import BudgetHardCapError, CostTracker
 from dart_client import DartClient, PBLNTF_TYPE_LABELS
 from database import KST, OTRDatabase
 from doc_parser import extract_text_from_bytes
-from media_study import build_media_study_context, fetch_target_media_articles
+from media_study import (
+    build_media_study_context,
+    fetch_peer_similar_issues,
+    fetch_target_media_articles,
+)
 from retriever import (
     build_selective_context,
     local_analyze_query,
@@ -250,12 +260,27 @@ def run_briefing_for_item(
     dart_url: str,
     excerpt_text: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """공시 또는 신규 업로드 자료에 대해 4대 매체 관점 브리핑 및 예상 Q&A를 생성·암호화 저장합니다."""
+    """
+    보도자료·IR자료·공시에서 언론 관심/문제 소지를 분석하고
+    더벨·딜사이트·한국경제·매일경제 타사 유사 이슈를 찾아 예상 Q&A를 생성·암호화 저장합니다.
+    """
     media_articles = db.list_media_articles(stock_code, limit=MAX_PAGE_SIZE)
     media_summary = db.get_media_study_summary(crypto)
     media_ctx = build_media_study_context(media_articles, media_summary)
     fin_rows = db.get_financials(stock_code)
     guidelines = db.get_guidelines(crypto)
+
+    try:
+        peer_articles, peer_topics = fetch_peer_similar_issues(
+            title=report_nm,
+            doc_type=pblntf_ty,
+            excerpt_text=excerpt_text,
+            company_name=company_name,
+            max_per_outlet=2,
+            max_total=12,
+        )
+    except Exception:
+        peer_articles, peer_topics = [], []
 
     br_result, br_meta = pr_engine.generate_disclosure_briefing_and_qa(
         disclosure={
@@ -270,8 +295,24 @@ def run_briefing_for_item(
         financials=fin_rows,
         media_study_context=media_ctx,
         guidelines=guidelines,
+        peer_similar_articles=peer_articles,
+        peer_topic_labels=peer_topics,
         actor_role=current_role,
     )
+
+    combined_issues: list[str] = list(br_result.get("key_issues", []))
+    for pc in br_result.get("peer_comparison", []):
+        if pc and str(pc).strip():
+            combined_issues.append(f"[타사사례] {str(pc).strip()}")
+    for art in peer_articles[:8]:
+        dt = art.get("published_at") or "-"
+        outlet = art.get("outlet") or "매체"
+        atitle = art.get("title") or ""
+        aurl = art.get("url") or ""
+        if atitle:
+            line = f"[{dt} | {outlet}] [{atitle}]({aurl})" if aurl.startswith("http") else f"[{dt} | {outlet}] {atitle}"
+            combined_issues.append(f"[타사기사] {line}")
+
     db.save_disclosure_briefing(
         crypto,
         rcept_no=item_key,
@@ -280,10 +321,12 @@ def run_briefing_for_item(
         rcept_dt=rcept_dt,
         risk_level=br_result.get("risk_level", "중간"),
         briefing=br_result.get("briefing_summary", ""),
-        issues_list=br_result.get("key_issues", []),
+        issues_list=combined_issues,
         qa_items=br_result.get("expected_qa", []),
     )
     sync_vault_after_mutation(f"briefing {item_key}")
+    br_meta["peer_count"] = len(peer_articles)
+    br_meta["peer_topics"] = peer_topics
     return br_result, br_meta
 
 
@@ -344,13 +387,25 @@ def render_briefing_block(saved_brief: dict[str, Any], source_url: str, key_pref
     )
 
     issues_list = saved_brief.get("issues", [])
-    if issues_list:
-        st.markdown("**2. 4대 매체 예상 쟁점 및 리스크 포인트**")
-        st.markdown("\n".join(f"- {iss}" for iss in issues_list))
+    core_issues = [x for x in issues_list if not str(x).startswith(("[타사사례]", "[타사기사]"))]
+    peer_cases = [str(x)[len("[타사사례]"):].strip() for x in issues_list if str(x).startswith("[타사사례]")]
+    peer_links = [str(x)[len("[타사기사]"):].strip() for x in issues_list if str(x).startswith("[타사기사]")]
+
+    if core_issues:
+        st.markdown("**2. 언론 관심 포인트 및 문제·리스크 쟁점**")
+        st.markdown("\n".join(f"- {iss}" for iss in core_issues))
+
+    if peer_cases or peer_links:
+        st.markdown("**3. 4대 매체(더벨·딜사이트·한국경제·매일경제) 타사 유사 이슈 비교**")
+        if peer_cases:
+            st.markdown("\n".join(f"- {pc}" for pc in peer_cases))
+        if peer_links:
+            with st.expander(f"참고한 4대 매체 타사 유사 기사 목록 ({len(peer_links)}건)", expanded=False):
+                st.markdown("\n".join(f"- {pl}" for pl in peer_links))
 
     qa_list = saved_brief.get("qa_items", [])
     if qa_list:
-        st.markdown("**3. 예상 기자 질의 Q&A**")
+        st.markdown("**4. 예상 기자 질의 Q&A**")
         for q_idx, qa in enumerate(qa_list, start=1):
             q_txt = qa.get("question", "")
             a_txt = qa.get("recommended_answer", "")
@@ -1635,14 +1690,12 @@ with tab_factcheck:
     if budget_status.is_hard_capped:
         st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 팩트체크 실행이 잠금되었습니다.")
 
-    fc_url_col, fc_btn_col = st.columns([3.2, 1.2])
-    with fc_url_col:
+    fc_url_area, fc_file_area = st.columns([1.15, 1.0])
+    with fc_url_area:
         fc_url = st.text_input(
             "기사 링크(URL)",
             key="fc_url_input",
         )
-    with fc_btn_col:
-        st.markdown("<div style='height:1.7rem;'></div>", unsafe_allow_html=True)
         if st.button("기사 본문 불러오기", use_container_width=True, key="fc_fetch_btn"):
             with st.spinner("기사 본문을 추출하는 중..."):
                 fetched_art = fetch_article_from_url(fc_url)
@@ -1650,17 +1703,48 @@ with tab_factcheck:
                 st.session_state["fc_article_title"] = fetched_art.title
                 st.session_state["fc_article_media"] = fetched_art.media
                 st.session_state["fc_article_body"] = fetched_art.body
+                st.session_state["fc_title_edit"] = fetched_art.title
+                st.session_state["fc_media_edit"] = fetched_art.media
+                st.session_state["fc_body_edit"] = fetched_art.body
                 st.session_state.pop("last_factcheck_result", None)
                 st.success(fetched_art.message)
                 st.rerun()
             else:
                 if fetched_art.title:
                     st.session_state["fc_article_title"] = fetched_art.title
+                    st.session_state["fc_title_edit"] = fetched_art.title
                 if fetched_art.media:
                     st.session_state["fc_article_media"] = fetched_art.media
+                    st.session_state["fc_media_edit"] = fetched_art.media
                 if fetched_art.body:
                     st.session_state["fc_article_body"] = fetched_art.body
+                    st.session_state["fc_body_edit"] = fetched_art.body
                 st.warning(fetched_art.message)
+
+    with fc_file_area:
+        fc_file = st.file_uploader(
+            "파일 업로드 (PDF, DOCX, TXT, MD, CSV, XLSX)",
+            type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+            key="fc_file_uploader",
+        )
+        if fc_file is not None:
+            file_sig = f"{fc_file.name}:{fc_file.size}"
+            if st.session_state.get("fc_last_uploaded_sig") != file_sig:
+                try:
+                    extracted_fc = extract_text_from_bytes(fc_file.name, fc_file.getvalue())
+                    inferred_title = Path(fc_file.name).stem
+                    st.session_state["fc_last_uploaded_sig"] = file_sig
+                    st.session_state["fc_article_title"] = inferred_title
+                    st.session_state["fc_article_media"] = ""
+                    st.session_state["fc_article_body"] = extracted_fc
+                    st.session_state["fc_title_edit"] = inferred_title
+                    st.session_state["fc_media_edit"] = ""
+                    st.session_state["fc_body_edit"] = extracted_fc
+                    st.session_state.pop("last_factcheck_result", None)
+                    st.success(f"파일 '{fc_file.name}'에서 본문 {len(extracted_fc):,}자를 불러왔습니다.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"파일 본문 추출 실패: {exc}")
 
     fc_t1, fc_t2 = st.columns([2.5, 1.2])
     with fc_t1:
@@ -2141,7 +2225,7 @@ with tab_db:
             du_title = st.text_input("제목")
         with du_c2:
             du_type = st.selectbox("유형", ["보도자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
-        du_file = st.file_uploader("파일 업로드 (PDF, TXT, MD, CSV, XLSX)", type=["pdf", "txt", "md", "csv", "xlsx", "xls"])
+        du_file = st.file_uploader("파일 업로드 (PDF, DOCX, TXT, MD, CSV, XLSX)", type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"])
         du_pasted = st.text_area("내용(파일 미첨부시)", height="content")
         du_auto_brief = st.checkbox(
             "예상 Q&A 작성",
@@ -2175,22 +2259,33 @@ with tab_db:
                 st.success(f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료.")
 
                 if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
-                    with st.spinner("업로드 자료에 대한 4대 매체 관점 이슈 브리핑 및 예상 Q&A를 자동 작성하는 중..."):
+                    with st.spinner("업로드 자료 분석 및 더벨·딜사이트·한국경제·매일경제 타사 유사 이슈 검색·예상 Q&A 작성 중..."):
                         _, br_meta = run_briefing_for_item(
                             item_key=f"upload:{doc_id}",
                             report_nm=f"[업로드 자료] {final_title}",
                             rcept_dt=today_kst_yyyymmdd,
                             pblntf_ty=du_type,
-                            watch_reason="신규 업로드 자료 자동 이슈 스크리닝",
+                            watch_reason="신규 업로드 자료 언론 관심·리스크 분석 및 4대 매체 타사 유사 이슈 비교",
                             dart_url="",
                             excerpt_text=extracted[:7500],
                         )
-                    st.success(f"자동 이슈 브리핑 및 예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})")
+                    st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
+                    st.success(
+                        f"타사 유사 이슈 {br_meta.get('peer_count', 0)}건 대조 · "
+                        f"이슈 브리핑 및 예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
+                    )
                 st.rerun()
             except BudgetHardCapError as exc:
                 st.error(str(exc))
             except Exception as exc:
                 st.error(f"데이터 업로드 처리 실패: {exc}")
+
+    last_up_key = st.session_state.get("last_upload_briefing_key")
+    if last_up_key:
+        last_up_brief = db.get_disclosure_briefing(crypto, last_up_key)
+        if last_up_brief:
+            with st.expander(f"방금 분석한 업로드 자료 브리핑 · 예상 Q&A: {last_up_brief.get('report_nm', '')}", expanded=True):
+                render_briefing_block(last_up_brief, source_url="", key_prefix=f"latest_up_{last_up_key}")
 
     ref_docs = db.list_reference_docs(crypto, include_content=True)
     if ref_docs:

@@ -469,7 +469,6 @@ def render_accumulated_history_table(
     st.markdown(f"#### {section_title} ({total}건)")
 
     if total == 0:
-        st.caption("아직 누적된 이력이 없습니다. 작업을 실행하면 자동으로 저장되어 이 표에 누적됩니다.")
         return
 
     total_pages = max(1, (total + page_size - 1) // page_size)
@@ -1519,7 +1518,7 @@ with tab_comment:
     ]
     render_accumulated_history_table(
         comment_history_items,
-        section_title="코멘트 작성 누적 리스트",
+        section_title="외부 대응 리스트",
         mode="comment",
         state_prefix="tab1_comm_hist",
         page_size=10,
@@ -2101,7 +2100,7 @@ with tab_factcheck:
     ]
     render_accumulated_history_table(
         factcheck_history_items,
-        section_title="팩트체크 누적 리스트",
+        section_title="외부 대응 리스트",
         mode="factcheck",
         state_prefix="tab4_fc_hist",
         page_size=10,

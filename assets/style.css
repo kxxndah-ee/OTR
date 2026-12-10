@@ -117,6 +117,34 @@
     line-height: 1 !important;
 }
 
+/* 팩트체크 상단 1행 바: [ URL ] [ 파일 ] [ 본문 불러오기 ] 동일 높이 정렬 */
+.st-key-fc_source_bar [data-testid="stHorizontalBlock"] {
+    align-items: center !important;
+}
+
+.st-key-fc_source_bar [data-testid="stTextInput"] [data-baseweb="input"],
+.st-key-fc_source_bar [data-testid="stPopover"] > div > button,
+.st-key-fc_source_bar [data-testid="stPopover"] button,
+.st-key-fc_source_bar .stButton > button {
+    height: 42px !important;
+    min-height: 42px !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+}
+
+.st-key-fc_source_bar [data-testid="stPopover"] button svg {
+    display: none !important;
+}
+
+.st-key-fc_source_bar [data-testid="stPopover"] button,
+.st-key-fc_source_bar .stButton > button {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+    font-weight: 600 !important;
+}
+
 /* 기사 팩트체크 레드라인(취소선 + 빨간색 팩트) 스타일 */
 .otr-fc-box {
     background: #FFFFFF;

@@ -1690,13 +1690,47 @@ with tab_factcheck:
     if budget_status.is_hard_capped:
         st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 팩트체크 실행이 잠금되었습니다.")
 
-    fc_url_area, fc_file_area = st.columns([1.15, 1.0])
-    with fc_url_area:
-        fc_url = st.text_input(
-            "기사 링크(URL)",
-            key="fc_url_input",
-        )
-        if st.button("기사 본문 불러오기", use_container_width=True, key="fc_fetch_btn"):
+    with st.container(key="fc_source_bar"):
+        fc_c1, fc_c2, fc_c3 = st.columns([2.5, 0.9, 1.3], vertical_alignment="center")
+        with fc_c1:
+            fc_url = st.text_input(
+                "URL",
+                label_visibility="collapsed",
+                placeholder="URL",
+                key="fc_url_input",
+            )
+        with fc_c2:
+            with st.popover("파일", use_container_width=True, key="fc_file_popover"):
+                fc_file = st.file_uploader(
+                    "파일 선택 (PDF, DOCX, TXT, MD, CSV, XLSX)",
+                    type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                    key="fc_file_uploader",
+                )
+        with fc_c3:
+            fc_load_clicked = st.button("본문 불러오기", use_container_width=True, key="fc_fetch_btn")
+
+    if fc_file is not None:
+        st.caption(f"선택된 파일: {fc_file.name}")
+        file_sig = f"{fc_file.name}:{fc_file.size}"
+        if st.session_state.get("fc_last_uploaded_sig") != file_sig:
+            try:
+                extracted_fc = extract_text_from_bytes(fc_file.name, fc_file.getvalue())
+                inferred_title = Path(fc_file.name).stem
+                st.session_state["fc_last_uploaded_sig"] = file_sig
+                st.session_state["fc_article_title"] = inferred_title
+                st.session_state["fc_article_media"] = ""
+                st.session_state["fc_article_body"] = extracted_fc
+                st.session_state["fc_title_edit"] = inferred_title
+                st.session_state["fc_media_edit"] = ""
+                st.session_state["fc_body_edit"] = extracted_fc
+                st.session_state.pop("last_factcheck_result", None)
+                st.success(f"파일 '{fc_file.name}'에서 본문 {len(extracted_fc):,}자를 불러왔습니다.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"파일 본문 추출 실패: {exc}")
+
+    if fc_load_clicked:
+        if fc_url.strip():
             with st.spinner("기사 본문을 추출하는 중..."):
                 fetched_art = fetch_article_from_url(fc_url)
             if fetched_art.ok:
@@ -1720,31 +1754,24 @@ with tab_factcheck:
                     st.session_state["fc_article_body"] = fetched_art.body
                     st.session_state["fc_body_edit"] = fetched_art.body
                 st.warning(fetched_art.message)
-
-    with fc_file_area:
-        fc_file = st.file_uploader(
-            "파일 업로드 (PDF, DOCX, TXT, MD, CSV, XLSX)",
-            type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-            key="fc_file_uploader",
-        )
-        if fc_file is not None:
-            file_sig = f"{fc_file.name}:{fc_file.size}"
-            if st.session_state.get("fc_last_uploaded_sig") != file_sig:
-                try:
-                    extracted_fc = extract_text_from_bytes(fc_file.name, fc_file.getvalue())
-                    inferred_title = Path(fc_file.name).stem
-                    st.session_state["fc_last_uploaded_sig"] = file_sig
-                    st.session_state["fc_article_title"] = inferred_title
-                    st.session_state["fc_article_media"] = ""
-                    st.session_state["fc_article_body"] = extracted_fc
-                    st.session_state["fc_title_edit"] = inferred_title
-                    st.session_state["fc_media_edit"] = ""
-                    st.session_state["fc_body_edit"] = extracted_fc
-                    st.session_state.pop("last_factcheck_result", None)
-                    st.success(f"파일 '{fc_file.name}'에서 본문 {len(extracted_fc):,}자를 불러왔습니다.")
-                    st.rerun()
-                except Exception as exc:
-                    st.error(f"파일 본문 추출 실패: {exc}")
+        elif fc_file is not None:
+            try:
+                extracted_fc = extract_text_from_bytes(fc_file.name, fc_file.getvalue())
+                inferred_title = Path(fc_file.name).stem
+                st.session_state["fc_last_uploaded_sig"] = f"{fc_file.name}:{fc_file.size}"
+                st.session_state["fc_article_title"] = inferred_title
+                st.session_state["fc_article_media"] = ""
+                st.session_state["fc_article_body"] = extracted_fc
+                st.session_state["fc_title_edit"] = inferred_title
+                st.session_state["fc_media_edit"] = ""
+                st.session_state["fc_body_edit"] = extracted_fc
+                st.session_state.pop("last_factcheck_result", None)
+                st.success(f"파일 '{fc_file.name}'에서 본문 {len(extracted_fc):,}자를 불러왔습니다.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"파일 본문 추출 실패: {exc}")
+        else:
+            st.warning("URL을 입력하거나 파일을 선택한 뒤 본문 불러오기를 누르세요.")
 
     fc_t1, fc_t2 = st.columns([2.5, 1.2])
     with fc_t1:

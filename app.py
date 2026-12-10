@@ -2165,7 +2165,8 @@ with tab_search:
         with ds_in_col:
             ds_raw_input = st.text_input("자연어 질의 또는 키워드 검색", key="tab5_db_search_kw")
         with ds_btn_col:
-            ds_ai_clicked = st.button(
+            ds_btn_slot = st.empty()
+            ds_ai_clicked = ds_btn_slot.button(
                 "검색",
                 type="primary",
                 use_container_width=True,
@@ -2177,29 +2178,41 @@ with tab_search:
         if not secrets.gemini_api_key:
             st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
         else:
+            def _set_search_progress(pct: int) -> None:
+                ds_btn_slot.button(
+                    f"검색중...({pct}%)",
+                    type="primary",
+                    use_container_width=True,
+                    disabled=True,
+                    key=f"tab5_ai_search_busy_{pct}",
+                )
+
             try:
-                with st.spinner("자연어 질의를 분석하고 DB(공시·사업보고서 본문/주석·재무·업로드 자료·아카이브)에서 근거를 검색하는 중..."):
-                    ds_analysis, ds_flash_cost = pr_engine.analyze_query_with_flash(
-                        query=ds_raw_input.strip(),
-                        issue_tag="기타",
-                        tone="중립",
-                        actor_role=current_role,
-                    )
-                    ds_ctx = build_selective_context(
-                        db,
-                        crypto,
-                        stock_code=stock_code,
-                        query=ds_raw_input.strip(),
-                        issue_tag="기타",
-                        analysis=ds_analysis,
-                        decrypted_archives=get_session_decrypted_archives(),
-                        compact_mode=False,
-                    )
-                    ds_ans, ds_pro_meta = pr_engine.answer_db_natural_query(
-                        question=ds_raw_input.strip(),
-                        context_bundle=ds_ctx,
-                        actor_role=current_role,
-                    )
+                _set_search_progress(20)
+                ds_analysis, ds_flash_cost = pr_engine.analyze_query_with_flash(
+                    query=ds_raw_input.strip(),
+                    issue_tag="기타",
+                    tone="중립",
+                    actor_role=current_role,
+                )
+                _set_search_progress(55)
+                ds_ctx = build_selective_context(
+                    db,
+                    crypto,
+                    stock_code=stock_code,
+                    query=ds_raw_input.strip(),
+                    issue_tag="기타",
+                    analysis=ds_analysis,
+                    decrypted_archives=get_session_decrypted_archives(),
+                    compact_mode=False,
+                )
+                _set_search_progress(75)
+                ds_ans, ds_pro_meta = pr_engine.answer_db_natural_query(
+                    question=ds_raw_input.strip(),
+                    context_bundle=ds_ctx,
+                    actor_role=current_role,
+                )
+                _set_search_progress(100)
                 st.session_state["tab5_last_ai_answer"] = {
                     "question": ds_raw_input.strip(),
                     "keywords": ds_analysis.keywords,

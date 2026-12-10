@@ -72,8 +72,10 @@ from ai_engine import (
 )
 from article_fetcher import fetch_article_from_url
 from auth import logout_user, render_admin_reauth_gate, require_auth
+import ai_engine as _ai_engine_mod
 import config as _config_mod
 import cost_tracker as _cost_tracker_mod
+import dart_client as _dart_client_mod
 import database as _database_mod
 import doc_parser as _doc_parser_mod
 import media_study as _media_study_mod
@@ -83,8 +85,12 @@ if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
 if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon":
     _config_mod = importlib.reload(_config_mod)
-if not hasattr(_database_mod.OTRDatabase, "search_disclosure_notes"):
+if not hasattr(_database_mod.OTRDatabase, "get_disclosure_notes_for_cache"):
     _database_mod = importlib.reload(_database_mod)
+if not hasattr(_dart_client_mod, "get_public_dart_cache_meta"):
+    _dart_client_mod = importlib.reload(_dart_client_mod)
+if not hasattr(_ai_engine_mod.PREngine, "answer_db_natural_query"):
+    _ai_engine_mod = importlib.reload(_ai_engine_mod)
 if not hasattr(_media_study_mod, "fetch_peer_similar_issues"):
     _media_study_mod = importlib.reload(_media_study_mod)
 if not hasattr(_doc_parser_mod, "_extract_docx_text"):
@@ -192,9 +198,17 @@ def run_initial_bootstrap_once() -> None:
 
     sc = db.get_setting("stock_code", DEFAULT_STOCK_CODE)
     cn = db.get_setting("company_name", DEFAULT_COMPANY_NAME)
-    if db.count_disclosures(sc) == 0 or db.count_financials(sc) == 0:
-        from dart_client import load_public_dart_cache
+    from dart_client import get_public_dart_cache_meta, load_public_dart_cache
 
+    cache_meta = get_public_dart_cache_meta(sc)
+    last_loaded_cache = db.get_setting("last_public_cache_synced_at", "")
+    need_cache_merge = bool(cache_meta) and (
+        cache_meta.get("synced_at", "") != last_loaded_cache
+        or db.count_disclosures(sc) < int(cache_meta.get("disclosures_count", 0))
+        or db.count_disclosure_notes(sc) < int(cache_meta.get("notes_count", 0))
+        or db.count_financials(sc) == 0
+    )
+    if need_cache_merge or db.count_disclosures(sc) == 0 or db.count_financials(sc) == 0:
         load_public_dart_cache(db, sc)
     if db.count_disclosures(sc) == 0 or db.count_financials(sc) == 0:
         with st.spinner(f"{cn}({sc}) 초기 공시·재무 데이터를 불러오는 중..."):
@@ -208,6 +222,15 @@ def run_initial_bootstrap_once() -> None:
 
 
 run_initial_bootstrap_once()
+
+# 실행 중 세션이라도 GitHub Actions가 갱신한 최신 DART 캐시(전체 공시·사업보고서 본문/주석)가 있으면 즉시 병합
+_cur_cache_meta = _dart_client_mod.get_public_dart_cache_meta(stock_code)
+if _cur_cache_meta and (
+    _cur_cache_meta.get("synced_at", "") != db.get_setting("last_public_cache_synced_at", "")
+    or db.count_disclosures(stock_code) < int(_cur_cache_meta.get("disclosures_count", 0))
+    or db.count_disclosure_notes(stock_code) < int(_cur_cache_meta.get("notes_count", 0))
+):
+    _dart_client_mod.load_public_dart_cache(db, stock_code)
 
 # 구버전 기본값(gemini-4-argon + 구 단가 0.10/0.40/1.25/5.00)을 2026-12 공식 권장 모델·단가로 1회 자동 갱신
 if db.get_setting("pricing_migrated_202612", "") != "1":
@@ -2137,10 +2160,109 @@ def _extract_keyword_snippet(text: str, keyword: str, radius: int = 180) -> str:
 
 
 with tab_search:
-    ds_kw = st.text_input("키워드 검색", key="tab5_db_search_kw")
+    with st.container(key="tab5_search_bar"):
+        ds_in_col, ds_btn_col = st.columns([3.4, 1.2], vertical_alignment="bottom")
+        with ds_in_col:
+            ds_raw_input = st.text_input("자연어 질의 또는 키워드 검색", key="tab5_db_search_kw")
+        with ds_btn_col:
+            ds_ai_clicked = st.button(
+                "AI 자연어 검색",
+                type="primary",
+                use_container_width=True,
+                disabled=budget_status.is_hard_capped or not ds_raw_input.strip(),
+                key="tab5_ai_search_btn",
+            )
+
+    if ds_ai_clicked:
+        if not secrets.gemini_api_key:
+            st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+        else:
+            try:
+                with st.spinner("자연어 질의를 분석하고 DB(공시·사업보고서 본문/주석·재무·업로드 자료·아카이브)에서 근거를 검색하는 중..."):
+                    ds_analysis, ds_flash_cost = pr_engine.analyze_query_with_flash(
+                        query=ds_raw_input.strip(),
+                        issue_tag="기타",
+                        tone="중립",
+                        actor_role=current_role,
+                    )
+                    ds_ctx = build_selective_context(
+                        db,
+                        crypto,
+                        stock_code=stock_code,
+                        query=ds_raw_input.strip(),
+                        issue_tag="기타",
+                        analysis=ds_analysis,
+                        decrypted_archives=get_session_decrypted_archives(),
+                        compact_mode=False,
+                    )
+                    ds_ans, ds_pro_meta = pr_engine.answer_db_natural_query(
+                        question=ds_raw_input.strip(),
+                        context_bundle=ds_ctx,
+                        actor_role=current_role,
+                    )
+                st.session_state["tab5_last_ai_answer"] = {
+                    "question": ds_raw_input.strip(),
+                    "keywords": ds_analysis.keywords,
+                    "years": ds_analysis.years,
+                    "result": ds_ans,
+                    "meta": ds_pro_meta,
+                    "flash_cost": ds_flash_cost,
+                    "counts": {
+                        "disclosures": len(ds_ctx.disclosures),
+                        "notes": len(ds_ctx.disclosure_notes),
+                        "financials": len(ds_ctx.financials),
+                        "refs": len(ds_ctx.reference_snippets),
+                        "archives": len(ds_ctx.archive_snippets),
+                    },
+                }
+                st.rerun()
+            except BudgetHardCapError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"자연어 DB 검색 오류: {exc}")
+
+    last_ds_ai = st.session_state.get("tab5_last_ai_answer")
+    if last_ds_ai and last_ds_ai.get("question") == ds_raw_input.strip():
+        ai_res = last_ds_ai["result"]
+        ai_meta = last_ds_ai["meta"]
+        ai_cnts = last_ds_ai.get("counts", {})
+        tot_ai_cost = float(last_ds_ai.get("flash_cost", 0.0)) + float(ai_meta.get("cost_usd", 0.0))
+        render_comment_card(
+            title="AI DB 자연어 검색 답변",
+            subtitle=(
+                f"근거 선별: 공시 {ai_cnts.get('disclosures', 0)} · 본문/주석 {ai_cnts.get('notes', 0)} · "
+                f"재무 {ai_cnts.get('financials', 0)} · 업로드자료 {ai_cnts.get('refs', 0)} · "
+                f"아카이브 {ai_cnts.get('archives', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
+            ),
+            body=ai_res.get("answer", ""),
+            variant="basic",
+            copy_label="답변 복사",
+            copy_key="tab5_ai_ans_copy",
+        )
+        ai_facts = ai_res.get("key_facts", [])
+        if ai_facts:
+            with st.container(border=True):
+                st.markdown("**핵심 팩트 근거**")
+                st.markdown("\n".join(f"- {f}" for f in ai_facts if f))
+                ai_cites = format_citations_text(ai_res.get("citations", []))
+                if ai_cites:
+                    st.markdown("**출처**")
+                    st.markdown(ai_cites)
+                if ai_res.get("missing_note"):
+                    st.warning(ai_res["missing_note"])
+
+    # 자연어 문장 입력 시에는 자동으로 추출된 핵심 키워드로 하단 DB 필터링에도 연동
+    if last_ds_ai and last_ds_ai.get("question") == ds_raw_input.strip() and last_ds_ai.get("keywords"):
+        ds_kw = " ".join(last_ds_ai["keywords"][:4])
+    elif len(ds_raw_input.strip().split()) >= 3:
+        _local_ds = local_analyze_query(ds_raw_input.strip(), "기타", "중립")
+        ds_kw = " ".join(_local_ds.keywords[:4]) if _local_ds.keywords else ds_raw_input.strip()
+    else:
+        ds_kw = ds_raw_input.strip()
+
     ds_scope = st.radio(
         "검색 대상",
-        ["전체 통합", "공시", "사업보고서 주석", "재무제표", "업로드 자료", "아카이브"],
+        ["전체 통합", "공시", "사업보고서 본문·주석", "재무제표", "업로드 자료", "아카이브"],
         horizontal=True,
         key="tab5_db_scope",
     )
@@ -2151,7 +2273,7 @@ with tab_search:
     all_ref_docs_search = db.list_reference_docs(crypto, include_content=True)
     cnt_arch_all = db.count_qa_archive()
     st.caption(
-        f"DB 현황: 공시 {cnt_disc_all}건 · 사업보고서 주석 {cnt_notes_all}섹션 · "
+        f"DB 현황: 공시 {cnt_disc_all:,}건 · 사업보고서 본문·주석 {cnt_notes_all}섹션 · "
         f"재무 {cnt_fin_all}행 · 업로드 자료 {len(all_ref_docs_search)}건 · 아카이브 {cnt_arch_all}건"
     )
 
@@ -2297,8 +2419,8 @@ with tab_search:
                         st.info(f"AI 1줄 요약: {d['summary']}")
                     st.link_button("DART 원문 보기", d["dart_url"], use_container_width=True)
 
-    # (3) 사업보고서 주석 원문 검색
-    elif ds_scope == "사업보고서 주석":
+    # (3) 사업보고서 본문·주석 원문 검색
+    elif ds_scope == "사업보고서 본문·주석":
         dn_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab5s_note_page")
         note_rows_s, note_tot_s = db.search_disclosure_notes(
             stock_code,

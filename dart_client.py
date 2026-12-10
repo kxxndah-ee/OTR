@@ -140,13 +140,32 @@ def load_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
             )
     if data.get("synced_at"):
         db.set_setting("last_dart_sync", str(data["synced_at"]))
+        db.set_setting("last_public_cache_synced_at", str(data["synced_at"]))
     if data.get("full_history_loaded"):
         db.set_setting(f"full_history_loaded_{stock_code}", "1")
     return inserted
 
 
+def get_public_dart_cache_meta(stock_code: str, cache_path: Path = DART_PUBLIC_CACHE_PATH) -> dict[str, Any]:
+    """공개 DART 캐시 파일의 동기화 시각 및 건수 메타데이터만 빠르게 확인합니다."""
+    if not cache_path.exists():
+        return {}
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("stock_code") != stock_code:
+            return {}
+        return {
+            "synced_at": str(data.get("synced_at", "")),
+            "disclosures_count": len(data.get("disclosures", [])),
+            "notes_count": len(data.get("disclosure_notes", [])),
+            "financials_count": len(data.get("financials", [])),
+        }
+    except Exception:
+        return {}
+
+
 def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = DART_PUBLIC_CACHE_PATH) -> None:
-    """공개 공시·재무·사업보고서 주석·공개 기사 헤드라인만 JSON 캐시로 저장합니다."""
+    """공개 공시·재무·사업보고서 본문/주석·공개 기사 헤드라인만 JSON 캐시로 저장합니다."""
     disclosures = db.get_all_disclosures_for_admin_export(stock_code)
     company_name = db.get_setting("company_name", "")
     normalized_disclosures = [
@@ -165,8 +184,8 @@ def save_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
     ]
     financials = db.get_financials(stock_code)
     media_articles = db.list_media_articles(stock_code, limit=30)
-    # 최근 사업보고서·분기보고서 주석 섹션도 공개 캐시에 포함 (최대 60섹션)
-    notes_rows = db.search_disclosure_notes_for_retrieval(stock_code, keywords=[], years=[], limit=30)
+    # 최근 사업보고서·반기·분기보고서 본문(사업의 내용) 및 주석 전문을 공개 캐시에 포함 (최대 250섹션)
+    notes_rows = db.get_disclosure_notes_for_cache(stock_code, limit=250)
     payload = {
         "stock_code": stock_code,
         "company_name": company_name,
@@ -365,6 +384,35 @@ def extract_report_note_sections(xml_texts: list[str], report_nm: str) -> list[t
             note_start_idx = pos
             break
 
+    # 1-A) 사업보고서 앞부분 핵심 본문(I. 회사의 개요, II. 사업의 내용, IV. 이사의 경영진단)도 누락 없이 저장
+    biz_start = -1
+    for marker in ("II. 사업의 내용", "Ⅱ. 사업의 내용", "2. 사업의 내용", "사업의 내용"):
+        pos = full_plain.find(marker)
+        if pos != -1 and (note_start_idx == -1 or pos < note_start_idx):
+            biz_start = pos
+            break
+    if biz_start != -1:
+        biz_end = note_start_idx if (note_start_idx != -1 and note_start_idx > biz_start) else min(len(full_plain), biz_start + 48_000)
+        biz_zone = full_plain[biz_start:biz_end]
+        for idx_b in range(6):
+            b_start = idx_b * 6500
+            if b_start >= len(biz_zone):
+                break
+            b_txt = biz_zone[b_start : b_start + 6500].strip()
+            if b_txt:
+                sections.append((f"본문: 사업의 내용·현황 #{idx_b + 1}", b_txt))
+
+    mda_start = -1
+    for marker in ("이사의 경영진단 및 분석의견", "경영진단 및 분석의견"):
+        pos = full_plain.find(marker)
+        if pos != -1:
+            mda_start = pos
+            break
+    if mda_start != -1:
+        mda_txt = full_plain[mda_start : mda_start + 9000].strip()
+        if mda_txt:
+            sections.append(("본문: 이사의 경영진단 및 분석의견", mda_txt))
+
     note_zone = full_plain[note_start_idx:] if note_start_idx != -1 else full_plain
 
     # 2) 핵심 주석 주제별 심층 구간 추출 (주석 영역 우선, 없으면 본문 포함)
@@ -390,9 +438,9 @@ def extract_report_note_sections(xml_texts: list[str], report_nm: str) -> list[t
             combined = "\n...\n".join(snippets)[:5500]
             sections.append((sec_title, combined))
 
-    # 3) 주석 전문 순차 청크(최대 10개 x 5,000자 = 50,000자)도 함께 저장해 누락 방지
-    chunk_size = 5000
-    max_chunks = 10
+    # 3) 연결·별도 재무제표 주석 전문 전체 순차 청크(최대 25개 x 8,000자 = 200,000자) 저장
+    chunk_size = 8000
+    max_chunks = 25
     for idx_c in range(max_chunks):
         c_start = idx_c * chunk_size
         if c_start >= len(note_zone):
@@ -445,28 +493,47 @@ class DartClient:
         self,
         db: OTRDatabase,
         stock_code: str,
-        max_reports: int = 4,
+        max_reports: int = 6,
     ) -> int:
         """
-        최근 사업보고서·반기·분기보고서(주석 포함) 및 핵심 수주 공시의 원문을
+        최근 사업보고서·반기·분기보고서(사업의 내용 + 재무제표 주석 전체) 및 핵심 수주 공시의 원문을
         Open DART에서 수집해 disclosure_notes 테이블에 저장합니다.
         """
         if not self.api_key:
             return 0
+
+        # 1) 정기공시(사업보고서·반기보고서·분기보고서)를 별도 직접 조회해 최근 3개년 사업보고서가 누락되지 않도록 보장
+        periodic_rows, _ = db.search_disclosures(
+            stock_code=stock_code,
+            pblntf_ty="정기공시",
+            page=1,
+            page_size=20,
+        )
+        # 연간 사업보고서(최우선) + 최신 반기/분기보고서 순으로 중복 제거 정렬
+        annual_reports = [d for d in periodic_rows if "사업보고서" in d["report_nm"]][:4]
+        other_periodic = [
+            d for d in periodic_rows
+            if any(k in d["report_nm"] for k in ("반기보고서", "분기보고서"))
+        ][:4]
+
         recent_watch, _ = db.search_disclosures(
             stock_code=stock_code,
             only_watch=True,
             page=1,
-            page_size=25,
+            page_size=15,
         )
-        # 사업보고서·반기·분기보고서 최우선, 이후 단일판매·공급계약체결
-        prioritized = [
-            d for d in recent_watch
-            if any(k in d["report_nm"] for k in ("사업보고서", "반기보고서", "분기보고서"))
-        ] + [
+        key_contracts = [
             d for d in recent_watch
             if any(k in d["report_nm"] for k in ("단일판매", "공급계약", "채무보증"))
-        ]
+        ][:4]
+
+        prioritized: list[dict[str, Any]] = []
+        seen_rnos: set[str] = set()
+        for d in annual_reports + other_periodic + key_contracts:
+            rno = d["rcept_no"]
+            if rno not in seen_rnos:
+                seen_rnos.add(rno)
+                prioritized.append(d)
 
         saved_sections_total = 0
         processed_reports = 0
@@ -474,8 +541,13 @@ class DartClient:
             if processed_reports >= max_reports:
                 break
             rno = d["rcept_no"]
-            if db.has_disclosure_notes(rno):
-                continue
+            is_periodic = any(k in d["report_nm"] for k in ("사업보고서", "반기보고서", "분기보고서"))
+            existing_notes = db.get_disclosure_notes_by_rcept(rno)
+            if existing_notes:
+                # 정기보고서가 구버전(본문 섹션 미포함)으로만 저장돼 있으면 최신 전체 파서로 1회 보강
+                has_body = any(str(n.get("section_title", "")).startswith("본문:") for n in existing_notes)
+                if (not is_periodic) or has_body:
+                    continue
             xml_docs = self._fetch_raw_xml_docs(rno)
             if not xml_docs:
                 continue
@@ -718,7 +790,7 @@ class DartClient:
             inserted = db.upsert_disclosures(items)
             fin_rows = self.fetch_financials(stock_code, years_count=5)
             fin_count = db.upsert_financials(fin_rows)
-            notes_cnt = self.sync_periodic_notes(db, stock_code, max_reports=5)
+            notes_cnt = self.sync_periodic_notes(db, stock_code, max_reports=8)
             db.set_setting("last_dart_sync", now_kst_str())
             db.set_setting(f"full_history_loaded_{stock_code}", "1")
             return DartSyncReport(
@@ -755,7 +827,7 @@ class DartClient:
                 fin_rows = self.fetch_financials(stock_code, years_count=5)
                 fin_count = db.upsert_financials(fin_rows)
 
-            notes_cnt = self.sync_periodic_notes(db, stock_code, max_reports=3)
+            notes_cnt = self.sync_periodic_notes(db, stock_code, max_reports=6)
 
             summarized = 0
             if summarizer_fn and items:

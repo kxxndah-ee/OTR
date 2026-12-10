@@ -227,11 +227,11 @@ def build_selective_context(
     관련 공시 상위 5건(축소 시 3건) + 해당 기간 핵심 재무 + 관련 아카이브·참고자료 스니펫만 압축 추출합니다.
     """
     disc_limit = 3 if compact_mode else 5
-    note_limit = 2 if compact_mode else 5
-    note_chars = 650 if compact_mode else 1300
-    arch_limit = 1 if compact_mode else 2
-    ref_limit = 2 if compact_mode else 3
-    snippet_chars = 350 if compact_mode else 700
+    note_limit = 3 if compact_mode else 8
+    note_chars = 700 if compact_mode else 1500
+    arch_limit = 1 if compact_mode else 3
+    ref_limit = 2 if compact_mode else 4
+    snippet_chars = 400 if compact_mode else 850
 
     # 1) 관련 공시 선별
     disclosures = db.get_disclosures_for_retrieval(

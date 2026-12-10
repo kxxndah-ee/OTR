@@ -508,12 +508,18 @@ def run_all_tests() -> None:
 
         sample_xml = (
             "<DOCUMENT><TITLE>사업보고서</TITLE>"
+            "<P>II. 사업의 내용: 당사는 건설·유통·레저 부문을 영위하며 하이테크 및 비주택 수주잔고가 확대되고 있습니다.</P>"
+            "<P>IV. 이사의 경영진단 및 분석의견: 선제적 유동성 관리와 수익성 중심 내실 경영을 추진했습니다.</P>"
             "<P>연결재무제표 주석 28. 우발부채와 약정사항: 당사의 PF 지급보증 및 책임준공 약정 한도는 1조 2,000억원이며 실제 대출 잔액은 별도 관리 중입니다.</P>"
             "<P>주석 14. 건설계약 및 미청구공사: 하이테크 및 비주택 수주잔고 확대가 진행 중입니다.</P>"
             "</DOCUMENT>"
         )
         note_secs = extract_report_note_sections([sample_xml], "사업보고서 (2025.12)")
-        assert len(note_secs) >= 2
+        sec_titles = [t for t, _ in note_secs]
+        assert any(t.startswith("본문: 사업의 내용") for t in sec_titles), f"사업의 내용 본문 누락: {sec_titles}"
+        assert any("경영진단" in t for t in sec_titles), f"이사의 경영진단 누락: {sec_titles}"
+        assert any("주석" in t for t in sec_titles), f"주석 누락: {sec_titles}"
+        assert len(note_secs) >= 4
         saved_n = db.upsert_disclosure_notes(
             rcept_no="20260331000001",
             stock_code="003070",

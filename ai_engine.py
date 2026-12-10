@@ -115,6 +115,16 @@ class ArticleFactCheckSchema(BaseModel):
     items: list[FactCheckItemSchema] = Field(description="기사 본문 중 DB와 다르거나 수정·확인이 필요한 구절 목록")
 
 
+class DBNaturalAnswerSchema(BaseModel):
+    answer: str = Field(description="사용자 자연어 질의에 대한 DB 기반 직접 답변 (수치·기준시점·핵심 사실 중심, 이모지 금지)")
+    key_facts: list[str] = Field(description="답변을 뒷받침하는 핵심 팩트·수치 불릿 2~6개")
+    citations: list[CitationItemSchema] = Field(description="답변에 사용한 공시·사업보고서 본문/주석·재무·업로드 자료 출처 목록")
+    missing_note: str = Field(
+        default="",
+        description="DB에서 확인되지 않은 항목이 있으면 `[DB 내 근거 없음 - 내부 확인 필요]`로 간결히 기재, 없으면 빈 문자열",
+    )
+
+
 class PREngine:
     """Flash/Pro 이원화 언론 코멘트 및 공시 요약 엔진."""
 
@@ -755,6 +765,62 @@ class PREngine:
             model_tier="pro",
             model_id=resp.model_id,
             task_type="article_fact_check",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return parsed.model_dump(), {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    # ------------------------------------------------------------------
+    # Pro 계층: DB 자연어 질의 검색 답변 (공시·사업보고서 본문/주석·재무·업로드 자료·아카이브)
+    # ------------------------------------------------------------------
+    def answer_db_natural_query(
+        self,
+        *,
+        question: str,
+        context_bundle: RetrievedContextBundle,
+        actor_role: str = "member",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """자연어 질문에 대해 선별된 당사 DB 근거만으로 정확한 팩트 답변과 출처를 생성합니다."""
+        self.cost_tracker.assert_within_budget()
+        _, pro_model = self.get_models()
+        company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
+        stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
+
+        system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
+
+당신은 {company_name}(종목코드 {stock_code}) 홍보팀 내부 DB 검색 어시스턴트입니다.
+사용자의 자연어 질문에 대해 아래 제공된 당사 DB 컨텍스트(Open DART 공시, 사업보고서 본문·주석, 5개년 재무제표, 업로드된 사내 참고자료, 답변 아카이브)만을 근거로 정확하고 간결하게 답변하세요.
+출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+
+[절대 팩트 원칙]
+1. 제공된 DB 컨텍스트에 존재하는 수치·시점·계약조건·주석 내용만 인용하고, 기준 시점과 단위(억원·% 등)를 정확히 표기하세요.
+2. DB 컨텍스트에서 확인할 수 없는 항목은 절대 추정하거나 지어내지 말고 `[DB 내 근거 없음 - 내부 확인 필요]`라고 명확히 밝히세요.
+3. 출처(`citations`)에는 실제 참고한 공시명·접수일·DART 링크·사업보고서 주석 섹션명·업로드 자료명을 구체적으로 기재하세요.
+"""
+        user_prompt = (
+            f"[사용자 자연어 질의]\n{question}\n\n"
+            f"[선별된 당사 DB 컨텍스트]\n{context_bundle.formatted_context}"
+        )
+
+        provider = self._get_provider()
+        resp = provider.generate_json(
+            model=pro_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            json_schema=DBNaturalAnswerSchema.model_json_schema(),
+        )
+        parsed = DBNaturalAnswerSchema.model_validate(resp.parsed_json)
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="pro",
+            model_id=resp.model_id,
+            task_type="db_natural_search",
             input_tokens=resp.input_tokens,
             output_tokens=resp.output_tokens,
             actor_role=actor_role,

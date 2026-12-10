@@ -680,7 +680,7 @@ class OTRDatabase:
                 FROM disclosure_notes
                 WHERE stock_code = ?
                 ORDER BY rcept_dt DESC, id ASC
-                LIMIT 250
+                LIMIT 600
                 """,
                 (stock_code,),
             ).fetchall()
@@ -748,6 +748,26 @@ class OTRDatabase:
                 tuple(params + [limit, offset]),
             ).fetchall()
         return [dict(r) for r in rows], total
+
+    def get_disclosure_notes_for_cache(
+        self,
+        stock_code: str,
+        limit: int = 250,
+    ) -> list[dict[str, Any]]:
+        """공개 DART 캐시 저장용(내부 동기화 전용)으로 최근 사업보고서 본문·주석 섹션을 조회합니다."""
+        safe_lim = max(1, min(400, int(limit)))
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT rcept_no, stock_code, report_nm, rcept_dt, section_title, content
+                FROM disclosure_notes
+                WHERE stock_code = ?
+                ORDER BY rcept_dt DESC, id ASC
+                LIMIT ?
+                """,
+                (stock_code, safe_lim),
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     # ------------------------------------------------------------------
     # QA Archive (Encrypted at Rest)

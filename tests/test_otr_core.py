@@ -364,7 +364,7 @@ def run_all_tests() -> None:
         tracker.record_usage(
             provider="gemini",
             model_tier="pro",
-            model_id="gemini-4-argon",
+            model_id="gemini-4-hydrogen",
             task_type="budget_test",
             input_tokens=4_000_000,
             output_tokens=1_000_000,

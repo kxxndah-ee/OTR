@@ -231,10 +231,12 @@ def render_budget_gauge(status: BudgetStatus, compact: bool = True) -> None:
         state_text = f"[한시 해제] ~{status.override_until[5:16]}"
 
     cal_note = ""
-    if status.last_calibrated_at and abs(status.external_offset_usd) > 1e-6:
+    last_cal = str(getattr(status, "last_calibrated_at", "") or "")
+    ext_offset = float(getattr(status, "external_offset_usd", 0.0) or 0.0)
+    if last_cal and abs(ext_offset) > 1e-6:
         cal_note = (
             f"<div style='font-size:0.72rem;color:#64748B;margin-top:0.2rem;'>"
-            f"AI Studio 보정 반영 ({html.escape(status.last_calibrated_at[5:16])})</div>"
+            f"AI Studio 보정 반영 ({html.escape(last_cal[5:16])})</div>"
         )
 
     detail_line = (

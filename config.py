@@ -32,14 +32,16 @@ DEFAULT_COMPANY_NAME = "코오롱글로벌"
 DEFAULT_STOCK_CODE = "003070"
 
 # 최신 Google GenAI SDK 기본 모델 (관리자 설정에서 변경 가능)
+# - Flash: gemini-3.5-flash-lite ($0.30 / $2.50 per 1M tokens)
+# - Pro: gemini-4-hydrogen ($1.50 / $7.50 per 1M tokens, 월 $10 크레딧 최적 균형)
 DEFAULT_FLASH_MODEL = "gemini-3.5-flash-lite"
-DEFAULT_PRO_MODEL = "gemini-4-argon"
+DEFAULT_PRO_MODEL = "gemini-4-hydrogen"
 DEFAULT_AI_PROVIDER = "gemini"
 
-# 기본 100만 토큰당 단가 (USD) — 관리자 설정에서 변경 가능
+# 기본 100만 토큰당 공식 단가 (USD) — 관리자 설정에서 변경 가능
 DEFAULT_PRICING: dict[str, dict[str, float]] = {
-    "flash": {"input_per_1m": 0.10, "output_per_1m": 0.40},
-    "pro": {"input_per_1m": 1.25, "output_per_1m": 5.00},
+    "flash": {"input_per_1m": 0.30, "output_per_1m": 2.50},
+    "pro": {"input_per_1m": 1.50, "output_per_1m": 7.50},
 }
 
 # 예산 및 보안 정책 상수

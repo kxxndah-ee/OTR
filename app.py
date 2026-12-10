@@ -13,6 +13,7 @@ OTR (On The Record) — 건설·종합기업 홍보팀용 팩트 기반 언론 �
 from __future__ import annotations
 
 import base64
+import importlib
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -71,6 +72,15 @@ from ai_engine import (
 )
 from article_fetcher import fetch_article_from_url
 from auth import logout_user, render_admin_reauth_gate, require_auth
+import config as _config_mod
+import cost_tracker as _cost_tracker_mod
+
+# Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError 방지
+if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
+    _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
+if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon":
+    _config_mod = importlib.reload(_config_mod)
+
 from config import (
     APP_NAME,
     ARCHIVE_STATUSES,
@@ -79,6 +89,7 @@ from config import (
     DEFAULT_GUIDE_COMMENT,
     DEFAULT_GUIDE_PRESS_RELEASE,
     DEFAULT_GUIDE_PUSHBACK,
+    DEFAULT_PRICING,
     DEFAULT_PRO_MODEL,
     DEFAULT_STOCK_CODE,
     HARD_CAP_USD,
@@ -184,6 +195,27 @@ def run_initial_bootstrap_once() -> None:
 
 
 run_initial_bootstrap_once()
+
+# 구버전 기본값(gemini-4-argon + 구 단가 0.10/0.40/1.25/5.00)을 2026-12 공식 권장 모델·단가로 1회 자동 갱신
+if db.get_setting("pricing_migrated_202612", "") != "1":
+    cur_pro = db.get_setting("pro_model", "")
+    cur_fin = db.get_setting("flash_input_price", "")
+    cur_pin = db.get_setting("pro_input_price", "")
+    changed_any = False
+    if cur_pro in ("", "gemini-4-argon"):
+        db.set_setting("pro_model", DEFAULT_PRO_MODEL)
+        changed_any = True
+    if cur_fin in ("", "0.1", "0.10"):
+        db.set_setting("flash_input_price", str(DEFAULT_PRICING["flash"]["input_per_1m"]))
+        db.set_setting("flash_output_price", str(DEFAULT_PRICING["flash"]["output_per_1m"]))
+        changed_any = True
+    if cur_pin in ("", "1.25"):
+        db.set_setting("pro_input_price", str(DEFAULT_PRICING["pro"]["input_per_1m"]))
+        db.set_setting("pro_output_price", str(DEFAULT_PRICING["pro"]["output_per_1m"]))
+        changed_any = True
+    db.set_setting("pricing_migrated_202612", "1")
+    if changed_any:
+        vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
@@ -517,18 +549,68 @@ if st.session_state.get("show_admin_panel", False):
                 with mm2:
                     new_pro = st.text_input("Pro 모델 ID (코멘트·보도자료·밀어내기·브리핑)", value=settings.get("pro_model", DEFAULT_PRO_MODEL))
 
-                st.caption("100만(1M) 토큰당 추정 단가 (USD)")
+                st.caption(
+                    "100만(1M) 토큰당 공식 단가 (USD) — 권장: "
+                    f"Flash `{DEFAULT_FLASH_MODEL}` (${DEFAULT_PRICING['flash']['input_per_1m']:.2f} / ${DEFAULT_PRICING['flash']['output_per_1m']:.2f}), "
+                    f"Pro `{DEFAULT_PRO_MODEL}` (${DEFAULT_PRICING['pro']['input_per_1m']:.2f} / ${DEFAULT_PRICING['pro']['output_per_1m']:.2f})"
+                )
                 p1, p2, p3, p4 = st.columns(4)
                 with p1:
-                    f_in = st.number_input("Flash 입력($)", min_value=0.0, value=float(settings.get("flash_input_price", "0.10")), step=0.05, format="%.2f")
+                    f_in = st.number_input(
+                        "Flash 입력($)",
+                        min_value=0.0,
+                        value=float(settings.get("flash_input_price", str(DEFAULT_PRICING["flash"]["input_per_1m"]))),
+                        step=0.05,
+                        format="%.2f",
+                    )
                 with p2:
-                    f_out = st.number_input("Flash 출력($)", min_value=0.0, value=float(settings.get("flash_output_price", "0.40")), step=0.05, format="%.2f")
+                    f_out = st.number_input(
+                        "Flash 출력($)",
+                        min_value=0.0,
+                        value=float(settings.get("flash_output_price", str(DEFAULT_PRICING["flash"]["output_per_1m"]))),
+                        step=0.10,
+                        format="%.2f",
+                    )
                 with p3:
-                    p_in = st.number_input("Pro 입력($)", min_value=0.0, value=float(settings.get("pro_input_price", "1.25")), step=0.10, format="%.2f")
+                    p_in = st.number_input(
+                        "Pro 입력($)",
+                        min_value=0.0,
+                        value=float(settings.get("pro_input_price", str(DEFAULT_PRICING["pro"]["input_per_1m"]))),
+                        step=0.10,
+                        format="%.2f",
+                    )
                 with p4:
-                    p_out = st.number_input("Pro 출력($)", min_value=0.0, value=float(settings.get("pro_output_price", "5.00")), step=0.25, format="%.2f")
+                    p_out = st.number_input(
+                        "Pro 출력($)",
+                        min_value=0.0,
+                        value=float(settings.get("pro_output_price", str(DEFAULT_PRICING["pro"]["output_per_1m"]))),
+                        step=0.25,
+                        format="%.2f",
+                    )
 
-                save_cfg = st.form_submit_button("기업·모델·단가 설정 저장", type="primary", use_container_width=True)
+                sc_b1, sc_b2 = st.columns([2, 1])
+                with sc_b1:
+                    save_cfg = st.form_submit_button("기업·모델·단가 설정 저장", type="primary", use_container_width=True)
+                with sc_b2:
+                    apply_rec = st.form_submit_button("공식 권장 모델·단가 적용", use_container_width=True)
+
+            if apply_rec:
+                db.set_setting("flash_model", DEFAULT_FLASH_MODEL)
+                db.set_setting("pro_model", DEFAULT_PRO_MODEL)
+                db.set_setting("flash_input_price", str(DEFAULT_PRICING["flash"]["input_per_1m"]))
+                db.set_setting("flash_output_price", str(DEFAULT_PRICING["flash"]["output_per_1m"]))
+                db.set_setting("pro_input_price", str(DEFAULT_PRICING["pro"]["input_per_1m"]))
+                db.set_setting("pro_output_price", str(DEFAULT_PRICING["pro"]["output_per_1m"]))
+                db.set_setting("pricing_migrated_202612", "1")
+                db.log_audit(
+                    event_type="SETTINGS_UPDATED",
+                    actor_role="admin",
+                    success=True,
+                    detail=f"공식 권장 모델·단가 자동 적용 (Flash={DEFAULT_FLASH_MODEL}, Pro={DEFAULT_PRO_MODEL})",
+                )
+                sync_vault_after_mutation("apply official recommended model and pricing")
+                st.success(f"공식 권장 모델({DEFAULT_FLASH_MODEL} / {DEFAULT_PRO_MODEL})과 단가가 적용되었습니다.")
+                st.rerun()
 
             if save_cfg:
                 stock_changed = new_stock.strip() != stock_code
@@ -555,11 +637,14 @@ if st.session_state.get("show_admin_panel", False):
                 st.rerun()
 
             st.markdown("##### Google AI Studio 크레딧 잔액 동기화(보정)")
+            tracked_used_val = float(getattr(budget_status, "tracked_used_usd", budget_status.used_usd))
+            ext_offset_val = float(getattr(budget_status, "external_offset_usd", 0.0))
+            last_cal_val = str(getattr(budget_status, "last_calibrated_at", "") or "")
             st.caption(
-                f"당월 OTR 추적 사용액: ${budget_status.tracked_used_usd:.4f} · "
-                f"보정 오프셋: ${budget_status.external_offset_usd:+.4f} · "
+                f"당월 OTR 추적 사용액: ${tracked_used_val:.4f} · "
+                f"보정 오프셋: ${ext_offset_val:+.4f} · "
                 f"반영 잔여액: ${budget_status.remaining_usd:.3f} / ${budget_status.budget_usd:.2f}"
-                + (f" (마지막 보정: {budget_status.last_calibrated_at})" if budget_status.last_calibrated_at else "")
+                + (f" (마지막 보정: {last_cal_val})" if last_cal_val else "")
             )
             st.link_button(
                 "AI Studio 결제 화면 열기",

@@ -1700,14 +1700,14 @@ with tab_factcheck:
                 key="fc_url_input",
             )
         with fc_c2:
-            with st.popover("파일", use_container_width=True, key="fc_file_popover"):
-                fc_file = st.file_uploader(
-                    "파일 선택 (PDF, DOCX, TXT, MD, CSV, XLSX)",
-                    type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                    key="fc_file_uploader",
-                )
+            fc_file = st.file_uploader(
+                "파일",
+                type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                label_visibility="collapsed",
+                key="fc_file_uploader",
+            )
         with fc_c3:
-            fc_load_clicked = st.button("본문 불러오기", use_container_width=True, key="fc_fetch_btn")
+            fc_load_clicked = st.button("본문 추출", use_container_width=True, key="fc_fetch_btn")
 
     if fc_file is not None:
         st.caption(f"선택된 파일: {fc_file.name}")
@@ -1771,7 +1771,7 @@ with tab_factcheck:
             except Exception as exc:
                 st.error(f"파일 본문 추출 실패: {exc}")
         else:
-            st.warning("URL을 입력하거나 파일을 선택한 뒤 본문 불러오기를 누르세요.")
+            st.warning("URL을 입력하거나 파일을 선택한 뒤 본문 추출을 누르세요.")
 
     fc_t1, fc_t2 = st.columns([2.5, 1.2])
     with fc_t1:

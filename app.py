@@ -451,6 +451,162 @@ def render_briefing_block(saved_brief: dict[str, Any], source_url: str, key_pref
                 st.success(f"답변 아카이브(#{new_aid})에 저장되었습니다.")
 
 
+def render_accumulated_history_table(
+    items: list[dict[str, Any]],
+    *,
+    section_title: str,
+    mode: str,
+    state_prefix: str,
+    page_size: int = 10,
+) -> None:
+    """
+    코멘트 작성 / 팩트체크 누적 이력을 10줄씩 표로 표시하고,
+    10건 초과 시 화살표(< / >) 버튼으로 다음·이전 페이지 이동을 지원합니다.
+    """
+    st.divider()
+    sorted_items = sorted(items, key=lambda x: (str(x.get("created_at", "")), int(x.get("id", 0))), reverse=True)
+    total = len(sorted_items)
+    st.markdown(f"#### {section_title} ({total}건)")
+
+    if total == 0:
+        st.caption("아직 누적된 이력이 없습니다. 작업을 실행하면 자동으로 저장되어 이 표에 누적됩니다.")
+        return
+
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    page_key = f"{state_prefix}_page"
+    cur_page = int(st.session_state.get(page_key, 1))
+    if cur_page < 1:
+        cur_page = 1
+    elif cur_page > total_pages:
+        cur_page = total_pages
+    st.session_state[page_key] = cur_page
+
+    start_idx = (cur_page - 1) * page_size
+    page_items = sorted_items[start_idx : start_idx + page_size]
+
+    rows: list[dict[str, Any]] = []
+    for offset, it in enumerate(page_items):
+        row_no = total - (start_idx + offset)
+        dt_short = str(it.get("created_at") or it.get("updated_at") or "")[:16]
+        if mode == "factcheck":
+            raw_title = str(it.get("query", "")).replace("[팩트체크]", "").strip()
+            raw_cite = str(it.get("citations", "")).replace("- 출처:", "").replace("- 기사 URL:", "").strip()
+            summary_txt = str(it.get("short_comment") or it.get("basic_comment") or "").replace("\n", " ").strip()
+            rows.append(
+                {
+                    "No": row_no,
+                    "실행일시": dt_short,
+                    "기사 제목": raw_title[:45] + ("..." if len(raw_title) > 45 else ""),
+                    "매체·검출": str(it.get("memo") or "-"),
+                    "팩트체크 요약": summary_txt[:60] + ("..." if len(summary_txt) > 60 else ""),
+                    "출처": raw_cite[:40] + ("..." if len(raw_cite) > 40 else ""),
+                }
+            )
+        else:
+            q_clean = str(it.get("query", "")).replace("\n", " ").strip()
+            basic_clean = str(it.get("basic_comment", "")).replace("\n", " ").strip()
+            rows.append(
+                {
+                    "No": row_no,
+                    "작성일시": dt_short,
+                    "이슈 태그": str(it.get("issue_tag") or "-"),
+                    "성향": str(it.get("tone") or "-"),
+                    "이슈": q_clean[:42] + ("..." if len(q_clean) > 42 else ""),
+                    "기본형 요약": basic_clean[:55] + ("..." if len(basic_clean) > 55 else ""),
+                    "상태": str(it.get("status") or "-"),
+                }
+            )
+
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+    # 10건 초과 시 화살표(< / >) 페이지네이션
+    if total_pages > 1:
+        p_prev, p_info, p_next = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
+        with p_prev:
+            if st.button(
+                "<",
+                key=f"{state_prefix}_prev_btn",
+                disabled=(cur_page <= 1),
+                use_container_width=True,
+            ):
+                st.session_state[page_key] = max(1, cur_page - 1)
+                st.rerun()
+        with p_info:
+            st.markdown(
+                f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
+                f"{cur_page} / {total_pages} 페이지 (표시 {start_idx + 1}~{min(start_idx + page_size, total)} / 총 {total}건)</div>",
+                unsafe_allow_html=True,
+            )
+        with p_next:
+            if st.button(
+                ">",
+                key=f"{state_prefix}_next_btn",
+                disabled=(cur_page >= total_pages),
+                use_container_width=True,
+            ):
+                st.session_state[page_key] = min(total_pages, cur_page + 1)
+                st.rerun()
+
+    with st.expander("현재 페이지 항목 상세 보기", expanded=False):
+        option_labels = [
+            f"No.{total - (start_idx + idx)} | {str(it.get('created_at', ''))[:16]} | "
+            f"{str(it.get('query', '')).replace('[팩트체크]', '').strip()[:40]}"
+            for idx, it in enumerate(page_items)
+        ]
+        sel_idx = st.selectbox(
+            "상세 확인할 항목 선택",
+            range(len(page_items)),
+            format_func=lambda i: option_labels[i],
+            key=f"{state_prefix}_detail_sel_{cur_page}",
+        )
+        sel_item = page_items[sel_idx]
+        if mode == "factcheck":
+            st.markdown(f"**기사 제목:** {str(sel_item.get('query', '')).replace('[팩트체크]', '').strip()}")
+            st.caption(f"{sel_item.get('memo') or ''} · {sel_item.get('citations') or ''}")
+            if sel_item.get("short_comment"):
+                st.info(sel_item["short_comment"])
+            if sel_item.get("checkpoints"):
+                st.markdown("**항목별 대조 내역**")
+                st.markdown(sel_item["checkpoints"])
+            if sel_item.get("basic_comment"):
+                render_comment_card(
+                    title="정정 및 사실 보완 요청 문안",
+                    subtitle="저장된 팩트체크 문안",
+                    body=sel_item["basic_comment"],
+                    variant="risk",
+                    copy_label="정정 요청 문안 복사",
+                    copy_key=f"{state_prefix}_fc_copy_{sel_item['id']}",
+                )
+        else:
+            st.markdown(f"**이슈 원문:** {sel_item.get('query', '')}")
+            render_comment_card(
+                title="1. 기본형 코멘트",
+                subtitle=f"{sel_item.get('issue_tag', '')} · {sel_item.get('tone', '')}",
+                body=sel_item.get("basic_comment", ""),
+                variant="basic",
+                copy_label="기본형 복사",
+                copy_key=f"{state_prefix}_c_basic_{sel_item['id']}",
+            )
+            if sel_item.get("short_comment"):
+                render_comment_card(
+                    title="2. 축약형 코멘트",
+                    subtitle="단신·인용용",
+                    body=sel_item.get("short_comment", ""),
+                    variant="short",
+                    copy_label="축약형 복사",
+                    copy_key=f"{state_prefix}_c_short_{sel_item['id']}",
+                )
+            if sel_item.get("risk_comment"):
+                render_comment_card(
+                    title="3. 리스크 방어형 코멘트",
+                    subtitle="리스크 대응",
+                    body=sel_item.get("risk_comment", ""),
+                    variant="risk",
+                    copy_label="방어형 복사",
+                    copy_key=f"{state_prefix}_c_risk_{sel_item['id']}",
+                )
+
+
 # ======================================================================
 # 4) 간결한 사이드바 (로고 · 월 $10 게이지 · 모델 · 권한 · 로그아웃)
 # ======================================================================
@@ -1201,6 +1357,7 @@ with tab_comment:
                     "context_bundle": ctx_bundle,
                     "followup_items": [],
                 }
+                st.session_state["tab1_comm_hist_page"] = 1
                 st.rerun()
             except BudgetHardCapError as exc:
                 st.error(str(exc))
@@ -1354,6 +1511,19 @@ with tab_comment:
                     )
                     sync_vault_after_mutation(f"update archive meta #{saved_aid}")
                     st.success(f"아카이브(#{saved_aid}) 상태와 메모가 업데이트되었습니다.")
+
+    comment_history_items = [
+        it
+        for it in get_session_decrypted_archives()
+        if not str(it.get("query", "")).startswith(("[팩트체크]", "[보도자료]", "[밀어내기:"))
+    ]
+    render_accumulated_history_table(
+        comment_history_items,
+        section_title="코멘트 작성 누적 리스트",
+        mode="comment",
+        state_prefix="tab1_comm_hist",
+        page_size=10,
+    )
 
 
 # ======================================================================
@@ -1824,7 +1994,34 @@ with tab_factcheck:
                         guidelines=guidelines,
                         actor_role=current_role,
                     )
+                    # 팩트체크 완료 즉시 아카이브에 자동 암호화 저장
+                    fc_items_auto = fc_res.get("items", [])
+                    corr_draft_auto = fc_res.get("correction_request_draft", "")
+                    detail_lines_auto = "\n".join(
+                        f"- [{it.get('severity')}] 원문: {it.get('original_phrase')} -> 팩트: {it.get('corrected_fact')} ({it.get('source')})"
+                        for it in fc_items_auto
+                    )
+                    src_label = (
+                        fc_url.strip()
+                        or (f"파일: {fc_file.name}" if fc_file is not None else "직접 입력")
+                    )
+                    saved_fc_aid = db.add_qa_archive(
+                        crypto,
+                        query=f"[팩트체크] {fc_title.strip() or fc_url.strip() or '기사 대조'}",
+                        issue_tag="사건/사고/민원",
+                        tone="부정",
+                        status="검토 초안",
+                        basic_comment=corr_draft_auto or fc_res.get("overall_summary", ""),
+                        short_comment=fc_res.get("overall_summary", ""),
+                        risk_comment=detail_lines_auto,
+                        checkpoints=detail_lines_auto,
+                        citations=f"- 출처: {src_label}",
+                        memo=f"매체: {fc_media.strip() or '-'} | 검출: {len(fc_items_auto)}건",
+                        author_role=current_role,
+                    )
+                    sync_vault_after_mutation(f"auto-save article factcheck #{saved_fc_aid}")
                 st.session_state["last_factcheck_result"] = {
+                    "saved_archive_id": saved_fc_aid,
                     "url": fc_url.strip(),
                     "title": fc_title.strip(),
                     "media": fc_media.strip(),
@@ -1832,6 +2029,7 @@ with tab_factcheck:
                     "result": fc_res,
                     "meta": fc_meta,
                 }
+                st.session_state["tab4_fc_hist_page"] = 1
                 st.rerun()
             except BudgetHardCapError as exc:
                 st.error(str(exc))
@@ -1893,27 +2091,21 @@ with tab_factcheck:
                 copy_key="fc_corr_draft",
             )
 
-        if st.button("아카이브에 저장", use_container_width=True, key="fc_save_arch"):
-            detail_lines = "\n".join(
-                f"- [{it.get('severity')}] 원문: {it.get('original_phrase')} -> 팩트: {it.get('corrected_fact')} ({it.get('source')})"
-                for it in fc_items
-            )
-            new_aid = db.add_qa_archive(
-                crypto,
-                query=f"[팩트체크] {last_fc.get('title') or last_fc.get('url') or '기사 대조'}",
-                issue_tag="사건/사고/민원",
-                tone="부정",
-                status="검토 초안",
-                basic_comment=corr_draft or fc_res.get("overall_summary", ""),
-                short_comment=fc_res.get("overall_summary", ""),
-                risk_comment=detail_lines,
-                checkpoints=detail_lines,
-                citations=f"- 기사 URL: {last_fc.get('url') or '직접 입력'}",
-                memo=f"매체: {last_fc.get('media') or '-'}",
-                author_role=current_role,
-            )
-            sync_vault_after_mutation(f"save article factcheck #{new_aid}")
-            st.success(f"아카이브(#{new_aid})에 저장되었습니다.")
+        if last_fc.get("saved_archive_id"):
+            st.success(f"팩트체크 결과가 아카이브(#{last_fc['saved_archive_id']})에 자동 암호화 저장되었습니다.")
+
+    factcheck_history_items = [
+        it
+        for it in get_session_decrypted_archives()
+        if str(it.get("query", "")).startswith("[팩트체크]")
+    ]
+    render_accumulated_history_table(
+        factcheck_history_items,
+        section_title="팩트체크 누적 리스트",
+        mode="factcheck",
+        state_prefix="tab4_fc_hist",
+        page_size=10,
+    )
 
 
 # ======================================================================

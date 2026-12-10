@@ -2166,7 +2166,7 @@ with tab_search:
             ds_raw_input = st.text_input("자연어 질의 또는 키워드 검색", key="tab5_db_search_kw")
         with ds_btn_col:
             ds_ai_clicked = st.button(
-                "AI 자연어 검색",
+                "검색",
                 type="primary",
                 use_container_width=True,
                 disabled=budget_status.is_hard_capped or not ds_raw_input.strip(),

@@ -273,8 +273,8 @@ if db.get_setting("pricing_migrated_202612", "") != "1":
     if changed_any and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
 
-# 수동 수정되지 않은 기본 작성 가이드 4종(GEO 보도자료·Q&A 가이드·사건대응 코멘트·위기안전가드 밀어내기) 1회 자동 갱신
-if db.get_setting("guides_v2_migrated_202612", "") != "1":
+# 수동 수정되지 않은 기본 작성 가이드 4종(포털 SEO+GEO 보도자료·Q&A 가이드·사건대응 코멘트·위기안전가드 밀어내기) 1회 자동 갱신
+if db.get_setting("guides_v3_migrated_202612", "") != "1":
     upgraded_g = db.upgrade_system_default_guidelines(
         crypto,
         {
@@ -284,9 +284,9 @@ if db.get_setting("guides_v2_migrated_202612", "") != "1":
             "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
         },
     )
-    db.set_setting("guides_v2_migrated_202612", "1")
+    db.set_setting("guides_v3_migrated_202612", "1")
     if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled("upgrade default 4 writing guides (GEO, QA, incident, crisis)")
+        vault_sync.auto_push_if_enabled("upgrade default 4 writing guides (SEO+GEO press release)")
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
@@ -829,7 +829,7 @@ if st.session_state.get("show_admin_panel", False):
                     height="content",
                 )
                 g_pr = st.text_area(
-                    "보도자료 작성 가이드 (GEO AI 최적화 포함)",
+                    "보도자료 작성 가이드 (포털 SEO · GEO AI 최적화 · 언론 교열 포함)",
                     value=gl_w.get("guide_press_release", DEFAULT_GUIDE_PRESS_RELEASE),
                     height="content",
                 )
@@ -1808,13 +1808,15 @@ with tab_press:
         )
 
         headlines_txt = "\n".join(f"{i}. {h}" for i, h in enumerate(pr_res.get("headlines", []), start=1))
-        sub_txt = "\n".join(f"- {s}" for s in pr_res.get("subheadlines", []))
+        sub_txt = "\n".join(
+            f"부제 {i}: {s}" for i, s in enumerate(pr_res.get("subheadlines", []), start=1)
+        )
         render_comment_card(
-            title="1. 헤드라인 후보 3종 및 부제목",
-            subtitle="보도자료 제목안",
-            body=f"[헤드라인 후보]\n{headlines_txt}\n\n[부제목]\n{sub_txt}",
+            title="1. 메인 제목 (택1) 및 부제 3줄",
+            subtitle="포털 SEO · 지면 헤드라인 · GEO AI 최적화",
+            body=f"[메인 제목 후보]\n{headlines_txt}\n\n[부제]\n{sub_txt}",
             variant="short",
-            copy_label="제목·부제목 복사",
+            copy_label="제목·부제 복사",
             copy_key="pr_headlines",
         )
         render_comment_card(

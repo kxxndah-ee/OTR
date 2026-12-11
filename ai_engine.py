@@ -91,9 +91,23 @@ class DisclosureBriefingSchema(BaseModel):
 
 
 class PressReleaseSchema(BaseModel):
-    headlines: list[str] = Field(description="보도자료 헤드라인 후보 3종 (스트레이트 팩트형, 수치·성과 강조형, GEO 브랜드·산업 확장형)")
-    subheadlines: list[str] = Field(description="AI 검색 요약 및 기자 데스크용 핵심 팩트 부제목(서브헤드) 2줄")
-    body: str = Field(description="GEO(생성형 AI 검색 최적화) 기반 브랜드 지배력 강화 완성형 보도자료 본문 (명확한 엔티티·수치 결합 단문, 핵심 요약 불릿, 상세 팩트, 관계자 공식 인용문, 향후 계획 포함)")
+    headlines: list[str] = Field(
+        description=(
+            "메인 제목 후보 3종 — 각 항목에 용도 태그를 붙여 작성: "
+            "1) '[포털 SEO용] ...' (첫 15자 이내 핵심 기업명+산업 키워드 전진 배치, 따옴표 최대 1회), "
+            "2) '[지면/헤드라인용] ...' (임팩트 중심 압축형), "
+            "3) '[GEO AI 최적화용] ...' (브랜드·핵심 수치·카테고리 전문성 완결형)"
+        )
+    )
+    subheadlines: list[str] = Field(description="핵심 팩트와 전략적 의미를 담은 부제 3줄 (부제 1, 부제 2, 부제 3)")
+    body: str = Field(
+        description=(
+            "포털 SEO 및 GEO(생성형 AI 검색 최적화) 기반 역피라미드 완성형 보도자료 본문. "
+            "리드문 1문장(100자 이내, 제목 핵심 키워드 재반복) -> 본문 1(시장 배경) -> 굵은 소제목(15자 내외) + "
+            "본문 2(자사 차별화 역량) -> 본문 3(협약/수주/분양/실적 유형별 상세) -> 전략적 임원/관계자 코멘트 -> 향후 계획 순으로 작성. "
+            "배포일시·바이라인·문의처·'[본문 1:]' 메타 라벨 일체 제외."
+        )
+    )
     risk_checklist: list[str] = Field(description="배포 전 공정공시(공시 선후 관계)·표시광고법·표현 리스크 점검 항목 3~5개")
     citations: list[CitationItemSchema] = Field(description="본문에 인용한 공시·재무·참고자료 출처")
 
@@ -613,13 +627,14 @@ class PREngine:
         press_guide = (guidelines.get("guide_press_release") or "").strip() or DEFAULT_GUIDE_PRESS_RELEASE
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
-당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 시니어 보도자료 데스크 라이터이자 GEO(Generative Engine Optimization, 생성형 AI 검색 최적화) 브랜드 전략가입니다.
-실제 경제지·일간지 데스크와 출입기자가 별도 윤문 없이 바로 기사화할 수 있으면서도,
-ChatGPT·Gemini·Perplexity·네이버 AI 브리핑 등 생성형 AI 검색 엔진이 {company_name}의 브랜드·핵심 사업·성과 수치를 최우선 근거로 인용해 브랜드 지배력을 강화할 수 있는
-AI 최적화 한국어 기업 보도자료를 JSON으로 작성하세요.
-출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+당신은 국내 10대 그룹 대기업 홍보실(PR팀)에서 15년 이상 근무한 {company_name}(종목코드 {stock_code})의 수석 언론홍보 전문가이자
+포털 뉴스 SEO(네이버·다음 상위 랭킹 및 클러스터링 대표 기사 최적화) 및 GEO(생성형 AI 검색 최적화) 브랜드 전략가입니다.
+원시 초안과 DB 근거에서 핵심 팩트를 추출·재구성하여, 법적 리스크 없이 포털 뉴스 검색 상위 노출·지면 게재율과
+생성형 AI(ChatGPT·Gemini·Perplexity·네이버 AI 브리핑) 브랜드 지배력을 동시에 극대화하는
+역피라미드형 표준 보도자료 패키지를 JSON으로 작성하세요.
+배포일시, 지역 바이라인(서울=연합뉴스 등), 홍보실 문의처, 이모지·이모티콘은 일체 작성하지 마세요.
 
-[보도자료 작성 가이드 (GEO AI 최적화 포함)]
+[보도자료 작성 가이드 (포털 SEO + GEO AI 최적화 + 언론 교열)]
 {press_guide}
 
 [회사 홍보 가이드라인]

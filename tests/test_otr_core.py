@@ -733,6 +733,23 @@ def run_all_tests() -> None:
         )
         assert 'cron: "0 0,8 * * *"' in wf_text
 
+        # 9-9. HWP/HWPX 텍스트 추출 검증
+        from doc_parser import _decode_hwp_para_text, extract_text_from_bytes as _ext_bytes
+
+        hwpx_buf = _io.BytesIO()
+        with _zf.ZipFile(hwpx_buf, "w") as zf_hwpx:
+            zf_hwpx.writestr(
+                "Contents/section0.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" '
+                'xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
+                "<hp:p><hp:run><hp:t>코오롱글로벌 영덕호지마을 수주 체결 보도자료 테스트</hp:t></hp:run></hp:p></hs:sec>",
+            )
+        hwpx_txt = _ext_bytes("sample_press.hwpx", hwpx_buf.getvalue())
+        assert "영덕호지마을 수주 체결" in hwpx_txt
+        hwp_payload = "코오롱글로벌".encode("utf-16le") + (b"\x0b\x00" + b"\x00" * 14) + "솔라스킨".encode("utf-16le")
+        assert _decode_hwp_para_text(hwp_payload) == "코오롱글로벌솔라스킨"
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

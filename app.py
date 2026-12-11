@@ -97,7 +97,7 @@ if (
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
 if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
     _media_study_mod = importlib.reload(_media_study_mod)
-if not hasattr(_doc_parser_mod, "_extract_docx_text"):
+if not hasattr(_doc_parser_mod, "_extract_hwp_text"):
     _doc_parser_mod = importlib.reload(_doc_parser_mod)
 
 from ai_engine import (
@@ -1277,8 +1277,8 @@ with tab_comment:
 
     with st.expander("참고자료 추가 (직접 입력 · 파일 업로드)", expanded=False):
         tab1_ref_file = st.file_uploader(
-            "파일 업로드 (PDF, DOCX, TXT, MD, CSV, XLSX)",
-            type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+            "파일 업로드 (PDF, DOCX, HWP, HWPX, TXT, MD, CSV, XLSX)",
+            type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
             key="tab1_ref_file",
         )
         tab1_ref_text = st.text_area(
@@ -2068,7 +2068,7 @@ with tab_factcheck:
         with fc_c2:
             fc_file = st.file_uploader(
                 "파일",
-                type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
                 label_visibility="collapsed",
                 key="fc_file_uploader",
             )
@@ -3100,61 +3100,123 @@ with tab_db:
             du_title = st.text_input("제목")
         with du_c2:
             du_type = st.selectbox("유형", ["보도자료", "공시자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
-        du_file = st.file_uploader("파일 업로드 (PDF, DOCX, TXT, MD, CSV, XLSX)", type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"])
+        du_files = st.file_uploader(
+            "파일 업로드 — 여러 파일 일괄 선택 가능 (HWP, HWPX, PDF, DOCX, TXT, MD, CSV, XLSX)",
+            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+            accept_multiple_files=True,
+        )
         du_pasted = st.text_area("내용(파일 미첨부시)", height="content")
         du_auto_brief = st.checkbox(
-            "예상 Q&A 작성",
+            "예상 Q&A 작성 (단일 파일 업로드 시 실행)",
             value=True,
             disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
         )
         du_submit = st.form_submit_button("실행", type="primary", use_container_width=True)
 
     if du_submit:
-        if du_file is None and not du_pasted.strip():
+        uploaded_list = list(du_files) if du_files else []
+        if not uploaded_list and not du_pasted.strip():
             st.error("파일을 선택하거나 텍스트를 직접 입력하세요.")
         else:
             try:
-                if du_file is not None:
-                    extracted = extract_text_from_bytes(du_file.name, du_file.getvalue())
-                    fname = du_file.name
-                else:
-                    extracted = du_pasted.strip()
-                    fname = "direct_input.txt"
+                existing_refs = db.list_reference_docs(crypto, include_content=False)
+                existing_sigs = {
+                    (str(r.get("filename", "")), int(r.get("char_count", 0))) for r in existing_refs
+                }
 
-                final_title = du_title.strip() or fname
-                doc_id = db.add_reference_doc(
-                    crypto,
-                    title=final_title,
-                    doc_type=du_type,
-                    filename=fname,
-                    content=extracted,
-                    uploaded_by=current_role,
-                )
-                sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
-                st.success(f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료.")
+                # 다중 파일 일괄 업로드 처리 (비용 $0 · 한 번에 암호화 DB 및 비공개 볼트 동기화)
+                if len(uploaded_list) > 1:
+                    saved_cnt = 0
+                    skipped_cnt = 0
+                    failed_msgs: list[str] = []
+                    for uf in uploaded_list:
+                        try:
+                            extracted_i = extract_text_from_bytes(uf.name, uf.getvalue())
+                            if (uf.name, len(extracted_i)) in existing_sigs:
+                                skipped_cnt += 1
+                                continue
+                            clean_stem = Path(uf.name).stem
+                            title_i = f"{du_title.strip()} - {clean_stem}" if du_title.strip() else clean_stem
+                            db.add_reference_doc(
+                                crypto,
+                                title=title_i,
+                                doc_type=du_type,
+                                filename=uf.name,
+                                content=extracted_i,
+                                uploaded_by=current_role,
+                            )
+                            existing_sigs.add((uf.name, len(extracted_i)))
+                            saved_cnt += 1
+                        except Exception as item_exc:
+                            failed_msgs.append(f"{uf.name}: {item_exc}")
 
-                if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
-                    with st.spinner("업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 검색 및 4대 매체 타사 유사 이슈 비교·예상 Q&A 작성 중..."):
-                        _, br_meta = run_briefing_for_item(
-                            item_key=f"upload:{doc_id}",
-                            report_nm=f"[업로드 자료] {final_title}",
-                            rcept_dt=today_kst_yyyymmdd,
-                            pblntf_ty=du_type,
-                            watch_reason="신규 업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 분석 및 4대 매체 타사 유사 이슈 비교",
-                            dart_url="",
-                            excerpt_text=extracted[:7500],
-                        )
-                    st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
-                    st.success(
-                        f"네이버뉴스 동일 키워드·이슈 {br_meta.get('naver_count', 0)}건 · "
-                        f"4대 매체 타사 유사 이슈 {br_meta.get('peer_count', 0)}건 대조 · "
-                        f"사전 쟁점 분석 및 예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
+                    if saved_cnt > 0:
+                        sync_vault_after_mutation(f"bulk upload {saved_cnt} ref_docs")
+                    msg_parts = [f"총 {saved_cnt}건 암호화 DB 구축 완료"]
+                    if skipped_cnt:
+                        msg_parts.append(f"중복 건너뜀 {skipped_cnt}건")
+                    if failed_msgs:
+                        msg_parts.append(f"실패 {len(failed_msgs)}건")
+                    st.session_state["last_bulk_upload_notice"] = (
+                        " · ".join(msg_parts) + " (다중 일괄 업로드 시 API 비용 절감을 위해 DB 저장만 수행했습니다.)"
                     )
-                st.rerun()
+                    if failed_msgs:
+                        st.session_state["last_bulk_upload_errors"] = failed_msgs
+                    else:
+                        st.session_state.pop("last_bulk_upload_errors", None)
+                    st.rerun()
+                else:
+                    if len(uploaded_list) == 1:
+                        uf0 = uploaded_list[0]
+                        extracted = extract_text_from_bytes(uf0.name, uf0.getvalue())
+                        fname = uf0.name
+                        default_title = Path(uf0.name).stem
+                    else:
+                        extracted = du_pasted.strip()
+                        fname = "direct_input.txt"
+                        default_title = fname
+
+                    final_title = du_title.strip() or default_title
+                    doc_id = db.add_reference_doc(
+                        crypto,
+                        title=final_title,
+                        doc_type=du_type,
+                        filename=fname,
+                        content=extracted,
+                        uploaded_by=current_role,
+                    )
+                    sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
+                    st.success(f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료.")
+
+                    if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
+                        with st.spinner("업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 검색 및 4대 매체 타사 유사 이슈 비교·예상 Q&A 작성 중..."):
+                            _, br_meta = run_briefing_for_item(
+                                item_key=f"upload:{doc_id}",
+                                report_nm=f"[업로드 자료] {final_title}",
+                                rcept_dt=today_kst_yyyymmdd,
+                                pblntf_ty=du_type,
+                                watch_reason="신규 업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 분석 및 4대 매체 타사 유사 이슈 비교",
+                                dart_url="",
+                                excerpt_text=extracted[:7500],
+                            )
+                        st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
+                        st.success(
+                            f"네이버뉴스 동일 키워드·이슈 {br_meta.get('naver_count', 0)}건 · "
+                            f"4대 매체 타사 유사 이슈 {br_meta.get('peer_count', 0)}건 대조 · "
+                            f"사전 쟁점 분석 및 예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
+                        )
+                    st.rerun()
             except BudgetHardCapError as exc:
                 st.error(str(exc))
             except Exception as exc:
                 st.error(f"데이터 업로드 처리 실패: {exc}")
+
+    bulk_notice = st.session_state.pop("last_bulk_upload_notice", "")
+    if bulk_notice:
+        st.success(bulk_notice)
+    bulk_errs = st.session_state.pop("last_bulk_upload_errors", None)
+    if bulk_errs:
+        st.warning("일부 파일 추출 실패:\n" + "\n".join(f"- {e}" for e in bulk_errs))
 
     last_up_key = st.session_state.get("last_upload_briefing_key")
     if last_up_key:

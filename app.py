@@ -13,6 +13,7 @@ OTR (On The Record) — 건설·종합기업 홍보팀용 팩트 기반 언론 �
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import html as _html_mod
 import importlib
 import re as _re_mod
@@ -88,9 +89,12 @@ if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes
     _dart_client_mod = importlib.reload(_dart_client_mod)
 if not hasattr(_retriever_mod, "format_article_numeric_normalization_block"):
     _retriever_mod = importlib.reload(_retriever_mod)
-if not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE"):
+if (
+    not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE")
+    or "naver_issue_analysis" not in _ai_engine_mod.DisclosureBriefingSchema.model_fields
+):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
-if not hasattr(_media_study_mod, "_build_rss_date_filter"):
+if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
     _media_study_mod = importlib.reload(_media_study_mod)
 if not hasattr(_doc_parser_mod, "_extract_docx_text"):
     _doc_parser_mod = importlib.reload(_doc_parser_mod)
@@ -129,6 +133,7 @@ from media_study import (
     TOP20_CONSTRUCTORS_2026,
     build_media_study_context,
     fetch_kgc_period_news,
+    fetch_naver_news_by_keywords,
     fetch_peer_similar_issues,
     fetch_target_media_articles,
     fetch_top20_industry_news,
@@ -297,8 +302,10 @@ def run_briefing_for_item(
     excerpt_text: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
-    보도자료·IR자료·공시에서 언론 관심/문제 소지를 분석하고
-    더벨·딜사이트·한국경제·매일경제 타사 유사 이슈를 찾아 예상 Q&A를 생성·암호화 저장합니다.
+    보도자료·공시자료·IR자료 업로드 및 신규 공시에서
+    1) 네이버뉴스 동일 키워드·이슈 기사 검색으로 사전 쟁점을 점검하고,
+    2) 더벨·딜사이트·한국경제·매일경제 타사 유사 이슈를 비교해
+    이슈 브리핑과 예상 Q&A를 생성·암호화 저장합니다.
     """
     media_articles = db.list_media_articles(stock_code, limit=MAX_PAGE_SIZE)
     media_summary = db.get_media_study_summary(crypto)
@@ -306,17 +313,36 @@ def run_briefing_for_item(
     fin_rows = db.get_financials(stock_code)
     guidelines = db.get_guidelines(crypto)
 
-    try:
-        peer_articles, peer_topics = fetch_peer_similar_issues(
-            title=report_nm,
-            doc_type=pblntf_ty,
-            excerpt_text=excerpt_text,
-            company_name=company_name,
-            max_per_outlet=2,
-            max_total=12,
-        )
-    except Exception:
-        peer_articles, peer_topics = [], []
+    def _run_peer() -> tuple[list[dict[str, Any]], list[str]]:
+        try:
+            return fetch_peer_similar_issues(
+                title=report_nm,
+                doc_type=pblntf_ty,
+                excerpt_text=excerpt_text,
+                company_name=company_name,
+                max_per_outlet=2,
+                max_total=12,
+            )
+        except Exception:
+            return [], []
+
+    def _run_naver() -> tuple[list[dict[str, Any]], list[str], str]:
+        try:
+            return fetch_naver_news_by_keywords(
+                title=report_nm,
+                doc_type=pblntf_ty,
+                excerpt_text=excerpt_text,
+                company_name=company_name,
+                max_total=12,
+            )
+        except Exception:
+            return [], [], ""
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_peer = pool.submit(_run_peer)
+        fut_naver = pool.submit(_run_naver)
+        peer_articles, peer_topics = fut_peer.result()
+        naver_articles, naver_keywords, naver_source_label = fut_naver.result()
 
     br_result, br_meta = pr_engine.generate_disclosure_briefing_and_qa(
         disclosure={
@@ -333,10 +359,26 @@ def run_briefing_for_item(
         guidelines=guidelines,
         peer_similar_articles=peer_articles,
         peer_topic_labels=peer_topics,
+        naver_keyword_articles=naver_articles,
+        naver_keywords=naver_keywords,
+        naver_source_label=naver_source_label,
         actor_role=current_role,
     )
 
     combined_issues: list[str] = list(br_result.get("key_issues", []))
+    if naver_keywords:
+        combined_issues.append(f"[검색키워드] {', '.join(naver_keywords)}")
+    for ni in br_result.get("naver_issue_analysis", []):
+        if ni and str(ni).strip():
+            combined_issues.append(f"[네이버쟁점] {str(ni).strip()}")
+    for nart in naver_articles[:10]:
+        dt = nart.get("published_at") or "-"
+        outlet = nart.get("outlet") or "네이버뉴스"
+        atitle = nart.get("title") or ""
+        aurl = nart.get("url") or ""
+        if atitle:
+            line = f"[{dt} | {outlet}] [{atitle}]({aurl})" if aurl.startswith("http") else f"[{dt} | {outlet}] {atitle}"
+            combined_issues.append(f"[네이버기사] {line}")
     for pc in br_result.get("peer_comparison", []):
         if pc and str(pc).strip():
             combined_issues.append(f"[타사사례] {str(pc).strip()}")
@@ -363,6 +405,8 @@ def run_briefing_for_item(
     sync_vault_after_mutation(f"briefing {item_key}")
     br_meta["peer_count"] = len(peer_articles)
     br_meta["peer_topics"] = peer_topics
+    br_meta["naver_count"] = len(naver_articles)
+    br_meta["naver_keywords"] = naver_keywords
     return br_result, br_meta
 
 
@@ -423,25 +467,43 @@ def render_briefing_block(saved_brief: dict[str, Any], source_url: str, key_pref
     )
 
     issues_list = saved_brief.get("issues", [])
-    core_issues = [x for x in issues_list if not str(x).startswith(("[타사사례]", "[타사기사]"))]
+    _special_prefixes = ("[타사사례]", "[타사기사]", "[네이버쟁점]", "[네이버기사]", "[검색키워드]")
+    core_issues = [x for x in issues_list if not str(x).startswith(_special_prefixes)]
+    searched_kws = [str(x)[len("[검색키워드]"):].strip() for x in issues_list if str(x).startswith("[검색키워드]")]
+    naver_issues = [str(x)[len("[네이버쟁점]"):].strip() for x in issues_list if str(x).startswith("[네이버쟁점]")]
+    naver_links = [str(x)[len("[네이버기사]"):].strip() for x in issues_list if str(x).startswith("[네이버기사]")]
     peer_cases = [str(x)[len("[타사사례]"):].strip() for x in issues_list if str(x).startswith("[타사사례]")]
     peer_links = [str(x)[len("[타사기사]"):].strip() for x in issues_list if str(x).startswith("[타사기사]")]
 
+    sec_num = 2
     if core_issues:
-        st.markdown("**2. 언론 관심 포인트 및 문제·리스크 쟁점**")
+        st.markdown(f"**{sec_num}. 언론 관심 포인트 및 문제·리스크 쟁점**")
         st.markdown("\n".join(f"- {iss}" for iss in core_issues))
+        sec_num += 1
+
+    if naver_issues or naver_links:
+        st.markdown(f"**{sec_num}. 네이버뉴스 동일 키워드·이슈 사전 쟁점 분석**")
+        if searched_kws:
+            st.caption(f"검색 키워드: {searched_kws[0]}")
+        if naver_issues:
+            st.markdown("\n".join(f"- {ni}" for ni in naver_issues))
+        if naver_links:
+            with st.expander(f"참고한 네이버뉴스 관련 기사 목록 ({len(naver_links)}건)", expanded=False):
+                st.markdown("\n".join(f"- {nl}" for nl in naver_links))
+        sec_num += 1
 
     if peer_cases or peer_links:
-        st.markdown("**3. 4대 매체(더벨·딜사이트·한국경제·매일경제) 타사 유사 이슈 비교**")
+        st.markdown(f"**{sec_num}. 4대 매체(더벨·딜사이트·한국경제·매일경제) 타사 유사 이슈 비교**")
         if peer_cases:
             st.markdown("\n".join(f"- {pc}" for pc in peer_cases))
         if peer_links:
             with st.expander(f"참고한 4대 매체 타사 유사 기사 목록 ({len(peer_links)}건)", expanded=False):
                 st.markdown("\n".join(f"- {pl}" for pl in peer_links))
+        sec_num += 1
 
     qa_list = saved_brief.get("qa_items", [])
     if qa_list:
-        st.markdown("**4. 예상 기자 질의 Q&A**")
+        st.markdown(f"**{sec_num}. 예상 기자 질의 Q&A**")
         for q_idx, qa in enumerate(qa_list, start=1):
             q_txt = qa.get("question", "")
             a_txt = qa.get("recommended_answer", "")
@@ -2939,7 +3001,7 @@ with tab_db:
         with du_c1:
             du_title = st.text_input("제목")
         with du_c2:
-            du_type = st.selectbox("유형", ["보도자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
+            du_type = st.selectbox("유형", ["보도자료", "공시자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
         du_file = st.file_uploader("파일 업로드 (PDF, DOCX, TXT, MD, CSV, XLSX)", type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"])
         du_pasted = st.text_area("내용(파일 미첨부시)", height="content")
         du_auto_brief = st.checkbox(
@@ -2974,20 +3036,21 @@ with tab_db:
                 st.success(f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료.")
 
                 if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
-                    with st.spinner("업로드 자료 분석 및 더벨·딜사이트·한국경제·매일경제 타사 유사 이슈 검색·예상 Q&A 작성 중..."):
+                    with st.spinner("업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 검색 및 4대 매체 타사 유사 이슈 비교·예상 Q&A 작성 중..."):
                         _, br_meta = run_briefing_for_item(
                             item_key=f"upload:{doc_id}",
                             report_nm=f"[업로드 자료] {final_title}",
                             rcept_dt=today_kst_yyyymmdd,
                             pblntf_ty=du_type,
-                            watch_reason="신규 업로드 자료 언론 관심·리스크 분석 및 4대 매체 타사 유사 이슈 비교",
+                            watch_reason="신규 업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 분석 및 4대 매체 타사 유사 이슈 비교",
                             dart_url="",
                             excerpt_text=extracted[:7500],
                         )
                     st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
                     st.success(
-                        f"타사 유사 이슈 {br_meta.get('peer_count', 0)}건 대조 · "
-                        f"이슈 브리핑 및 예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
+                        f"네이버뉴스 동일 키워드·이슈 {br_meta.get('naver_count', 0)}건 · "
+                        f"4대 매체 타사 유사 이슈 {br_meta.get('peer_count', 0)}건 대조 · "
+                        f"사전 쟁점 분석 및 예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
                     )
                 st.rerun()
             except BudgetHardCapError as exc:

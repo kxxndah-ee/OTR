@@ -542,6 +542,514 @@ def format_peer_issues_context(
     return "\n".join(lines)
 
 
+# ----------------------------------------------------------------------
+# 업로드 자료(보도자료·공시자료·IR자료) 키워드·이슈 기반 네이버뉴스 사전 쟁점 검색
+# ----------------------------------------------------------------------
+_DOC_KEYWORD_STOPWORDS = {
+    "업로드",
+    "자료",
+    "보도자료",
+    "공시",
+    "공시자료",
+    "기재정정",
+    "첨부정정",
+    "초안",
+    "관련",
+    "대해",
+    "대한",
+    "통해",
+    "위해",
+    "따라",
+    "기준",
+    "예정",
+    "계획",
+    "진행",
+    "추진",
+    "발표",
+    "제공",
+    "기자",
+    "언론",
+    "당사",
+    "회사",
+    "기업",
+    "부문",
+    "사업",
+    "내용",
+    "사항",
+    "현황",
+    "결과",
+    "안내",
+    "보고서",
+    "주식회사",
+    "대표이사",
+    "관계자",
+    "밝혔다",
+    "전했다",
+    "설명했다",
+    "말했다",
+    "있다",
+    "없다",
+    "한다",
+    "된다",
+    "하는",
+    "있는",
+    "이번",
+    "올해",
+    "내년",
+    "지난",
+    "최근",
+    "현재",
+    "향후",
+    "국내",
+    "글로벌",
+    "시장",
+    "확대",
+    "강화",
+    "기대",
+    "규모",
+    "이상",
+    "미만",
+    "약",
+    "총",
+    "pdf",
+    "docx",
+    "xlsx",
+    "txt",
+    "direct",
+    "input",
+}
+
+_DOC_PARTICLE_SUFFIX_RE = re.compile(
+    r"(에서는|으로는|에서도|까지는|부터는|이라고|라는|에서|으로|에게|한테|까지|부터|처럼|보다|으로|은|는|이|가|을|를|의|에|로|와|과|도|만)$"
+)
+
+_DOC_ISSUE_BOOST_TERMS = {
+    "분양",
+    "미분양",
+    "견본주택",
+    "청약",
+    "분양가",
+    "재건축",
+    "재개발",
+    "정비사업",
+    "공사비",
+    "도급",
+    "수주",
+    "단일판매",
+    "공급계약",
+    "기재정정",
+    "계약해지",
+    "수주잔고",
+    "원가율",
+    "영업이익",
+    "매출액",
+    "당기순이익",
+    "적자",
+    "흑자",
+    "미청구공사",
+    "충당금",
+    "pf",
+    "우발채무",
+    "책임준공",
+    "채무보증",
+    "지급보증",
+    "브릿지론",
+    "회사채",
+    "유상증자",
+    "전환사채",
+    "차입금",
+    "부채비율",
+    "신용등급",
+    "유동성",
+    "데이터센터",
+    "하이테크",
+    "비주택",
+    "풍력",
+    "수소",
+    "플랜트",
+    "인프라",
+    "안전",
+    "사고",
+    "중대재해",
+    "하자",
+    "민원",
+    "소송",
+    "과징금",
+    "공정위",
+    "자산매각",
+    "배당",
+    "지배구조",
+    "하늘채",
+    "아파트",
+    "오피스텔",
+    "골프",
+    "레저",
+}
+
+_TAXONOMY_RISK_ANGLES: dict[str, str] = {
+    "PF·우발채무·책임준공": "PF 우발채무 리스크",
+    "실적·원가율·수익성": "원가율 수익성 논란",
+    "단일판매·수주·계약정정": "수주 계약 정정 수익성",
+    "유동성·차입·신용등급": "차입 유동성 신용등급",
+    "비주택·하이테크·신사업": "비주택 수주 수익성",
+    "주택·분양·정비사업": "분양가 미분양 논란",
+    "안전·하자·법무리스크": "하자 안전 민원 논란",
+    "지배구조·자산매각·배당": "지배구조 자산매각 이슈",
+}
+
+
+def extract_doc_issue_keywords_and_queries(
+    title: str,
+    doc_type: str,
+    excerpt_text: str,
+    company_name: str = "",
+    max_queries: int = 3,
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """
+    업로드된 보도자료·공시자료·IR자료의 제목과 본문에서 실제 핵심 키워드·고유명사·이슈를 추출해
+    네이버뉴스 사전 쟁점 검색용 (검색 관점 라벨, 검색 쿼리) 목록과 핵심 키워드 리스트를 반환합니다.
+    """
+    clean_title = re.sub(r"\[[^\]]+\]", " ", title or "")
+    clean_title = re.sub(r"\.(pdf|docx|xlsx|xls|txt|md|csv)$", "", clean_title, flags=re.I)
+    body_sample = (excerpt_text or "")[:8000]
+    company_low = (company_name or "").strip().lower()
+
+    def _tokenize(raw: str) -> list[str]:
+        tokens: list[str] = []
+        for tok in re.findall(r"[가-힣A-Za-z0-9]{2,14}", raw):
+            low = tok.lower()
+            if low.isdigit() or re.fullmatch(r"(?:19|20)\d{2}년?|\d+[년월일조억원명호층배개건]+", low):
+                continue
+            stripped = _DOC_PARTICLE_SUFFIX_RE.sub("", low)
+            cand = stripped if len(stripped) >= 2 else low
+            if cand in _DOC_KEYWORD_STOPWORDS or (company_low and cand == company_low):
+                continue
+            if len(cand) < 2:
+                continue
+            tokens.append(cand)
+        return tokens
+
+    scores: dict[str, int] = {}
+    display_form: dict[str, str] = {}
+
+    for tok in _tokenize(clean_title):
+        scores[tok] = scores.get(tok, 0) + 7
+        display_form.setdefault(tok, tok)
+
+    for tok in _tokenize(body_sample):
+        scores[tok] = scores.get(tok, 0) + 1
+        display_form.setdefault(tok, tok)
+
+    for tok in list(scores.keys()):
+        if tok in _DOC_ISSUE_BOOST_TERMS or any(bt in tok for bt in _DOC_ISSUE_BOOST_TERMS if len(bt) >= 2):
+            scores[tok] += 4
+
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1], -len(kv[0]), kv[0]))
+    top_keywords = [display_form[k] for k, _ in ranked[:8]]
+
+    # 분류표 기반 쟁점 주제 병행 추출
+    tax_queries = extract_peer_issue_queries(clean_title, doc_type, body_sample, max_queries=2)
+    primary_tax_label = tax_queries[0][0] if tax_queries else ""
+    primary_tax_query = tax_queries[0][1] if tax_queries else ""
+    risk_angle = _TAXONOMY_RISK_ANGLES.get(primary_tax_label, "건설 이슈 논란")
+
+    queries: list[tuple[str, str]] = []
+    seen_q: set[str] = set()
+
+    def _add_query(label: str, q: str) -> None:
+        q_clean = re.sub(r"\s+", " ", (q or "")).strip()
+        if not q_clean or q_clean.lower() in seen_q:
+            return
+        seen_q.add(q_clean.lower())
+        queries.append((label, q_clean))
+
+    # 1) 업로드 자료 고유 핵심 키워드 조합 검색 (제목·본문 최상위 키워드 2~3개)
+    if len(top_keywords) >= 2:
+        _add_query("자료 핵심 키워드", " ".join(top_keywords[:3]))
+    elif len(top_keywords) == 1:
+        _add_query("자료 핵심 키워드", f"{top_keywords[0]} 건설")
+
+    # 2) 핵심 키워드 + 잠재 쟁점/리스크 결합 검색
+    if top_keywords:
+        anchor = " ".join(top_keywords[:2])
+        risk_words = [w for w in risk_angle.split() if w.lower() not in anchor.lower()][:2]
+        if risk_words:
+            _add_query(f"사전 쟁점 점검 ({primary_tax_label or '일반'})", f"{anchor} {' '.join(risk_words)}")
+
+    # 3) 동일 이슈 업계 쟁점 검색
+    if primary_tax_query:
+        _add_query(f"동일 이슈 보도 ({primary_tax_label})", primary_tax_query)
+
+    if not queries:
+        _add_query("일반 건설 이슈", "건설사 실적 수주 이슈")
+
+    return queries[:max_queries], top_keywords[:6]
+
+
+def _parse_naver_news_search_html(html_text: str, query_label: str, limit: int = 5) -> list[dict[str, Any]]:
+    """공개 네이버뉴스 검색 결과 HTML에서 기사 제목·언론사·요약·링크를 안전하게 추출합니다."""
+    if not html_text:
+        return []
+    try:
+        from bs4 import BeautifulSoup
+    except Exception:
+        return []
+
+    soup = BeautifulSoup(html_text, "html.parser")
+    results: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+
+    # 1) 클래식 네이버 뉴스 검색 카드 (.news_area / .bx)
+    for card in soup.select("div.news_area, li.bx"):
+        title_el = card.select_one("a.news_tit")
+        if title_el is None:
+            continue
+        title = _strip_html(title_el.get("title") or title_el.get_text(" ", strip=True))
+        url = str(title_el.get("href") or "").strip()
+        if not title or title in seen_titles or not url.startswith("http"):
+            continue
+
+        press_el = card.select_one("a.info.press, span.info.press")
+        outlet = _strip_html(press_el.get_text(" ", strip=True)) if press_el else "네이버뉴스"
+        outlet = re.sub(r"언론사\s*선정$", "", outlet).strip() or "네이버뉴스"
+
+        dsc_el = card.select_one("a.api_txt_lines.dsc_txt_wrap, div.news_dsc, a.dsc_txt")
+        snippet = _strip_html(dsc_el.get_text(" ", strip=True)) if dsc_el else ""
+
+        # 네이버 뉴스 원문 링크(n.news.naver.com)가 있으면 우선 사용
+        naver_link_el = card.select_one("a[href*='n.news.naver.com']")
+        if naver_link_el and naver_link_el.get("href"):
+            url = str(naver_link_el.get("href")).strip()
+
+        pub_dt = ""
+        for info_el in card.select("span.info"):
+            txt = info_el.get_text(" ", strip=True)
+            m_dt = re.search(r"(20\d{2})\.(\d{1,2})\.(\d{1,2})", txt)
+            if m_dt:
+                pub_dt = f"{m_dt.group(1)}-{int(m_dt.group(2)):02d}-{int(m_dt.group(3)):02d}"
+                break
+            if any(u in txt for u in ("시간 전", "분 전", "일 전")):
+                pub_dt = txt
+                break
+
+        seen_titles.add(title)
+        results.append(
+            {
+                "outlet": outlet,
+                "title": title,
+                "snippet": snippet[:280],
+                "url": url,
+                "published_at": pub_dt or "-",
+                "topic_label": query_label,
+                "source_type": "naver_search",
+            }
+        )
+        if len(results) >= limit:
+            return results
+
+    # 2) 최신 네이버 뉴스 검색 UI 폴백 (n.news.naver.com 앵커 기반)
+    if not results:
+        for a in soup.select("a[href*='n.news.naver.com/mnews/article'], a[href*='n.news.naver.com/article']"):
+            txt = _strip_html(a.get("title") or a.get_text(" ", strip=True))
+            url = str(a.get("href") or "").strip()
+            if not txt or len(txt) < 12 or txt in ("네이버뉴스", "기사원문") or txt in seen_titles:
+                continue
+            seen_titles.add(txt)
+            results.append(
+                {
+                    "outlet": "네이버뉴스",
+                    "title": txt[:140],
+                    "snippet": "",
+                    "url": url,
+                    "published_at": "-",
+                    "topic_label": query_label,
+                    "source_type": "naver_search",
+                }
+            )
+            if len(results) >= limit:
+                break
+
+    return results
+
+
+def fetch_naver_news_by_keywords(
+    *,
+    title: str,
+    doc_type: str,
+    excerpt_text: str,
+    company_name: str = "",
+    max_total: int = 12,
+) -> tuple[list[dict[str, Any]], list[str], str]:
+    """
+    업로드된 보도자료·공시자료·IR자료에서 추출한 동일 키워드·이슈로
+    네이버뉴스 전체 언론사 기사를 검색해 사전 쟁점 검토용 근거 기사 목록을 반환합니다.
+
+    수집 우선순위:
+    1. 네이버 뉴스 검색 오픈 API (NAVER_CLIENT_ID/SECRET 설정 시)
+    2. 네이버 뉴스 공개 검색 페이지 (search.naver.com?where=news)
+    3. 공개 Google News RSS 폴백 (n.news.naver.com 및 국내 주요 언론사)
+    """
+    queries, extracted_keywords = extract_doc_issue_keywords_and_queries(
+        title=title,
+        doc_type=doc_type,
+        excerpt_text=excerpt_text,
+        company_name=company_name,
+        max_queries=3,
+    )
+    naver_id = get_secret("NAVER_CLIENT_ID")
+    naver_secret = get_secret("NAVER_CLIENT_SECRET")
+
+    collected: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    used_sources: set[str] = set()
+    per_query_cap = max(3, (max_total + max(1, len(queries)) - 1) // max(1, len(queries)))
+
+    browser_headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8",
+    }
+
+    for q_label, q_text in queries:
+        if len(collected) >= max_total:
+            break
+        q_added = 0
+
+        # 1) 네이버 뉴스 검색 오픈 API (설정된 경우 최우선)
+        if naver_id and naver_secret:
+            try:
+                resp = requests.get(
+                    "https://openapi.naver.com/v1/search/news.json",
+                    headers={
+                        "X-Naver-Client-Id": naver_id,
+                        "X-Naver-Client-Secret": naver_secret,
+                    },
+                    params={"query": q_text, "display": 10, "sort": "sim"},
+                    timeout=8,
+                )
+                if resp.status_code == 200:
+                    for row in resp.json().get("items", []):
+                        orig = str(row.get("originallink") or row.get("link") or "").strip()
+                        link = str(row.get("link") or orig).strip()
+                        art_title = _strip_html(row.get("title", ""))
+                        desc = _strip_html(row.get("description", ""))
+                        if not art_title or art_title in seen_titles:
+                            continue
+                        seen_titles.add(art_title)
+                        collected.append(
+                            {
+                                "outlet": "네이버뉴스",
+                                "title": art_title,
+                                "snippet": desc[:280],
+                                "url": link,
+                                "published_at": _parse_pubdate(str(row.get("pubDate", ""))),
+                                "topic_label": f"{q_label}: {q_text}",
+                                "source_type": "naver_api",
+                            }
+                        )
+                        used_sources.add("네이버 뉴스 오픈 API")
+                        q_added += 1
+                        if q_added >= per_query_cap or len(collected) >= max_total:
+                            break
+            except Exception:
+                pass
+
+        # 2) 네이버 뉴스 공개 검색 결과 페이지 조회
+        if q_added < per_query_cap and len(collected) < max_total:
+            try:
+                search_url = f"https://search.naver.com/search.naver?where=news&sm=tab_jum&sort=0&query={quote_plus(q_text)}"
+                resp = requests.get(search_url, headers=browser_headers, timeout=8)
+                if resp.status_code == 200:
+                    parsed_items = _parse_naver_news_search_html(
+                        resp.text,
+                        query_label=f"{q_label}: {q_text}",
+                        limit=per_query_cap - q_added,
+                    )
+                    for item in parsed_items:
+                        if item["title"] in seen_titles:
+                            continue
+                        seen_titles.add(item["title"])
+                        collected.append(item)
+                        used_sources.add("네이버뉴스 검색")
+                        q_added += 1
+                        if q_added >= per_query_cap or len(collected) >= max_total:
+                            break
+            except Exception:
+                pass
+
+        # 3) Google News RSS 폴백 (네이버뉴스 페이지 제한 시)
+        if q_added < per_query_cap and len(collected) < max_total:
+            rss_url = f"https://news.google.com/rss/search?q={quote_plus(q_text + ' when:90d')}&hl=ko&gl=KR&ceid=KR:ko"
+            try:
+                resp = requests.get(rss_url, headers={"User-Agent": "OTR-PR-Monitor/1.0"}, timeout=8)
+                if resp.status_code == 200:
+                    root = ET.fromstring(resp.content)
+                    for item in root.findall(".//item"):
+                        raw_title = _strip_html(item.findtext("title") or "")
+                        link = (item.findtext("link") or "").strip()
+                        desc = _strip_html(item.findtext("description") or "")
+                        pub_dt = _parse_pubdate(item.findtext("pubDate") or "")
+                        source_el = item.find("source")
+                        source_name = _strip_html(source_el.text if source_el is not None and source_el.text else "")
+                        clean_title = raw_title
+                        if source_name and clean_title.endswith(f"- {source_name}"):
+                            clean_title = clean_title[: -(len(source_name) + 2)].strip()
+                        if not clean_title or clean_title in seen_titles:
+                            continue
+                        seen_titles.add(clean_title)
+                        collected.append(
+                            {
+                                "outlet": source_name or "국내언론",
+                                "title": clean_title,
+                                "snippet": desc[:280],
+                                "url": link,
+                                "published_at": pub_dt or "-",
+                                "topic_label": f"{q_label}: {q_text}",
+                                "source_type": "google_rss_fallback",
+                            }
+                        )
+                        used_sources.add("공개 뉴스 RSS 보완")
+                        q_added += 1
+                        if q_added >= per_query_cap or len(collected) >= max_total:
+                            break
+            except Exception:
+                pass
+
+    source_label = " + ".join(sorted(used_sources)) if used_sources else "네이버뉴스 검색"
+    return collected[:max_total], extracted_keywords, source_label
+
+
+def format_naver_keyword_issues_context(
+    naver_articles: list[dict[str, Any]],
+    extracted_keywords: list[str] | None = None,
+    source_label: str = "",
+) -> str:
+    """업로드 자료 키워드·이슈로 검색한 네이버뉴스 기사 목록을 AI 프롬프트용 블록으로 포맷합니다."""
+    kw_str = ", ".join(extracted_keywords or []) or "자료 핵심 주제"
+    src_note = f" ({source_label})" if source_label else ""
+    if not naver_articles:
+        return (
+            f"[추출 키워드: {kw_str}{src_note}]\n"
+            "- 네이버뉴스 실시간 검색 결과 없음 (업로드 자료 원문과 일반 언론 취재 관점 기준으로 잠재 쟁점을 점검하되, 확인되지 않은 기사명·수치는 지어내지 말 것)"
+        )
+    lines = [f"[추출 키워드: {kw_str}{src_note}]"]
+    for art in naver_articles[:12]:
+        dt = art.get("published_at") or "-"
+        outlet = art.get("outlet") or "네이버뉴스"
+        topic = art.get("topic_label") or ""
+        t = art.get("title") or ""
+        snip = (art.get("snippet") or "")[:150]
+        url = art.get("url") or ""
+        lines.append(
+            f"- [{dt} | {outlet} | {topic}] {t}"
+            + (f" ({snip})" if snip else "")
+            + (f" | 링크: {url}" if url else "")
+        )
+    return "\n".join(lines)
+
+
 def build_media_study_context(
     articles: list[dict[str, Any]],
     study_summary: str = "",

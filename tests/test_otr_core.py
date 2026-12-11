@@ -683,6 +683,39 @@ def run_all_tests() -> None:
         assert "1,890,000,000,000원" in norm_block and "1,890,000백만원" in norm_block
         assert "1조원 = 10,000억원 = 1,000,000백만원" in NUMERIC_EQUIVALENCE_RULE
 
+        # 9-7. 업로드 자료(보도자료·공시·IR) 네이버뉴스 동일 키워드·이슈 사전 쟁점 검색 로직 검증
+        from media_study import (
+            _parse_naver_news_search_html,
+            extract_doc_issue_keywords_and_queries,
+            format_naver_keyword_issues_context,
+        )
+
+        nv_queries, nv_kws = extract_doc_issue_keywords_and_queries(
+            title="[보도자료] 하늘채 북서울 시그니프 견본주택 오픈",
+            doc_type="보도자료",
+            excerpt_text="코오롱글로벌은 서울 강북권에 하늘채 북서울 시그니프 견본주택을 열고 분양 일정과 청약 조건을 공개한다. 분양가 및 인근 재개발 단지 대비 경쟁력이 핵심이다.",
+            company_name="코오롱글로벌",
+        )
+        assert len(nv_queries) >= 2 and any("하늘채" in kw or "분양" in kw or "견본주택" in kw for kw in nv_kws)
+        assert any("하늘채" in q or "분양" in q for _, q in nv_queries)
+
+        sample_naver_html = """
+        <div class="news_area">
+          <a class="info press">매일경제</a>
+          <span class="info">2026.12.10.</span>
+          <a class="news_tit" href="https://n.news.naver.com/mnews/article/009/0005123456" title="서울 강북권 신규 분양가 논란... 청약 흥행 변수">서울 강북권 신규 분양가 논란... 청약 흥행 변수</a>
+          <div class="news_dsc">최근 강북권 재개발 분양가가 오르며 수요자 부담 논란이 커지고 있다.</div>
+        </div>
+        """
+        parsed_nv = _parse_naver_news_search_html(sample_naver_html, query_label="사전 쟁점 점검", limit=5)
+        assert len(parsed_nv) == 1
+        assert parsed_nv[0]["outlet"] == "매일경제"
+        assert parsed_nv[0]["published_at"] == "2026-12-10"
+        assert "n.news.naver.com" in parsed_nv[0]["url"]
+
+        nv_ctx = format_naver_keyword_issues_context(parsed_nv, nv_kws, source_label="네이버뉴스 검색")
+        assert "분양가 논란" in nv_ctx and "추출 키워드" in nv_ctx
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

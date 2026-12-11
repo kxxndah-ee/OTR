@@ -273,8 +273,8 @@ if db.get_setting("pricing_migrated_202612", "") != "1":
     if changed_any and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
 
-# 수동 수정되지 않은 기본 작성 가이드 4종(포털 SEO+GEO 보도자료·Q&A 가이드·사건대응 코멘트·위기안전가드 밀어내기) 1회 자동 갱신
-if db.get_setting("guides_v3_migrated_202612", "") != "1":
+# 수동 수정되지 않은 기본 작성 가이드 4종(SEO·GEO·언론 교열 통합) 1회 자동 갱신
+if db.get_setting("guides_v4_migrated_202612", "") != "1":
     upgraded_g = db.upgrade_system_default_guidelines(
         crypto,
         {
@@ -284,9 +284,9 @@ if db.get_setting("guides_v3_migrated_202612", "") != "1":
             "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
         },
     )
-    db.set_setting("guides_v3_migrated_202612", "1")
+    db.set_setting("guides_v4_migrated_202612", "1")
     if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled("upgrade default 4 writing guides (SEO+GEO press release)")
+        vault_sync.auto_push_if_enabled("upgrade default 4 writing guides (SEO+GEO+copyediting for all)")
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
@@ -819,7 +819,7 @@ if st.session_state.get("show_admin_panel", False):
             gl_w = db.get_guidelines(crypto)
             with st.form("admin_writing_guides_form"):
                 g_comm = st.text_area(
-                    "코멘트 작성 가이드",
+                    "코멘트 작성 가이드 (언론 교열 · GEO 인용 최적화 포함)",
                     value=gl_w.get("guide_comment", DEFAULT_GUIDE_COMMENT),
                     height="content",
                 )
@@ -834,7 +834,7 @@ if st.session_state.get("show_admin_panel", False):
                     height="content",
                 )
                 g_pb = st.text_area(
-                    "밀어내기 자료 작성 가이드 (포털 상위 노출 알고리즘·위기 안전가드 포함)",
+                    "밀어내기 자료 작성 가이드 (포털 SEO · GEO · 언론 교열 · 위기 안전가드 포함)",
                     value=gl_w.get("guide_pushback", DEFAULT_GUIDE_PUSHBACK),
                     height="content",
                 )

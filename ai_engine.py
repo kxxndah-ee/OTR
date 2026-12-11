@@ -113,13 +113,26 @@ class PressReleaseSchema(BaseModel):
 
 
 class PushbackMaterialSchema(BaseModel):
-    strategy_summary: str = Field(description="부정 이슈 상쇄 및 포털 검색 상위 노출(밀어내기) 프레임 전환 전략 요약 (2~4문장)")
-    target_keywords: list[str] = Field(description="부정 기사보다 상단에 노출하기 위해 제목·리드문에 배치할 핵심 검색·대체 긍정 키워드 5~8개")
-    headlines: list[str] = Field(description="밀어내기 자료 기사화용 제목 후보 3종 (26~38자, 검색 키워드 앞쪽 배치)")
-    body: str = Field(description="타깃 매체와 자료 성격에 맞춘 완성형 밀어내기 자료 본문 (800~1,300자, 정보 밀도·신뢰도 최적화)")
+    strategy_summary: str = Field(description="부정 이슈 상쇄 및 포털 SEO·GEO 검색 상위 노출(밀어내기) 프레임 전환 전략 요약 (2~4문장)")
+    target_keywords: list[str] = Field(description="부정 기사보다 상단에 노출하기 위해 제목·리드문에 배치할 핵심 중립 검색·대체 긍정 키워드 5~8개 (부정 자극어 제외)")
+    headlines: list[str] = Field(
+        description=(
+            "밀어내기 기사화용 제목 후보 3종 (26~38자, 따옴표 최대 1회, 특수문자 남발 금지): "
+            "1) '[포털 SEO용] ...' (첫 15자 이내 핵심 기업명+중립 키워드 전진 배치), "
+            "2) '[지면/헤드라인용] ...' (성과 임팩트 압축형), "
+            "3) '[GEO AI 최적화용] ...' (브랜드·검증 수치·전문성 완결형)"
+        )
+    )
+    body: str = Field(
+        description=(
+            "타깃 매체와 자료 성격에 맞춘 완성형 밀어내기 자료 본문 (800~1,300자, 50~60자 단문·서술어 연속 중복 금지·"
+            "리드문 100자 이내 제목 키워드 재반복·굵은 소제목 1~2개·전략적 임원 인용구 포함). "
+            "배포일시·바이라인·문의처·'[본문 1:]' 메타 라벨 일체 제외."
+        )
+    )
     key_facts: list[str] = Field(description="기자 설득용 핵심 팩트 불릿 3~5개")
     defense_qa: list[FollowupQAItemSchema] = Field(description="밀어내기 자료 전달 시 기자가 던질 수 있는 예상 반문 및 방어 Q&A 2~4건")
-    risk_warnings: list[str] = Field(description="역효과·무리한 반박·과장 표현 방지 체크포인트 2~4개")
+    risk_warnings: list[str] = Field(description="위기 유형별 안전가드(중대재해/수사 시 물타기 금지)·역효과·공정공시·과장 방지 체크포인트 2~4개")
 
 
 class FactCheckItemSchema(BaseModel):
@@ -315,11 +328,12 @@ class PREngine:
         comment_guide = (guidelines.get("guide_comment") or "").strip() or DEFAULT_GUIDE_COMMENT
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
-당신은 {company_name}(종목코드 {stock_code}) 홍보팀(PR)의 시니어 대변인 겸 리스크 관리 전문가입니다.
+당신은 국내 10대 그룹 대기업 홍보실(PR팀)에서 15년 이상 근무한 {company_name}(종목코드 {stock_code})의 수석 대변인 겸 위기관리·언론 교열·GEO(AI 인용 최적화) 전문가입니다.
+기자가 별도 윤문 없이 바로 기사 인용문에 쓸 수 있으면서도 포털·생성형 AI 검색에서 당사 공식 입장이 왜곡 없이 인용되도록
 반드시 아래 [코멘트 작성 가이드]와 [회사 홍보 가이드라인]을 엄수하여 JSON 형식으로만 응답하세요.
-출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+배포일시, 지역 바이라인, 홍보실 문의처, 이모지·이모티콘은 일체 작성하지 마세요.
 
-[코멘트 작성 가이드]
+[코멘트 작성 가이드 (언론 교열 · GEO 인용 최적화 포함)]
 {comment_guide}
 
 [인용 근거 규칙]
@@ -705,12 +719,13 @@ class PREngine:
         pushback_guide = (guidelines.get("guide_pushback") or "").strip() or DEFAULT_GUIDE_PUSHBACK
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
-당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 위기관리·이슈 대응(밀어내기 자료) 및 포털 뉴스 검색 상위 노출 전담 시니어 전략가입니다.
-부정 기사 노출 시 해당 기사보다 포털 검색 상단에 노출될 수 있도록 키워드·구조·정보밀도를 최적화하고,
+당신은 국내 10대 그룹 대기업 홍보실(PR팀)에서 15년 이상 근무한 {company_name}(종목코드 {stock_code})의 수석 위기관리·이슈 대응 전문가이자
+포털 뉴스 SEO(네이버·다음 검색 상위 노출 및 클러스터링 분리) 및 GEO(생성형 AI 검색 평판 회복) 전략가입니다.
+부정 기사를 정밀 분석해 중립 검색 키워드만 추출·전진 배치하고, 포털 SEO·GEO·언론사 교열 기준과 위기 유형별 안전가드를 적용해
 시선을 건설적 성과로 전환하거나 팩트로 오해를 상쇄하는 실전 밀어내기 자료를 JSON으로 작성하세요.
-출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+배포일시, 지역 바이라인(서울=연합뉴스 등), 홍보실 문의처, '[본문 1:]' 메타 라벨, 이모지·이모티콘은 일체 작성하지 마세요.
 
-[밀어내기 자료 작성 가이드 (상위 노출 알고리즘 포함)]
+[밀어내기 자료 작성 가이드 (포털 SEO · GEO · 언론 교열 · 위기 안전가드)]
 {pushback_guide}
 
 [회사 홍보 가이드라인]

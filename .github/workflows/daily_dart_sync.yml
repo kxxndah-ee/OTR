@@ -1,11 +1,9 @@
-name: Hourly Open DART Sync (OTR, KST 08:00-18:00)
+name: Twice-Daily Open DART Sync (OTR, KST 09:00 & 17:00)
 
 on:
   schedule:
-    # 평일 오전 8시 KST (전날 UTC 23:00, 일~목)
-    - cron: "0 23 * * 0-4"
-    # 평일 오전 9시 ~ 오후 6시 KST 1시간 단위 (UTC 00:00~09:00, 월~금)
-    - cron: "0 0-9 * * 1-5"
+    # 매일 2회 오전 9시(UTC 00:00), 오후 5시(UTC 08:00) KST 자동 업데이트
+    - cron: "0 0,8 * * *"
   workflow_dispatch:
 
 permissions:
@@ -30,7 +28,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "opendartreader==0.2.3" "google-genai>=3.5.0" "cryptography>=43.0.0" "python-dotenv>=1.0.1" "pandas>=2.2.0" "requests>=2.32.0" "pydantic>=2.9.0"
 
-      - name: Run hourly incremental Open DART & media headline sync
+      - name: Run twice-daily Open DART & media headline sync
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -50,7 +48,7 @@ jobs:
           if [ -f data/dart_public_cache.json ]; then
             git add data/dart_public_cache.json
             if ! git diff --cached --quiet; then
-              git commit -m "chore(dart): hourly incremental disclosure sync"
+              git commit -m "chore(dart): twice-daily disclosure sync (09:00/17:00 KST)"
               git push
             else
               echo "No new disclosures to commit."

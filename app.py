@@ -81,9 +81,9 @@ import retriever as _retriever_mod
 # Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
 if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
-if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon":
+if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon" or not hasattr(_config_mod, "DEFAULT_GUIDE_QA"):
     _config_mod = importlib.reload(_config_mod)
-if not hasattr(_database_mod.OTRDatabase, "get_contract_and_lawsuit_disclosures"):
+if not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines"):
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
     _dart_client_mod = importlib.reload(_dart_client_mod)
@@ -91,6 +91,7 @@ if not hasattr(_retriever_mod, "format_article_numeric_normalization_block"):
     _retriever_mod = importlib.reload(_retriever_mod)
 if (
     not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE")
+    or not hasattr(_ai_engine_mod, "DEFAULT_GUIDE_QA")
     or "naver_issue_analysis" not in _ai_engine_mod.DisclosureBriefingSchema.model_fields
 ):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
@@ -114,6 +115,7 @@ from config import (
     DEFAULT_GUIDE_COMMENT,
     DEFAULT_GUIDE_PRESS_RELEASE,
     DEFAULT_GUIDE_PUSHBACK,
+    DEFAULT_GUIDE_QA,
     DEFAULT_PRICING,
     DEFAULT_PRO_MODEL,
     DEFAULT_STOCK_CODE,
@@ -270,6 +272,21 @@ if db.get_setting("pricing_migrated_202612", "") != "1":
     db.set_setting("pricing_migrated_202612", "1")
     if changed_any and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
+
+# 수동 수정되지 않은 기본 작성 가이드 4종(GEO 보도자료·Q&A 가이드·사건대응 코멘트·위기안전가드 밀어내기) 1회 자동 갱신
+if db.get_setting("guides_v2_migrated_202612", "") != "1":
+    upgraded_g = db.upgrade_system_default_guidelines(
+        crypto,
+        {
+            "guide_comment": DEFAULT_GUIDE_COMMENT,
+            "guide_qa": DEFAULT_GUIDE_QA,
+            "guide_press_release": DEFAULT_GUIDE_PRESS_RELEASE,
+            "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
+        },
+    )
+    db.set_setting("guides_v2_migrated_202612", "1")
+    if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
+        vault_sync.auto_push_if_enabled("upgrade default 4 writing guides (GEO, QA, incident, crisis)")
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
@@ -797,8 +814,8 @@ if st.session_state.get("show_admin_panel", False):
                 sync_vault_after_mutation("update guidelines")
                 st.success("홍보 가이드라인이 암호화 저장되었습니다.")
 
-        # (A-2) 작성 가이드 편집 (코멘트 · 보도자료 · 밀어내기)
-        with st.expander("작성 가이드 편집 (코멘트 · 보도자료 · 밀어내기)", expanded=False):
+        # (A-2) 작성 가이드 편집 (코멘트 · Q&A · 보도자료 · 밀어내기)
+        with st.expander("작성 가이드 편집 (코멘트 · Q&A · 보도자료 · 밀어내기)", expanded=False):
             gl_w = db.get_guidelines(crypto)
             with st.form("admin_writing_guides_form"):
                 g_comm = st.text_area(
@@ -806,13 +823,18 @@ if st.session_state.get("show_admin_panel", False):
                     value=gl_w.get("guide_comment", DEFAULT_GUIDE_COMMENT),
                     height="content",
                 )
+                g_qa = st.text_area(
+                    "Q&A 작성 가이드",
+                    value=gl_w.get("guide_qa", DEFAULT_GUIDE_QA),
+                    height="content",
+                )
                 g_pr = st.text_area(
-                    "보도자료 작성 가이드",
+                    "보도자료 작성 가이드 (GEO AI 최적화 포함)",
                     value=gl_w.get("guide_press_release", DEFAULT_GUIDE_PRESS_RELEASE),
                     height="content",
                 )
                 g_pb = st.text_area(
-                    "밀어내기 자료 작성 가이드 (포털 상위 노출 알고리즘 포함)",
+                    "밀어내기 자료 작성 가이드 (포털 상위 노출 알고리즘·위기 안전가드 포함)",
                     value=gl_w.get("guide_pushback", DEFAULT_GUIDE_PUSHBACK),
                     height="content",
                 )
@@ -827,6 +849,7 @@ if st.session_state.get("show_admin_panel", False):
                     crypto,
                     {
                         "guide_comment": g_comm.strip(),
+                        "guide_qa": g_qa.strip(),
                         "guide_press_release": g_pr.strip(),
                         "guide_pushback": g_pb.strip(),
                     },
@@ -836,22 +859,23 @@ if st.session_state.get("show_admin_panel", False):
                     event_type="WRITING_GUIDES_UPDATED",
                     actor_role="admin",
                     success=True,
-                    detail="관리자가 코멘트·보도자료·밀어내기 작성 가이드 수정 및 암호화 저장",
+                    detail="관리자가 코멘트·Q&A·보도자료·밀어내기 작성 가이드 수정 및 암호화 저장",
                 )
                 sync_vault_after_mutation("update writing guides")
-                st.success("작성 가이드가 암호화 저장되었습니다. 다음 생성부터 즉시 적용됩니다.")
+                st.success("작성 가이드 4종이 암호화 저장되었습니다. 다음 생성부터 즉시 적용됩니다.")
             elif wg_reset:
                 db.save_guidelines(
                     crypto,
                     {
                         "guide_comment": DEFAULT_GUIDE_COMMENT,
+                        "guide_qa": DEFAULT_GUIDE_QA,
                         "guide_press_release": DEFAULT_GUIDE_PRESS_RELEASE,
                         "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
                     },
                     updated_by="admin",
                 )
                 sync_vault_after_mutation("reset writing guides to defaults")
-                st.info("기본 작성 가이드로 복원되었습니다.")
+                st.info("기본 작성 가이드 4종으로 복원되었습니다.")
                 st.rerun()
 
         # (B) 대상 기업 · 모델 · 단가 · $9.50 하드캡 제어
@@ -1251,7 +1275,38 @@ with tab_comment:
     with c_tag:
         selected_tag = st.selectbox("이슈 태그", ISSUE_TAGS, index=0, key="tab1_tag")
 
-    inj_hits = detect_prompt_injection(query_text)
+    with st.expander("참고자료 추가 (직접 입력 · 파일 업로드)", expanded=False):
+        tab1_ref_file = st.file_uploader(
+            "파일 업로드 (PDF, DOCX, TXT, MD, CSV, XLSX)",
+            type=["pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+            key="tab1_ref_file",
+        )
+        tab1_ref_text = st.text_area(
+            "직접 입력",
+            height="content",
+            key="tab1_ref_text",
+        )
+
+    tab1_extra_ref_parts: list[str] = []
+    tab1_ref_labels: list[str] = []
+    if tab1_ref_file is not None:
+        try:
+            _ref_file_txt = extract_text_from_bytes(tab1_ref_file.name, tab1_ref_file.getvalue()).strip()
+            if _ref_file_txt:
+                tab1_extra_ref_parts.append(f"[첨부 파일: {tab1_ref_file.name}]\n{_ref_file_txt[:9000]}")
+                tab1_ref_labels.append(f"{tab1_ref_file.name} ({len(_ref_file_txt):,}자)")
+        except Exception as _ref_exc:
+            st.warning(f"참고 파일 텍스트 추출 실패: {_ref_exc}")
+    if tab1_ref_text.strip():
+        _direct_ref = tab1_ref_text.strip()
+        tab1_extra_ref_parts.append(f"[직접 입력 참고자료]\n{_direct_ref[:6000]}")
+        tab1_ref_labels.append(f"직접 입력 ({len(_direct_ref):,}자)")
+
+    tab1_extra_ref_block = "\n\n".join(tab1_extra_ref_parts)[:12_000]
+    if tab1_ref_labels:
+        st.caption(f"코멘트 작성 시 최우선 참고자료 반영 예정: {' · '.join(tab1_ref_labels)}")
+
+    inj_hits = detect_prompt_injection(query_text + "\n" + tab1_extra_ref_block)
     if inj_hits:
         st.warning(
             f"[보안 안내] 질의문에 시스템 지침 우회·데이터 추출 의심 패턴({', '.join(inj_hits)})이 감지되었습니다. "
@@ -1344,13 +1399,21 @@ with tab_comment:
             decrypted_archives=all_archives,
             compact_mode=compact_context_opt,
         )
+        if tab1_extra_ref_block:
+            preview_bundle.formatted_context = (
+                f"### [사용자 직접 첨부 참고자료 (최우선 반영)]\n{tab1_extra_ref_block}\n\n"
+                + preview_bundle.formatted_context
+            )
+            preview_bundle.estimated_input_tokens += _cost_tracker_mod.estimate_tokens(tab1_extra_ref_block)
+            preview_bundle.exceeds_token_warning = preview_bundle.estimated_input_tokens > MAX_INPUT_TOKEN_WARNING
         with st.container(border=True):
             st.markdown(
                 f"**선별 조회 미리보기** — 공시 {len(preview_bundle.disclosures)}건 · "
                 f"사업보고서 주석 {len(preview_bundle.disclosure_notes)}섹션 · "
                 f"재무 {len(preview_bundle.financials)}항목 · 아카이브 {len(preview_bundle.archive_snippets)}건 · "
-                f"참고자료 {len(preview_bundle.reference_snippets)}건 · "
-                f"예상 입력 약 **{preview_bundle.estimated_input_tokens:,} 토큰**"
+                f"참고자료 {len(preview_bundle.reference_snippets)}건"
+                + (f" · 첨부 참고자료 {len(tab1_ref_labels)}건" if tab1_ref_labels else "")
+                + f" · 예상 입력 약 **{preview_bundle.estimated_input_tokens:,} 토큰**"
             )
             st.caption(f"추출 키워드: {', '.join(local_plan.keywords) or '없음'} | 리스크 민감도: {local_plan.risk_sensitivity}")
             if preview_bundle.exceeds_token_warning:
@@ -1405,6 +1468,13 @@ with tab_comment:
                         decrypted_archives=all_archives,
                         compact_mode=bool(st.session_state.get("tab1_compact_mode", False)),
                     )
+                    if tab1_extra_ref_block:
+                        ctx_bundle.formatted_context = (
+                            f"### [사용자 직접 첨부 참고자료 (최우선 반영)]\n{tab1_extra_ref_block}\n\n"
+                            + ctx_bundle.formatted_context
+                        )
+                        ctx_bundle.estimated_input_tokens += _cost_tracker_mod.estimate_tokens(tab1_extra_ref_block)
+                        ctx_bundle.exceeds_token_warning = ctx_bundle.estimated_input_tokens > MAX_INPUT_TOKEN_WARNING
                     if ctx_bundle.exceeds_token_warning and not ctx_bundle.compact_mode:
                         st.warning(
                             f"예상 입력이 {ctx_bundle.estimated_input_tokens:,}토큰(>30,000)으로 자동 축소 모드를 적용합니다."
@@ -1419,6 +1489,11 @@ with tab_comment:
                             decrypted_archives=all_archives,
                             compact_mode=True,
                         )
+                        if tab1_extra_ref_block:
+                            ctx_bundle.formatted_context = (
+                                f"### [사용자 직접 첨부 참고자료 (최우선 반영)]\n{tab1_extra_ref_block[:8000]}\n\n"
+                                + ctx_bundle.formatted_context
+                            )
 
                     st.write(f"3단계: Pro 모델(`{pro_model_id}`)로 3종 코멘트·리스크 체크포인트·출처 작성 중...")
                     guidelines = db.get_guidelines(crypto)
@@ -1434,6 +1509,11 @@ with tab_comment:
                     # 생성된 코멘트를 아카이브에 자동 암호화 저장
                     auto_checkpoints_md = format_checkpoints_text(gen_result.get("risk_checkpoints", []))
                     auto_citations_md = format_citations_text(gen_result.get("citations", []))
+                    auto_memo = (
+                        f"코멘트 생성 시 자동 저장 (첨부 참고자료: {', '.join(tab1_ref_labels)})"
+                        if tab1_ref_labels
+                        else "코멘트 생성 시 자동 저장"
+                    )
                     saved_aid = db.add_qa_archive(
                         crypto,
                         query=query_text.strip(),
@@ -1446,7 +1526,7 @@ with tab_comment:
                         checkpoints=auto_checkpoints_md,
                         citations=auto_citations_md,
                         followup_qa="",
-                        memo="코멘트 생성 시 자동 저장",
+                        memo=auto_memo,
                         is_pinned=False,
                         author_role=current_role,
                     )

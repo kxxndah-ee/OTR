@@ -22,6 +22,7 @@ from config import (
     DEFAULT_GUIDE_COMMENT,
     DEFAULT_GUIDE_PRESS_RELEASE,
     DEFAULT_GUIDE_PUSHBACK,
+    DEFAULT_GUIDE_QA,
     DEFAULT_PRO_MODEL,
     DEFAULT_STOCK_CODE,
     RuntimeSecrets,
@@ -90,10 +91,10 @@ class DisclosureBriefingSchema(BaseModel):
 
 
 class PressReleaseSchema(BaseModel):
-    headlines: list[str] = Field(description="보도자료 헤드라인 후보 3종 (스트레이트형, 성과강조형, 산업·트렌드형)")
-    subheadlines: list[str] = Field(description="부제목(서브헤드) 2줄")
-    body: str = Field(description="완성형 보도자료 본문 (리드문, 상세 내용, 수치 근거, 회사 관계자 코멘트, 향후 계획 포함)")
-    risk_checklist: list[str] = Field(description="배포 전 홍보·공시·표현 리스크 점검 항목 3~5개")
+    headlines: list[str] = Field(description="보도자료 헤드라인 후보 3종 (스트레이트 팩트형, 수치·성과 강조형, GEO 브랜드·산업 확장형)")
+    subheadlines: list[str] = Field(description="AI 검색 요약 및 기자 데스크용 핵심 팩트 부제목(서브헤드) 2줄")
+    body: str = Field(description="GEO(생성형 AI 검색 최적화) 기반 브랜드 지배력 강화 완성형 보도자료 본문 (명확한 엔티티·수치 결합 단문, 핵심 요약 불릿, 상세 팩트, 관계자 공식 인용문, 향후 계획 포함)")
+    risk_checklist: list[str] = Field(description="배포 전 공정공시(공시 선후 관계)·표시광고법·표현 리스크 점검 항목 3~5개")
     citations: list[CitationItemSchema] = Field(description="본문에 인용한 공시·재무·참고자료 출처")
 
 
@@ -379,13 +380,15 @@ class PREngine:
         _, pro_model = self.get_models()
         company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
 
+        qa_guide = (guidelines.get("guide_qa") or "").strip() or DEFAULT_GUIDE_QA
         system_instruction = (
             f"{PROMPT_INJECTION_DEFENSE_RULES}\n\n"
             f"당신은 {company_name} 홍보팀의 언론 브리핑·Q&A 대비 전문가입니다. "
             "기존 공식 코멘트에 이어 기자가 추가로 질문할 가능성이 높은 핵심 후속 질문 3~4개와 "
             "팩트 기반 권장 답변 및 주의사항을 JSON으로 작성하세요. "
-            "제공된 DB 근거에 없는 수치는 반드시 `[DB 내 근거 없음 - 내부 확인 필요]`로 명시하고 "
-            "'탈주택' 등 사업 축소 오독 프레임을 금지합니다."
+            "출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.\n\n"
+            f"[Q&A 작성 가이드]\n{qa_guide}\n\n"
+            f"[회사 핵심 메시지]\n{guidelines.get('core_messages', '')}"
         )
         user_prompt = (
             f"[원래 기자 질의] ({tone} / {issue_tag})\n{query}\n\n"
@@ -516,6 +519,7 @@ class PREngine:
             source_label=naver_source_label,
         )
 
+        qa_guide = (guidelines.get("guide_qa") or "").strip() or DEFAULT_GUIDE_QA
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
 당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 보도자료·공시자료·IR자료 사전 쟁점 검토 및 언론 리스크 대응 전문가입니다.
@@ -525,6 +529,9 @@ class PREngine:
 3) 4대 매체 타사 유사 이슈 보도에서 기자들이 파고들었던 쟁점·프레임을 당사 자료와 대조(`peer_comparison`)한 뒤,
 4) 위 쟁점과 보도 흐름을 모두 반영해 실제 출입기자가 던질 날카로운 예상 Q&A(`expected_qa`)를 JSON으로 작성하세요.
 출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+
+[Q&A 작성 가이드]
+{qa_guide}
 
 [절대 팩트·PR 가드레일]
 1. 제공된 원문 발췌와 재무 DB에 없는 수치·계약 조건·미확정 계획은 절대 지어내지 말고 반드시 `[DB 내 근거 없음 - 내부 확인 필요]`라고 명시하세요.
@@ -606,11 +613,13 @@ class PREngine:
         press_guide = (guidelines.get("guide_press_release") or "").strip() or DEFAULT_GUIDE_PRESS_RELEASE
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
-당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 시니어 보도자료 데스크 라이터입니다.
-실제 경제지·일간지 데스크와 출입기자가 별도 윤문 없이 기사화할 수 있는 수준의 한국어 기업 보도자료를 JSON으로 작성하세요.
+당신은 {company_name}(종목코드 {stock_code}) 홍보팀의 시니어 보도자료 데스크 라이터이자 GEO(Generative Engine Optimization, 생성형 AI 검색 최적화) 브랜드 전략가입니다.
+실제 경제지·일간지 데스크와 출입기자가 별도 윤문 없이 바로 기사화할 수 있으면서도,
+ChatGPT·Gemini·Perplexity·네이버 AI 브리핑 등 생성형 AI 검색 엔진이 {company_name}의 브랜드·핵심 사업·성과 수치를 최우선 근거로 인용해 브랜드 지배력을 강화할 수 있는
+AI 최적화 한국어 기업 보도자료를 JSON으로 작성하세요.
 출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
 
-[보도자료 작성 가이드]
+[보도자료 작성 가이드 (GEO AI 최적화 포함)]
 {press_guide}
 
 [회사 홍보 가이드라인]

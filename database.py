@@ -282,6 +282,32 @@ class OTRDatabase:
                         (key, crypto.encrypt_str(text), now, "system"),
                     )
 
+    def upgrade_system_default_guidelines(
+        self, crypto: CryptoManager, guide_map: dict[str, str]
+    ) -> int:
+        """관리자가 수동 수정하지 않은 기본 작성 가이드(updated_by='system')를 최신 권장본으로 갱신합니다."""
+        now = now_kst_str()
+        updated = 0
+        with self._connect() as conn:
+            for key, text in guide_map.items():
+                row = conn.execute(
+                    "SELECT updated_by FROM guidelines WHERE key = ?",
+                    (key,),
+                ).fetchone()
+                if row is None:
+                    conn.execute(
+                        "INSERT INTO guidelines (key, content_enc, updated_at, updated_by) VALUES (?, ?, ?, ?)",
+                        (key, crypto.encrypt_str(text), now, "system"),
+                    )
+                    updated += 1
+                elif str(row["updated_by"] or "") in ("", "system"):
+                    conn.execute(
+                        "UPDATE guidelines SET content_enc = ?, updated_at = ?, updated_by = 'system' WHERE key = ?",
+                        (crypto.encrypt_str(text), now, key),
+                    )
+                    updated += 1
+        return updated
+
     # ------------------------------------------------------------------
     # App Settings
     # ------------------------------------------------------------------

@@ -716,6 +716,23 @@ def run_all_tests() -> None:
         nv_ctx = format_naver_keyword_issues_context(parsed_nv, nv_kws, source_label="네이버뉴스 검색")
         assert "분양가 논란" in nv_ctx and "추출 키워드" in nv_ctx
 
+        # 9-8. 4종 작성 가이드(GEO 보도자료·Q&A·사건 코멘트·위기 안전가드 밀어내기) 및 하루 2회(09/17시) 공시 스케줄 검증
+        from config import (
+            DEFAULT_GUIDE_COMMENT,
+            DEFAULT_GUIDE_PRESS_RELEASE,
+            DEFAULT_GUIDE_PUSHBACK,
+            DEFAULT_GUIDE_QA,
+        )
+
+        gl_loaded = db.get_guidelines(crypto)
+        assert "guide_qa" in gl_loaded and "레드라인" in DEFAULT_GUIDE_QA
+        assert "GEO" in DEFAULT_GUIDE_PRESS_RELEASE and "엔티티" in DEFAULT_GUIDE_PRESS_RELEASE
+        assert "중대재해" in DEFAULT_GUIDE_COMMENT and "중대재해" in DEFAULT_GUIDE_PUSHBACK
+        wf_text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "daily_dart_sync.yml").read_text(
+            encoding="utf-8"
+        )
+        assert 'cron: "0 0,8 * * *"' in wf_text
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

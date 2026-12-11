@@ -218,6 +218,231 @@ LATEST_CORRECTION_RULE = (
     "과거 원공시 수치는 구버전으로 간주해 사용하지 마세요."
 )
 
+NUMERIC_EQUIVALENCE_RULE = (
+    "[한국어 숫자·단위 환산 및 반올림·반내림·어림수 허용 원칙]\n"
+    "1. 명시적 단위 환산 기준 (반드시 원/억원 기준으로 통일 환산 후 비교):\n"
+    "   - 1조원 = 10,000억원 = 1,000,000백만원 = 1,000,000,000천원 = 1,000,000,000,000원\n"
+    "   - 1억원 = 100백만원 = 100,000천원 = 100,000,000원\n"
+    "   - 1백만원 = 1,000천원 = 1,000,000원 | 1천원 = 1,000원 | 1만원 = 10,000원\n"
+    "   - 공시·사업보고서 주석·재무제표 표에 `(단위: 백만원)`, `(단위: 천원)`, `(단위: 원)`, `(단위: 억원)`이 적혀 있으면 "
+    "반드시 해당 표 단위를 적용해 원/억원으로 환산한 뒤 기사 수치와 대조하세요.\n"
+    "2. 표기 동치 허용: 쉼표·띄어쓰기·단위 표현만 다른 동일 금액은 완전히 같은 수치입니다.\n"
+    "   (예: `1조8900억원` = `1조 8,900억원` = `18,900억원` = `18900억원` = `1,890,000백만원` = `1,890,000,000천원` = `1,890,000,000,000원`)\n"
+    "3. 반올림·반내림(버림/절사)·어림수 허용 (`약` 표현 유무 불문):\n"
+    "   - 기사에 `약`, `가량`, `안팎`, `여`, `~대`, `수준` 같은 어림 표현이 없더라도, "
+    "표시 자릿수 기준의 반올림·반내림(버림/절사)·어림수 범위 안에 DB 실제 수치가 포함되면 정상 표기로 간주하고 오류(`items`)에 넣지 마세요.\n"
+    "   - 예: DB 실제 수치가 `1조 8,900억원`(1,890,000백만원)일 때 기사의 `약 1.9조원`, `1.9조`, `1.9조원`, `1.8조`, `1조 8,000억원`, `1조8000억원대`, `약 2조원` 등은 모두 정상(허용)입니다.\n"
+    "   - 비율(%)·배수(배)도 소수점 자리 반올림·반내림(예: `12.87%` -> `12.9%`, `12.8%`, `약 13%`, `13%`)은 정상으로 간주하세요.\n"
+    "4. 명백한 오류만 추출: 반올림·반내림·어림수 허용 범위를 벗어난 오차(예: `1조 8,900억원`을 `1.7조`나 `2.1조`로 기재), "
+    "자릿수 착오(예: `18,900억원`을 `1,890억원`으로 10배 축소), 부호 반전(적자/흑자, 증가/감소), 단위 착오(`%` vs `%p`, 백만원 vs 억원), "
+    "기준 시점 또는 연결/별도 기준 혼동만 `수치·사실 오류`로 추출하세요."
+)
+
+_APPROX_PREFIX_RE = re.compile(r"^(약|대략|근접|추산)\s*")
+_APPROX_SUFFIX_RE = re.compile(r"(가량|안팎|수준|전후|내외|정도|규모)$")
+_BAND_SUFFIX_RE = re.compile(r"(대|여\s*원?|이상|넘는|상회)$")
+
+_KOREAN_AMOUNT_RE = re.compile(
+    r"(?P<prefix>(?:약|대략|총|최대|최소)\s*)?"
+    r"(?:"
+    r"(?P<c_jo>\d+(?:,\d{3})*)\s*조\s*(?P<c_eok>\d+(?:,\d{3})*(?:\.\d+)?)\s*억(?:\s*(?P<c_man>\d+(?:,\d{3})*)\s*만)?\s*(?P<c_yeo>여\s*)?(?P<c_won>원)?"
+    r"|(?P<jo>\d+(?:,\d{3})*(?:\.\d+)?)\s*조\s*(?P<jo_yeo>여\s*)?(?P<jo_won>원)?"
+    r"|(?P<eok>\d+(?:,\d{3})*(?:\.\d+)?)\s*억\s*(?P<eok_yeo>여\s*)?(?P<eok_won>원)?"
+    r"|(?P<baekman>\d+(?:,\d{3})*(?:\.\d+)?)\s*백만\s*원"
+    r"|(?P<cheon>\d+(?:,\d{3})*(?:\.\d+)?)\s*천\s*원"
+    r"|(?P<man>\d+(?:,\d{3})*(?:\.\d+)?)\s*만\s*(?P<man_yeo>여\s*)?원"
+    r"|(?P<won>\d{1,3}(?:,\d{3})+|\d{4,})\s*원"
+    r")"
+    r"(?P<suffix>\s*(?:대|가량|안팎|수준|전후|내외|정도|이상|미만|규모))?"
+)
+
+_JO_NON_MONEY_NEXT = set("항문호목치정직성건사류기년월일")
+
+
+def _calc_number_step(num_str: str, unit_krw: float) -> float:
+    """숫자 문자열의 유효 자릿수(표시 단위 간격)를 원(KRW) 기준으로 계산합니다."""
+    cleaned = (num_str or "").replace(",", "").replace(" ", "")
+    if not cleaned:
+        return unit_krw
+    if "." in cleaned:
+        dec_part = cleaned.split(".", 1)[1]
+        dec_places = max(1, len(dec_part))
+        return (10.0 ** (-dec_places)) * unit_krw
+    trailing_zeros = len(cleaned) - len(cleaned.rstrip("0"))
+    # 모든 자리가 0이면(예: "0") 기본 단위 반환
+    if trailing_zeros >= len(cleaned):
+        return unit_krw
+    return (10.0 ** trailing_zeros) * unit_krw
+
+
+def _format_krw_readable(krw: float) -> str:
+    """원(KRW) 수치를 억원/조원/백만원과 함께 읽기 쉽게 포맷합니다."""
+    eok = krw / 1e8
+    if abs(eok) >= 10000:
+        jo = krw / 1e12
+        eok_str = f"{eok:,.0f}억원" if abs(eok - round(eok)) < 1e-6 else f"{eok:,.2f}억원"
+        jo_str = f"{jo:,.4f}".rstrip("0").rstrip(".") + "조원"
+        return f"{eok_str} ({jo_str})"
+    if abs(eok) >= 1:
+        return f"{eok:,.0f}억원" if abs(eok - round(eok)) < 1e-6 else f"{eok:,.2f}억원"
+    baekman = krw / 1e6
+    if abs(baekman) >= 1:
+        return f"{baekman:,.0f}백만원" if abs(baekman - round(baekman)) < 1e-6 else f"{baekman:,.2f}백만원"
+    return f"{krw:,.0f}원"
+
+
+def extract_korean_amount_mentions(text: str) -> list[dict[str, Any]]:
+    """
+    텍스트에서 한국어 금액 표기(조/억/백만원/천원/만원/원, 복합 표기, 어림수)를 추출해
+    원(KRW)·억원·백만원·조원 환산값과 반올림·반내림·어림수 허용 구간을 계산합니다.
+    """
+    if not text:
+        return []
+
+    results: list[dict[str, Any]] = []
+    for m in _KOREAN_AMOUNT_RE.finditer(text):
+        raw = m.group(0).strip()
+        prefix = (m.group("prefix") or "").strip()
+        suffix = (m.group("suffix") or "").strip()
+        has_approx_word = bool(_APPROX_PREFIX_RE.match(prefix) or _APPROX_SUFFIX_RE.search(suffix))
+
+        krw = 0.0
+        step_krw = 1.0
+        has_yeo = False
+
+        if m.group("c_jo") is not None:
+            jo_val = float(m.group("c_jo").replace(",", ""))
+            eok_str = m.group("c_eok")
+            eok_val = float(eok_str.replace(",", ""))
+            man_str = m.group("c_man")
+            man_val = float(man_str.replace(",", "")) if man_str else 0.0
+            krw = jo_val * 1e12 + eok_val * 1e8 + man_val * 1e4
+            if man_str:
+                step_krw = _calc_number_step(man_str, 1e4)
+            else:
+                step_krw = _calc_number_step(eok_str, 1e8)
+            has_yeo = bool(m.group("c_yeo"))
+        elif m.group("jo") is not None:
+            # 법령 조항("제1조", "1조항") 오탐 방지
+            before_ctx = text[max(0, m.start() - 2) : m.start()]
+            after_char = text[m.end() : m.end() + 1]
+            if not m.group("jo_won") and ("제" in before_ctx or (after_char and after_char in _JO_NON_MONEY_NEXT)):
+                continue
+            jo_str = m.group("jo")
+            krw = float(jo_str.replace(",", "")) * 1e12
+            step_krw = _calc_number_step(jo_str, 1e12)
+            has_yeo = bool(m.group("jo_yeo"))
+        elif m.group("eok") is not None:
+            eok_str = m.group("eok")
+            krw = float(eok_str.replace(",", "")) * 1e8
+            step_krw = _calc_number_step(eok_str, 1e8)
+            has_yeo = bool(m.group("eok_yeo"))
+        elif m.group("baekman") is not None:
+            bm_str = m.group("baekman")
+            krw = float(bm_str.replace(",", "")) * 1e6
+            step_krw = _calc_number_step(bm_str, 1e6)
+        elif m.group("cheon") is not None:
+            ch_str = m.group("cheon")
+            krw = float(ch_str.replace(",", "")) * 1e3
+            step_krw = _calc_number_step(ch_str, 1e3)
+        elif m.group("man") is not None:
+            man_str = m.group("man")
+            krw = float(man_str.replace(",", "")) * 1e4
+            step_krw = _calc_number_step(man_str, 1e4)
+            has_yeo = bool(m.group("man_yeo"))
+        elif m.group("won") is not None:
+            won_str = m.group("won")
+            krw = float(won_str.replace(",", ""))
+            step_krw = _calc_number_step(won_str, 1.0)
+        else:
+            continue
+
+        if krw <= 0:
+            continue
+
+        is_band = suffix == "대" or has_yeo or suffix in ("이상",)
+        # 반올림(round half up) + 반내림(floor/절사) + 어림수 허용 범위 계산
+        if is_band:
+            low_krw = krw
+            high_krw = krw + step_krw
+        else:
+            # 기본: 약 표현 유무와 무관하게 표시 자릿수 기준 반올림(-0.5*step) 및 반내림(+1.0*step) 허용
+            low_krw = max(0.0, krw - 0.5 * step_krw)
+            high_krw = krw + step_krw
+            # 표시 자릿수가 값 자체에 비해 지나치게 큰 경우(예: 단독 "1조원", "2조원") 과도한 오차 방지
+            if step_krw / krw > 0.25:
+                low_krw = max(low_krw, krw * 0.85)
+                high_krw = min(high_krw, krw * (1.20 if not has_approx_word else 1.25))
+            elif has_approx_word:
+                # "약/가량/안팎/수준" 등 어림수 표현 시 최소 ±5% 보정 허용
+                low_krw = min(low_krw, max(0.0, krw * 0.95))
+                high_krw = max(high_krw, krw * 1.05)
+
+        results.append(
+            {
+                "raw": raw,
+                "krw": krw,
+                "eok": krw / 1e8,
+                "baekman": krw / 1e6,
+                "jo": krw / 1e12,
+                "step_krw": step_krw,
+                "min_krw": low_krw,
+                "max_krw": high_krw,
+                "is_band": is_band,
+                "has_approx": has_approx_word,
+            }
+        )
+    return results
+
+
+def is_korean_amount_equivalent(article_expr: str, db_krw: float) -> bool:
+    """
+    기사의 한국어 금액 표기(`article_expr`)가 DB 실제 원화 수치(`db_krw`)와
+    동일 단위 환산 또는 반올림·반내림·어림수 허용 범위 내에서 일치하는지 판정합니다.
+    """
+    mentions = extract_korean_amount_mentions(article_expr)
+    if not mentions:
+        return False
+    m = mentions[0]
+    eps = max(1.0, abs(db_krw) * 1e-9)
+    # 반내림(절사) 상한은 엄격히 미만(< high_krw)이지만 부동소수점 경계를 고려해 판정
+    if abs(db_krw - m["krw"]) <= eps:
+        return True
+    if m["min_krw"] - eps <= db_krw < m["max_krw"] - eps:
+        return True
+    # 어림수 표현(약/가량/안팎 등)은 허용 상한 경계 포함
+    if m["has_approx"] and (m["min_krw"] - eps <= db_krw <= m["max_krw"] + eps):
+        return True
+    return False
+
+
+def format_article_numeric_normalization_block(article_body: str, max_items: int = 40) -> str:
+    """
+    기사 본문에서 추출한 금액 표기를 원·백만원·억원·조원 및 반올림·반내림 허용구간 참고표로 포맷합니다.
+    """
+    mentions = extract_korean_amount_mentions(article_body)
+    if not mentions:
+        return "- 기사 본문에서 자동 추출된 주요 한국어 금액 표기 없음"
+
+    lines: list[str] = []
+    seen_raw: set[str] = set()
+    for m in mentions:
+        key = m["raw"]
+        if key in seen_raw:
+            continue
+        seen_raw.add(key)
+        krw_str = f"{m['krw']:,.0f}원"
+        eok_str = _format_krw_readable(m["krw"])
+        bm_str = f"{m['baekman']:,.0f}백만원" if abs(m["baekman"] - round(m["baekman"])) < 1e-6 else f"{m['baekman']:,.2f}백만원"
+        min_str = _format_krw_readable(m["min_krw"])
+        max_str = _format_krw_readable(m["max_krw"])
+        lines.append(
+            f"- \"{key}\" = {krw_str} (= {eok_str} = {bm_str} | 반올림·반내림·어림수 허용구간: {min_str} ~ {max_str} 미만)"
+        )
+        if len(lines) >= max_items:
+            break
+    return "\n".join(lines)
+
 
 def _normalize_disclosure_base_key(report_nm: str) -> str:
     """[기재정정]·[첨부정정]·공백·특수문자를 제거한 공시 기본 식별 키를 생성합니다."""

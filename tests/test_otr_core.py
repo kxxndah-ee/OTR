@@ -638,6 +638,51 @@ def run_all_tests() -> None:
         assert "20261209800001" in dedup_rnos and "20261209800531" in dedup_rnos
         assert "20260508000010" not in dedup_rnos
 
+        # 9-6. 팩트체크 한국어 숫자·단위 환산 및 반올림·반내림·어림수 동치 검증
+        from retriever import (
+            NUMERIC_EQUIVALENCE_RULE,
+            extract_korean_amount_mentions,
+            format_article_numeric_normalization_block,
+            is_korean_amount_equivalent,
+        )
+
+        db_val = 1_890_000_000_000  # 1조 8,900억원 (= 1,890,000백만원 = 1,890,000,000천원)
+        for ok_expr in [
+            "1조8900억원",
+            "1조 8,900억원",
+            "18,900억원",
+            "18900억원",
+            "약 1.9조원",
+            "1.9조",
+            "1.9조원",
+            "1.8조",
+            "1.8조원",
+            "1조 8,000억원",
+            "1조8000억원대",
+            "약 2조원",
+            "1,890,000백만원",
+            "1,890,000,000천원",
+            "1,890,000,000,000원",
+        ]:
+            assert is_korean_amount_equivalent(ok_expr, db_val), f"허용되어야 할 표기가 실패: {ok_expr}"
+
+        for bad_expr in [
+            "1.7조",
+            "2.1조",
+            "1,890억원",
+            "1조 5,000억원",
+            "189,000백만원",
+        ]:
+            assert not is_korean_amount_equivalent(bad_expr, db_val), f"오류로 잡혀야 할 표기가 허용됨: {bad_expr}"
+
+        # 법령 조항("제1조", "1조항")은 금액으로 오추출되지 않아야 함
+        legal_mentions = extract_korean_amount_mentions("상법 제1조 및 1조항에 따라 매출은 약 1.9조원을 기록했다.")
+        assert len(legal_mentions) == 1 and "1.9조원" in legal_mentions[0]["raw"]
+
+        norm_block = format_article_numeric_normalization_block("매출은 1조8900억원(약 1.9조원, 1,890,000백만원)이다.")
+        assert "1,890,000,000,000원" in norm_block and "1,890,000백만원" in norm_block
+        assert "1조원 = 10,000억원 = 1,000,000백만원" in NUMERIC_EQUIVALENCE_RULE
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

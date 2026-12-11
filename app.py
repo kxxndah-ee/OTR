@@ -66,12 +66,6 @@ if _fav_b64:
         width=0,
     )
 
-from ai_engine import (
-    PREngine,
-    format_checkpoints_text,
-    format_citations_text,
-    format_followup_qa_text,
-)
 from article_fetcher import fetch_article_from_url
 from auth import logout_user, render_admin_reauth_gate, require_auth
 import ai_engine as _ai_engine_mod
@@ -92,14 +86,21 @@ if not hasattr(_database_mod.OTRDatabase, "get_contract_and_lawsuit_disclosures"
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
     _dart_client_mod = importlib.reload(_dart_client_mod)
-if not hasattr(_retriever_mod, "extract_filing_identity_meta"):
+if not hasattr(_retriever_mod, "format_article_numeric_normalization_block"):
     _retriever_mod = importlib.reload(_retriever_mod)
-if not hasattr(_ai_engine_mod.PREngine, "analyze_top20_industry_trends"):
+if not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE"):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
 if not hasattr(_media_study_mod, "_build_rss_date_filter"):
     _media_study_mod = importlib.reload(_media_study_mod)
 if not hasattr(_doc_parser_mod, "_extract_docx_text"):
     _doc_parser_mod = importlib.reload(_doc_parser_mod)
+
+from ai_engine import (
+    PREngine,
+    format_checkpoints_text,
+    format_citations_text,
+    format_followup_qa_text,
+)
 
 from config import (
     APP_NAME,

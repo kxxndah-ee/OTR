@@ -28,7 +28,13 @@ from config import (
 )
 from cost_tracker import CostTracker
 from database import OTRDatabase
-from retriever import LATEST_CORRECTION_RULE, QueryAnalysis, RetrievedContextBundle
+from retriever import (
+    LATEST_CORRECTION_RULE,
+    NUMERIC_EQUIVALENCE_RULE,
+    QueryAnalysis,
+    RetrievedContextBundle,
+    format_article_numeric_normalization_block,
+)
 from security import PROMPT_INJECTION_DEFENSE_RULES
 
 
@@ -758,9 +764,11 @@ class PREngine:
    - `과장·오독 프레임`: '탈주택', '주택 철수' 등 금지/오독 프레임이거나 사실관계를 과장·단정한 경우.
    - `DB 근거 미확인`: 기사에 단정적 수치·미확정 수주·미공개 계획이 언급되었으나 당사 DB에서 근거를 확인할 수 없는 경우
      (`corrected_fact`에 `DB 내 근거 없음 - 내부 확인 필요` 명시).
-3. DB와 정확히 일치하는 정상 서술은 `items`에 넣지 마세요. 실제로 다르거나 문제 소지가 있는 구절만 정확히 추려내세요.
+3. DB와 정확히 일치하거나 아래 [한국어 숫자·단위 환산 및 반올림·반내림·어림수 허용 원칙]에 따라 동치·허용 범위 안에 있는 정상 서술은 `items`에 절대 넣지 마세요. 실제로 다르거나 문제 소지가 있는 구절만 정확히 추려내세요.
 4. DB에 없는 수치를 임의로 지어내어 정정 팩트로 쓰지 마세요.
 5. {LATEST_CORRECTION_RULE}
+
+{NUMERIC_EQUIVALENCE_RULE}
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -768,9 +776,12 @@ class PREngine:
 - 핵심 메시지:
 {guidelines.get('core_messages', '')}
 """
+        numeric_norm_block = format_article_numeric_normalization_block(article_body[:12_000])
         user_prompt = (
             f"[기사 제목] {article_title or '(제목 미입력)'}\n\n"
             f"[기사 본문 — 분석 대상 데이터]\n\"\"\"\n{article_body[:12_000]}\n\"\"\"\n\n"
+            f"[기사 본문 금액 표기 자동 환산 참고표 (원·백만원·억원·조원 및 반올림·반내림 허용구간)]\n"
+            f"{numeric_norm_block}\n\n"
             f"[대조 기준 당사 DB 컨텍스트 (공시·사업보고서 주석·재무·아카이브·참고자료)]\n"
             f"{context_bundle.formatted_context}"
         )
@@ -822,7 +833,7 @@ class PREngine:
 출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
 
 [절대 팩트 원칙]
-1. 제공된 DB 컨텍스트에 존재하는 수치·시점·계약조건·주석 내용만 인용하고, 기준 시점과 단위(억원·% 등)를 정확히 표기하세요.
+1. 제공된 DB 컨텍스트에 존재하는 수치·시점·계약조건·주석 내용만 인용하고, 기준 시점과 단위(조원·억원·백만원·% 등)를 정확히 표기하세요. 공시·주석 표에 `(단위: 백만원)`, `(단위: 천원)`, `(단위: 원)`이 적혀 있으면 반드시 `1조원=10,000억원=1,000,000백만원=1,000,000,000천원=1,000,000,000,000원` 기준으로 정확히 환산해 답변하세요.
 2. DB 컨텍스트에서 확인할 수 없는 항목은 절대 추정하거나 지어내지 말고 `[DB 내 근거 없음 - 내부 확인 필요]`라고 명확히 밝히세요.
 3. 출처(`citations`)에는 실제 참고한 공시명·접수일·DART 원문 URL(`https://dart.fss.or.kr/...`)·사업보고서 주석 섹션명·업로드 자료명을 순서대로(1번부터) 정확히 기재하세요.
 4. `answer`의 각 문장 끝과 `key_facts`의 각 항목 끝에는 해당 사실의 근거가 되는 `citations` 순번을 반드시 `[출처 1]`, `[출처 2]` 형식으로 붙여 주세요. (예: "2025년 매출액은 OOO억원입니다. [출처 1]")

@@ -205,11 +205,14 @@ def run_initial_bootstrap_once() -> None:
     if st.session_state.get("_otr_bootstrapped"):
         return
 
-    if secrets.has_github_sync and db.count_qa_archive() == 0:
-        with st.spinner("비공개 저장소에서 암호화된 아카이브·가이드라인을 동기화하는 중..."):
+    if secrets.has_github_sync and db.count_qa_archive() == 0 and not db.get_setting("last_vault_sync", ""):
+        with st.spinner("비공개 저장소에서 암호화된 아카이브·사용량·설정을 동기화하는 중..."):
             res = vault_sync.pull_from_github(replace_existing=True)
+            st.session_state["_vault_pull_ok"] = bool(res.ok)
             if res.ok and res.counts:
                 st.toast(res.message)
+    else:
+        st.session_state.setdefault("_vault_pull_ok", True)
 
     sc = db.get_setting("stock_code", DEFAULT_STOCK_CODE)
     cn = db.get_setting("company_name", DEFAULT_COMPANY_NAME)
@@ -265,7 +268,7 @@ if db.get_setting("pricing_migrated_202612", "") != "1":
         db.set_setting("pro_output_price", str(DEFAULT_PRICING["pro"]["output_per_1m"]))
         changed_any = True
     db.set_setting("pricing_migrated_202612", "1")
-    if changed_any:
+    if changed_any and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
 
 
@@ -289,6 +292,16 @@ def sync_vault_after_mutation(reason: str) -> None:
             st.toast("암호화 볼트가 비공개 저장소에 자동 동기화되었습니다.")
         else:
             st.warning(f"로컬 저장 완료 (클라우드 동기화 주의: {res.message})")
+
+
+def sync_usage_to_vault_silently(reason: str) -> None:
+    """AI 호출 직후 토큰·비용 사용 기록(api_usage_logs)이 재배포 시 소실되지 않도록 비공개 볼트에 조용히 동기화합니다."""
+    if not st.session_state.get("_vault_pull_ok", True):
+        return
+    try:
+        vault_sync.auto_push_if_enabled(reason)
+    except Exception:
+        pass
 
 
 def run_briefing_for_item(
@@ -1691,6 +1704,7 @@ with tab_press:
                         guidelines=guidelines,
                         actor_role=current_role,
                     )
+                sync_usage_to_vault_silently("record press_release api usage")
                 st.session_state["last_press_release"] = {
                     "topic": pr_topic.strip(),
                     "result": pr_res,
@@ -1857,6 +1871,7 @@ with tab_pushback:
                         auto_select_strengths=pb_auto_strength,
                         actor_role=current_role,
                     )
+                sync_usage_to_vault_silently("record pushback api usage")
                 st.session_state["last_pushback"] = {
                     "negative_issue": pb_neg.strip(),
                     "material_type": pb_type,
@@ -2286,6 +2301,7 @@ with tab_search:
                     context_bundle=ds_ctx,
                     actor_role=current_role,
                 )
+                sync_usage_to_vault_silently("record db_natural_search api usage")
                 _set_search_progress(100)
                 # 공시·주석 접수번호 기반 DART 원문 URL 매핑(출처 버튼 바로가기 보장)
                 src_url_pairs: list[tuple[str, str]] = []
@@ -3522,6 +3538,7 @@ with tab_kgc:
                     guidelines=gl_kgc,
                     actor_role=current_role,
                 )
+                sync_usage_to_vault_silently("record kgc analysis api usage")
                 _set_kgc_progress(100)
                 st.session_state["tab7_last_kgc"] = {
                     "period": period_lbl,
@@ -3677,6 +3694,7 @@ with tab_industry:
                     guidelines=gl_ind,
                     actor_role=current_role,
                 )
+                sync_usage_to_vault_silently("record industry analysis api usage")
                 _set_ind_progress(100)
                 st.session_state["tab8_last_ind"] = {
                     "period": ind_period_lbl,

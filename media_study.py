@@ -698,6 +698,109 @@ _TAXONOMY_RISK_ANGLES: dict[str, str] = {
 }
 
 
+_DART_FORM_BOILERPLATE = {
+    "단일판매",
+    "공급계약체결",
+    "공급계약",
+    "매출액대비",
+    "최근매출액",
+    "정정신고",
+    "정정일자",
+    "정정사유",
+    "정정사항",
+    "정정항목",
+    "정정전",
+    "정정후",
+    "정정관련",
+    "공시서류",
+    "공시서류제출일",
+    "계약내역",
+    "계약금액",
+    "계약기간",
+    "계약상대",
+    "계약조건",
+    "체결계약명",
+    "대금지급",
+    "판매",
+    "공급지역",
+    "대규모법인여부",
+    "공시유보",
+    "유보사유",
+    "유보기한",
+    "관련내용",
+    "투자판단",
+    "중요사항",
+    "관련공시",
+    "기타",
+    "해당",
+    "기성불",
+    "선급금",
+    "계약금",
+    "공사수주",
+    "부가세",
+    "포함되지",
+    "연결",
+    "따른",
+    "정정",
+    "체결",
+    "종료일",
+    "시작일",
+    "착공일",
+    "실착공일",
+    "일원",
+    "사업개요",
+    "회사와",
+    "관계",
+    "상기",
+    "상황",
+    "변경될",
+    "있습니다",
+    "입니다",
+    "않은",
+    "금액",
+    "구분",
+    "유무",
+    "일자",
+    "건설공사",
+}
+
+
+def _extract_dart_structured_highlights(body: str) -> tuple[list[str], list[str]]:
+    """
+    공시 본문에서 핵심 고유명사(체결계약명·계약상대·사건명)와 핵심 사유(정정사유)를 우선 추출합니다.
+    반환: (고유명사 텍스트 리스트, 사유 텍스트 리스트)
+    """
+    if not body:
+        return [], []
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in body.splitlines()]
+    lines = [ln for ln in lines if ln]
+
+    def _find_vals(labels: list[str]) -> list[str]:
+        found: list[str] = []
+        for i, ln in enumerate(lines):
+            low = ln.lower()
+            for lbl in labels:
+                if lbl.lower() in low:
+                    m_in = re.search(re.escape(lbl) + r"\s*[:：]\s*(.+)", ln, flags=re.I)
+                    if m_in and m_in.group(1).strip() not in ("-", ""):
+                        found.append(m_in.group(1).strip())
+                        break
+                    for j in range(1, 3):
+                        if i + j < len(lines):
+                            cand = lines[i + j].strip()
+                            if cand and cand not in ("-", ":", "ㆍ") and not any(
+                                cand.startswith(p) for p in ("1.", "2.", "3.", "4.", "5.", "6.", "7.", "8.", "9.")
+                            ):
+                                found.append(cand)
+                                break
+                    break
+        return found
+
+    entity_texts = _find_vals(["체결계약명", "공사명", "판매ㆍ공급계약 내용", "계약상대", "사건의 명칭", "사건명"])
+    reason_texts = _find_vals(["정정사유", "해지사유", "청구내용"])
+    return entity_texts, reason_texts
+
+
 def extract_doc_issue_keywords_and_queries(
     title: str,
     doc_type: str,
@@ -713,16 +816,22 @@ def extract_doc_issue_keywords_and_queries(
     clean_title = re.sub(r"\.(pdf|docx|xlsx|xls|txt|md|csv)$", "", clean_title, flags=re.I)
     body_sample = (excerpt_text or "")[:8000]
     company_low = (company_name or "").strip().lower()
+    is_dart_doc = any(
+        k in (title or "") + " " + (doc_type or "") + " " + body_sample[:600]
+        for k in ("단일판매", "공급계약", "정정신고", "체결계약명", "공시서류", "사업보고서", "주요사항보고")
+    )
 
-    def _tokenize(raw: str) -> list[str]:
+    def _tokenize(raw: str, filter_dart: bool = False) -> list[str]:
         tokens: list[str] = []
         for tok in re.findall(r"[가-힣A-Za-z0-9]{2,14}", raw):
             low = tok.lower()
-            if low.isdigit() or re.fullmatch(r"(?:19|20)\d{2}년?|\d+[년월일조억원명호층배개건]+", low):
+            if low.isdigit() or re.fullmatch(r"(?:19|20)\d{2}년?|\d+[년월일조억원명호층배개건개월]+", low):
                 continue
             stripped = _DOC_PARTICLE_SUFFIX_RE.sub("", low)
             cand = stripped if len(stripped) >= 2 else low
             if cand in _DOC_KEYWORD_STOPWORDS or (company_low and cand == company_low):
+                continue
+            if filter_dart and cand in _DART_FORM_BOILERPLATE:
                 continue
             if len(cand) < 2:
                 continue
@@ -732,11 +841,25 @@ def extract_doc_issue_keywords_and_queries(
     scores: dict[str, int] = {}
     display_form: dict[str, str] = {}
 
-    for tok in _tokenize(clean_title):
+    # 0) DART 공시 핵심 필드(체결계약명·계약상대·정정사유·사건명) 최우선 가중치
+    entity_texts, reason_texts = _extract_dart_structured_highlights(body_sample)
+    entity_tokens_ordered: list[str] = []
+    for et in entity_texts:
+        for tok in _tokenize(et, filter_dart=True):
+            scores[tok] = scores.get(tok, 0) + 14
+            display_form.setdefault(tok, tok)
+            if tok not in entity_tokens_ordered:
+                entity_tokens_ordered.append(tok)
+    for rt in reason_texts:
+        for tok in _tokenize(rt, filter_dart=True):
+            scores[tok] = scores.get(tok, 0) + 9
+            display_form.setdefault(tok, tok)
+
+    for tok in _tokenize(clean_title, filter_dart=is_dart_doc):
         scores[tok] = scores.get(tok, 0) + 7
         display_form.setdefault(tok, tok)
 
-    for tok in _tokenize(body_sample):
+    for tok in _tokenize(body_sample, filter_dart=is_dart_doc):
         scores[tok] = scores.get(tok, 0) + 1
         display_form.setdefault(tok, tok)
 
@@ -763,14 +886,25 @@ def extract_doc_issue_keywords_and_queries(
         seen_q.add(q_clean.lower())
         queries.append((label, q_clean))
 
-    # 1) 업로드 자료 고유 핵심 키워드 조합 검색 (제목·본문 최상위 키워드 2~3개)
-    if len(top_keywords) >= 2:
+    # 1) 업로드 자료/공시 고유 핵심 키워드 조합 검색 (DART 고유명사·계약상대 우선)
+    if len(entity_tokens_ordered) >= 2:
+        # 계약상대(예: 삼성전자) + 프로젝트 핵심어(예: 평택, 고덕) 조합 우선
+        primary_q_tokens = entity_tokens_ordered[:4]
+        _add_query("자료 핵심 키워드", " ".join(primary_q_tokens[:3]))
+    elif len(top_keywords) >= 2:
         _add_query("자료 핵심 키워드", " ".join(top_keywords[:3]))
     elif len(top_keywords) == 1:
         _add_query("자료 핵심 키워드", f"{top_keywords[0]} 건설")
 
-    # 2) 핵심 키워드 + 잠재 쟁점/리스크 결합 검색
-    if top_keywords:
+    # 2) 핵심 키워드 + 잠재 쟁점/리스크(또는 정정사유) 결합 검색
+    if entity_tokens_ordered:
+        # 계약상대(보통 뒤쪽)와 앞 키워드를 묶어 검색 범위 확보
+        anchor_toks = [entity_tokens_ordered[-1], entity_tokens_ordered[0]] if len(entity_tokens_ordered) >= 2 else entity_tokens_ordered[:2]
+        anchor = " ".join(dict.fromkeys(anchor_toks))
+        risk_words = [w for w in risk_angle.split() if w.lower() not in anchor.lower()][:2]
+        if risk_words:
+            _add_query(f"사전 쟁점 점검 ({primary_tax_label or '일반'})", f"{anchor} {' '.join(risk_words)}")
+    elif top_keywords:
         anchor = " ".join(top_keywords[:2])
         risk_words = [w for w in risk_angle.split() if w.lower() not in anchor.lower()][:2]
         if risk_words:
@@ -852,7 +986,13 @@ def _parse_naver_news_search_html(html_text: str, query_label: str, limit: int =
         for a in soup.select("a[href*='n.news.naver.com/mnews/article'], a[href*='n.news.naver.com/article']"):
             txt = _strip_html(a.get("title") or a.get_text(" ", strip=True))
             url = str(a.get("href") or "").strip()
-            if not txt or len(txt) < 12 or txt in ("네이버뉴스", "기사원문") or txt in seen_titles:
+            if (
+                not txt
+                or len(txt) < 12
+                or "새 창 열림" in txt
+                or txt in ("네이버뉴스", "기사원문", "언론사 홈페이지")
+                or txt in seen_titles
+            ):
                 continue
             seen_titles.add(txt)
             results.append(

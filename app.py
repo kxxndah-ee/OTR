@@ -1423,7 +1423,7 @@ tab_comment, tab_press, tab_pushback, tab_factcheck, tab_search, tab_db, tab_kgc
         "3. 밀어내기",
         "4. 팩트체크",
         "5. 데이터 검색",
-        "6. 데이터 업로드",
+        "6. 업로드 및 Q&A",
         "7. KGC",
         "8. 업계",
     ]
@@ -2912,7 +2912,7 @@ with tab_search:
         """업로드된 파일 리스트(유형별 탭 · 10줄 표 · 열기/수정 팝업 · 다운로드 아이콘 · 정보 수정)를 렌더링합니다."""
         st.markdown(f"#### 업로드된 파일 리스트 ({len(matched_list)}건)")
         if not all_ref_docs_search:
-            st.caption("업로드된 자료가 없습니다. [6. 데이터 업로드] 탭에서 파일을 등록하세요.")
+            st.caption("업로드된 자료가 없습니다. [6. 업로드 및 Q&A] 탭에서 파일을 등록하세요.")
             return
 
         _s_extra_types = [
@@ -3284,7 +3284,7 @@ with tab_search:
             )
             st.caption(f"사업보고서 본문·주석 검색 결과: 총 {note_tot_s}섹션 (현재 페이지 {len(note_rows_s)}섹션)")
             if not note_rows_s:
-                st.info("일치하는 사업보고서 본문·주석이 없습니다. 필요 시 [6. 데이터 업로드]에서 DART 동기화를 실행하세요.")
+                st.info("일치하는 사업보고서 본문·주석이 없습니다. 필요 시 [6. 업로드 및 Q&A]에서 DART 동기화를 실행하세요.")
             else:
                 for n in note_rows_s:
                     dt_raw = n["rcept_dt"]
@@ -3823,7 +3823,269 @@ with tab_db:
 
     st.divider()
 
-    # 6-3) 기사 스터디 관리
+    # 6-3) Open Dart 이슈 브리핑 및 예상 Q&A (10줄 표 · 화살표 페이지네이션)
+    st.markdown("#### Open Dart 이슈 브리핑 및 예상 Q&A")
+
+    all_briefings = db.list_disclosure_briefings(crypto, stock_code, limit=MAX_PAGE_SIZE)
+    today_unbriefed, _ = db.search_disclosures(
+        stock_code=stock_code,
+        start_date=today_kst_yyyymmdd,
+        only_watch=True,
+        page=1,
+        page_size=10,
+    )
+    pending_today = [d for d in today_unbriefed if not db.get_disclosure_briefing(crypto, d["rcept_no"])]
+    if pending_today:
+        st.warning(
+            f"[신규 이슈 공시 감지] 오늘({today_kst_iso}) 이후 접수된 미브리핑 이슈 공시가 {len(pending_today)}건 있습니다."
+        )
+        if st.button(
+            f"오늘 신규 이슈 공시 {len(pending_today)}건 일괄 브리핑 및 예상 Q&A 작성 (Pro)",
+            type="primary",
+            use_container_width=True,
+            disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+            key="tab5_brief_today_all",
+        ):
+            with st.spinner("오늘 신규 이슈 공시를 분석하고 브리핑·예상 Q&A를 작성하는 중..."):
+                done_list = auto_brief_new_today_disclosures(max_items=5)
+            st.success(f"{len(done_list)}건의 신규 공시 브리핑 및 예상 Q&A가 완료되었습니다.")
+            st.rerun()
+
+    if all_briefings:
+        with st.expander(f"최근 작성된 공시·업로드 자료 이슈 브리핑 모아보기 ({len(all_briefings)}건)", expanded=False):
+            for br in all_briefings:
+                bdt = br["rcept_dt"]
+                bdt_fmt = f"{bdt[:4]}-{bdt[4:6]}-{bdt[6:8]}" if len(bdt) == 8 else bdt
+                src_url = (
+                    ""
+                    if br["rcept_no"].startswith("upload:")
+                    else f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={br['rcept_no']}"
+                )
+                with st.expander(f"[위험도:{br['risk_level']}] [{bdt_fmt}] {br['report_nm']}", expanded=False):
+                    render_briefing_block(br, source_url=src_url, key_prefix=f"allbr_{br['rcept_no']}")
+
+    d_kw = st.text_input("공시명 · 요약 키워드 검색", key="tab5_kw")
+
+    df1, df2, df3 = st.columns([1.4, 1.2, 1.2], vertical_alignment="center")
+    with df1:
+        d_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab5_ty")
+    with df2:
+        st.markdown("<div style='height:1.5rem;'></div>", unsafe_allow_html=True)
+        d_only_watch = st.checkbox("이슈·고관심 공시만", value=False, key="tab5_only_watch")
+    with df3:
+        st.markdown("<div style='height:1.5rem;'></div>", unsafe_allow_html=True)
+        d_use_dt = st.checkbox("접수일 기간 필터", value=False, key="tab5_use_dt")
+
+    d_start = ""
+    d_end = ""
+    if d_use_dt:
+        ddc1, ddc2 = st.columns(2)
+        with ddc1:
+            d_start = st.date_input("시작일", value=date.today() - timedelta(days=365), key="tab5_s").strftime("%Y%m%d")
+        with ddc2:
+            d_end = st.date_input("종료일", value=date.today(), key="tab5_e").strftime("%Y%m%d")
+
+    dart_filter_sig = f"{d_kw}|{d_ty}|{d_only_watch}|{d_start}|{d_end}"
+    if st.session_state.get("tab6_dart_filter_sig") != dart_filter_sig:
+        st.session_state["tab6_dart_filter_sig"] = dart_filter_sig
+        st.session_state["tab6_dart_page"] = 1
+
+    dart_page_size = 10
+    dart_cur_page = max(1, int(st.session_state.get("tab6_dart_page", 1)))
+    disclosures, disc_total = db.search_disclosures(
+        stock_code=stock_code,
+        keyword=d_kw,
+        pblntf_ty=d_ty,
+        start_date=d_start,
+        end_date=d_end,
+        only_watch=d_only_watch,
+        page=dart_cur_page,
+        page_size=dart_page_size,
+    )
+    dart_total_pages = max(1, (disc_total + dart_page_size - 1) // dart_page_size)
+    if dart_cur_page > dart_total_pages:
+        dart_cur_page = dart_total_pages
+        st.session_state["tab6_dart_page"] = dart_cur_page
+        disclosures, disc_total = db.search_disclosures(
+            stock_code=stock_code,
+            keyword=d_kw,
+            pblntf_ty=d_ty,
+            start_date=d_start,
+            end_date=d_end,
+            only_watch=d_only_watch,
+            page=dart_cur_page,
+            page_size=dart_page_size,
+        )
+
+    existing_briefings = {b["rcept_no"]: b for b in all_briefings}
+    dart_start_idx = (dart_cur_page - 1) * dart_page_size
+
+    if not disclosures:
+        st.info("조건에 일치하는 공시가 없습니다.")
+    else:
+        with st.container(border=True):
+            _dart_col_spec = [0.46, 0.96, 0.86, 2.85, 0.54, 1.18]
+            dh1, dh2, dh3, dh4, dh5, dh6 = st.columns(_dart_col_spec, vertical_alignment="center")
+            dh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+            dh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>접수일</div>", unsafe_allow_html=True)
+            dh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>유형</div>", unsafe_allow_html=True)
+            dh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>공시명</div>", unsafe_allow_html=True)
+            dh5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>원문</div>", unsafe_allow_html=True)
+            dh6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>Q&A</div>", unsafe_allow_html=True)
+
+            for idx_d, d in enumerate(disclosures):
+                rno = d["rcept_no"]
+                row_no_d = disc_total - (dart_start_idx + idx_d)
+                raw_dt = str(d.get("rcept_dt", ""))
+                dt_fmt = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
+                saved_brief = existing_briefings.get(rno) or db.get_disclosure_briefing(crypto, rno)
+
+                badges_html = ""
+                if d.get("is_issue_watch"):
+                    badges_html += (
+                        f"<span style='display:inline-block;padding:0.06rem 0.36rem;margin-right:0.3rem;"
+                        f"border-radius:4px;background:#FEF2F2;color:#B91C1C;font-size:0.74rem;font-weight:700;'>"
+                        f"이슈·{_html_mod.escape(str(d.get('watch_severity', '중간')))}</span>"
+                    )
+                if saved_brief:
+                    badges_html += (
+                        "<span style='display:inline-block;padding:0.06rem 0.36rem;margin-right:0.3rem;"
+                        "border-radius:4px;background:#ECFDF5;color:#047857;font-size:0.74rem;font-weight:700;'>"
+                        "완료</span>"
+                    )
+
+                dr1, dr2, dr3, dr4, dr5, dr6 = st.columns(_dart_col_spec, vertical_alignment="center")
+                dr1.markdown(
+                    f"<div style='text-align:center;font-size:0.86rem;'>{row_no_d}</div>",
+                    unsafe_allow_html=True,
+                )
+                dr2.markdown(
+                    f"<div style='text-align:center;font-size:0.85rem;'>{_html_mod.escape(dt_fmt)}</div>",
+                    unsafe_allow_html=True,
+                )
+                dr3.markdown(
+                    f"<div style='text-align:center;font-size:0.84rem;font-weight:600;color:#1B4F72;'>"
+                    f"{_html_mod.escape(str(d.get('pblntf_ty') or '-'))}</div>",
+                    unsafe_allow_html=True,
+                )
+                dr4.markdown(
+                    f"<div style='font-size:0.87rem;line-height:1.45;word-break:keep-all;'>"
+                    f"{badges_html}{_html_mod.escape(str(d.get('report_nm') or ''))}</div>",
+                    unsafe_allow_html=True,
+                )
+                dr5.link_button(
+                    "",
+                    d["dart_url"],
+                    icon=":material/open_in_new:",
+                    help="DART 원문 보기",
+                    use_container_width=True,
+                )
+                if saved_brief:
+                    if dr6.button(
+                        "브리핑 보기",
+                        key=f"tab6_dart_view_{rno}_{dart_cur_page}",
+                        use_container_width=True,
+                    ):
+                        st.session_state["tab6_selected_dart_rno"] = rno
+                        st.session_state["tab6_selected_dart_meta"] = d
+                else:
+                    if dr6.button(
+                        "Q&A 작성",
+                        key=f"tab6_dart_gen_{rno}_{dart_cur_page}",
+                        type="primary",
+                        use_container_width=True,
+                        disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                    ):
+                        try:
+                            with st.spinner("DART 공시 원문·주석 발췌 및 4대 매체 관점 브리핑·예상 Q&A 작성 중..."):
+                                excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"], db=db)
+                                _, br_meta = run_briefing_for_item(
+                                    item_key=rno,
+                                    report_nm=d["report_nm"],
+                                    rcept_dt=d["rcept_dt"],
+                                    pblntf_ty=d["pblntf_ty"],
+                                    watch_reason=d.get("watch_reason", ""),
+                                    dart_url=d["dart_url"],
+                                    excerpt_text=excerpt,
+                                )
+                            st.session_state["tab6_selected_dart_rno"] = rno
+                            st.session_state["tab6_selected_dart_meta"] = d
+                            st.success(f"브리핑 및 예상 Q&A 저장 완료 (${br_meta['cost_usd']:.4f})")
+                            st.rerun()
+                        except BudgetHardCapError as exc:
+                            st.error(str(exc))
+                        except Exception as exc:
+                            st.error(f"공시 브리핑 생성 오류: {exc}")
+
+        if dart_total_pages > 1:
+            dp1, dp2, dp3 = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
+            with dp1:
+                if st.button("<", key="tab6_dart_prev", disabled=(dart_cur_page <= 1), use_container_width=True):
+                    st.session_state["tab6_dart_page"] = max(1, dart_cur_page - 1)
+                    st.rerun()
+            with dp2:
+                st.markdown(
+                    f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
+                    f"{dart_cur_page} / {dart_total_pages} 페이지 "
+                    f"(표시 {dart_start_idx + 1}~{min(dart_start_idx + dart_page_size, disc_total)} / 총 {disc_total:,}건)</div>",
+                    unsafe_allow_html=True,
+                )
+            with dp3:
+                if st.button(">", key="tab6_dart_next", disabled=(dart_cur_page >= dart_total_pages), use_container_width=True):
+                    st.session_state["tab6_dart_page"] = min(dart_total_pages, dart_cur_page + 1)
+                    st.rerun()
+
+    # 선택된 공시의 이슈 브리핑 및 예상 Q&A 상세 표시
+    sel_dart_rno = st.session_state.get("tab6_selected_dart_rno")
+    if sel_dart_rno:
+        sel_brief = db.get_disclosure_briefing(crypto, sel_dart_rno)
+        sel_meta = st.session_state.get("tab6_selected_dart_meta") or {}
+        if sel_brief:
+            with st.container(border=True):
+                sb_top1, sb_top2, sb_top3 = st.columns([2.8, 1.2, 0.7], vertical_alignment="center")
+                with sb_top1:
+                    st.markdown(f"##### {sel_brief.get('report_nm', '')}")
+                with sb_top2:
+                    if st.button(
+                        "브리핑·Q&A 재생성",
+                        key=f"tab6_dart_regen_{sel_dart_rno}",
+                        use_container_width=True,
+                        disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                    ):
+                        try:
+                            with st.spinner("DART 공시 원문·주석 발췌 및 브리핑·예상 Q&A 재생성 중..."):
+                                excerpt = dart_client.fetch_disclosure_excerpt(
+                                    sel_dart_rno, sel_brief.get("report_nm", ""), db=db
+                                )
+                                _, br_meta = run_briefing_for_item(
+                                    item_key=sel_dart_rno,
+                                    report_nm=sel_brief.get("report_nm", ""),
+                                    rcept_dt=sel_brief.get("rcept_dt", ""),
+                                    pblntf_ty=str(sel_meta.get("pblntf_ty", "")),
+                                    watch_reason=str(sel_meta.get("watch_reason", "")),
+                                    dart_url=f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={sel_dart_rno}",
+                                    excerpt_text=excerpt,
+                                )
+                            st.success(f"재생성 완료 (${br_meta['cost_usd']:.4f})")
+                            st.rerun()
+                        except BudgetHardCapError as exc:
+                            st.error(str(exc))
+                        except Exception as exc:
+                            st.error(f"재생성 오류: {exc}")
+                with sb_top3:
+                    if st.button("닫기", key=f"tab6_dart_close_{sel_dart_rno}", use_container_width=True):
+                        st.session_state.pop("tab6_selected_dart_rno", None)
+                        st.session_state.pop("tab6_selected_dart_meta", None)
+                        st.rerun()
+                render_briefing_block(
+                    sel_brief,
+                    source_url=f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={sel_dart_rno}",
+                    key_prefix=f"discbr_{sel_dart_rno}",
+                )
+
+    st.divider()
+
+    # 6-4) 기사 스터디 관리 (Open Dart 아래 배치)
     st.markdown("#### 기사 스터디")
     media_articles = db.list_media_articles(stock_code, limit=MAX_PAGE_SIZE)
     media_study_summary = db.get_media_study_summary(crypto)
@@ -3917,174 +4179,6 @@ with tab_db:
                     if st.button("삭제", key=f"del_ma_{ma['id']}", use_container_width=True):
                         db.delete_media_article(ma["id"])
                         st.rerun()
-
-    # 5-4) 최근 작성된 이슈 브리핑 및 예상 Q&A 모아보기 (오늘 공시 + 신규 업로드)
-    all_briefings = db.list_disclosure_briefings(crypto, stock_code, limit=MAX_PAGE_SIZE)
-    today_unbriefed, _ = db.search_disclosures(
-        stock_code=stock_code,
-        start_date=today_kst_yyyymmdd,
-        only_watch=True,
-        page=1,
-        page_size=10,
-    )
-    pending_today = [d for d in today_unbriefed if not db.get_disclosure_briefing(crypto, d["rcept_no"])]
-    if pending_today:
-        st.warning(
-            f"[신규 이슈 공시 감지] 오늘({today_kst_iso}) 이후 접수된 미브리핑 이슈 공시가 {len(pending_today)}건 있습니다."
-        )
-        if st.button(
-            f"오늘 신규 이슈 공시 {len(pending_today)}건 일괄 브리핑 및 예상 Q&A 작성 (Pro)",
-            type="primary",
-            use_container_width=True,
-            disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
-            key="tab5_brief_today_all",
-        ):
-            with st.spinner("오늘 신규 이슈 공시를 분석하고 브리핑·예상 Q&A를 작성하는 중..."):
-                done_list = auto_brief_new_today_disclosures(max_items=5)
-            st.success(f"{len(done_list)}건의 신규 공시 브리핑 및 예상 Q&A가 완료되었습니다.")
-            st.rerun()
-
-    if all_briefings:
-        with st.expander(f"최근 작성된 공시·업로드 자료 이슈 브리핑 모아보기 ({len(all_briefings)}건)", expanded=False):
-            for br in all_briefings:
-                bdt = br["rcept_dt"]
-                bdt_fmt = f"{bdt[:4]}-{bdt[4:6]}-{bdt[6:8]}" if len(bdt) == 8 else bdt
-                src_url = (
-                    ""
-                    if br["rcept_no"].startswith("upload:")
-                    else f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={br['rcept_no']}"
-                )
-                with st.expander(f"[위험도:{br['risk_level']}] [{bdt_fmt}] {br['report_nm']}", expanded=False):
-                    render_briefing_block(br, source_url=src_url, key_prefix=f"allbr_{br['rcept_no']}")
-
-    st.divider()
-
-    # 5-5) 최근 5개년 주요 재무제표 요약 시계열 표
-    st.markdown("#### 최근 5개년 주요 재무제표 요약")
-    fin_rows = db.get_financials(stock_code)
-    if fin_rows:
-        fin_df = pd.DataFrame(fin_rows)
-        pivot_df = (
-            fin_df.pivot_table(
-                index="account_nm",
-                columns="period_label",
-                values="amount_display",
-                aggfunc="first",
-            )
-            .fillna("-")
-        )
-        desired_order = [
-            "매출액",
-            "영업이익",
-            "영업이익률(%)",
-            "당기순이익",
-            "자산총계",
-            "부채총계",
-            "자본총계",
-            "부채비율(%)",
-        ]
-        ordered_index = [a for a in desired_order if a in pivot_df.index] + [
-            a for a in pivot_df.index if a not in desired_order
-        ]
-        pivot_df = pivot_df.loc[ordered_index]
-        pivot_df = pivot_df[sorted(pivot_df.columns, reverse=True)]
-        st.dataframe(pivot_df, use_container_width=True)
-    else:
-        st.info("재무 데이터가 아직 없습니다. 상단 [최신 공시 수동 동기화] 또는 [전체 기간 공시 일괄 구축]을 눌러주세요.")
-
-    st.divider()
-
-    # 5-6) 전체 기간 Open DART 공시 검색 & 개별 브리핑·예상 Q&A
-    st.markdown("#### 전체 기간 Open DART 공시 검색 및 이슈 브리핑")
-    d_kw = st.text_input("공시명 · 요약 키워드 검색", key="tab5_kw")
-
-    df1, df2, df3, df4 = st.columns([1.2, 1.4, 1.1, 0.9])
-    with df1:
-        d_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab5_ty")
-    with df2:
-        d_only_watch = st.checkbox("이슈·고관심 공시만", value=False, key="tab5_only_watch")
-    with df3:
-        d_use_dt = st.checkbox("접수일 기간 필터", value=False, key="tab5_use_dt")
-    with df4:
-        d_page = st.number_input("페이지", min_value=1, value=1, step=1, key="tab5_page")
-
-    d_start = ""
-    d_end = ""
-    if d_use_dt:
-        ddc1, ddc2 = st.columns(2)
-        with ddc1:
-            d_start = st.date_input("시작일", value=date.today() - timedelta(days=365), key="tab5_s").strftime("%Y%m%d")
-        with ddc2:
-            d_end = st.date_input("종료일", value=date.today(), key="tab5_e").strftime("%Y%m%d")
-
-    disclosures, disc_total = db.search_disclosures(
-        stock_code=stock_code,
-        keyword=d_kw,
-        pblntf_ty=d_ty,
-        start_date=d_start,
-        end_date=d_end,
-        only_watch=d_only_watch,
-        page=int(d_page),
-        page_size=MAX_PAGE_SIZE,
-    )
-    existing_briefings = {b["rcept_no"]: b for b in all_briefings}
-    st.caption(f"공시 조회 결과: 총 {disc_total}건 (현재 페이지 {len(disclosures)}건 · 최대 {MAX_PAGE_SIZE}건 제한)")
-
-    if not disclosures:
-        st.info("조건에 일치하는 공시가 없습니다.")
-    else:
-        for d in disclosures:
-            rno = d["rcept_no"]
-            raw_dt = d["rcept_dt"]
-            dt_fmt = f"{raw_dt[:4]}-{raw_dt[4:6]}-{raw_dt[6:8]}" if len(raw_dt) == 8 else raw_dt
-            watch_badge = f"[이슈·{d.get('watch_severity', '중간')}] " if d.get("is_issue_watch") else ""
-            saved_brief = existing_briefings.get(rno) or db.get_disclosure_briefing(crypto, rno)
-            brief_badge = "[브리핑 완료] " if saved_brief else ""
-
-            with st.expander(f"{watch_badge}{brief_badge}[{dt_fmt}] [{d['pblntf_ty']}] {d['report_nm']}", expanded=False):
-                st.markdown(f"**제출인:** {d.get('flr_nm') or '-'} · **접수번호:** `{rno}`")
-                if d.get("watch_reason"):
-                    st.warning(f"이슈 감시 사유: {d['watch_reason']}")
-                if d.get("summary"):
-                    st.info(f"AI 1줄 요약: {d['summary']}")
-
-                bc1, bc2 = st.columns(2)
-                with bc1:
-                    st.link_button("DART 원문 보기", d["dart_url"], use_container_width=True)
-                with bc2:
-                    brief_btn_lbl = (
-                        "이슈브리핑 및 예상 Q&A 재생성"
-                        if saved_brief
-                        else "이슈브리핑 및 예상 Q&A"
-                    )
-                    if st.button(
-                        brief_btn_lbl,
-                        key=f"tab5_brief_btn_{rno}",
-                        type="primary",
-                        use_container_width=True,
-                        disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
-                    ):
-                        try:
-                            with st.spinner("DART 공시 원문·주석 발췌 및 4대 매체 관점 브리핑·예상 Q&A 작성 중..."):
-                                excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"], db=db)
-                                _, br_meta = run_briefing_for_item(
-                                    item_key=rno,
-                                    report_nm=d["report_nm"],
-                                    rcept_dt=d["rcept_dt"],
-                                    pblntf_ty=d["pblntf_ty"],
-                                    watch_reason=d.get("watch_reason", ""),
-                                    dart_url=d["dart_url"],
-                                    excerpt_text=excerpt,
-                                )
-                            st.success(f"브리핑 및 예상 Q&A 저장 완료 (${br_meta['cost_usd']:.4f})")
-                            st.rerun()
-                        except BudgetHardCapError as exc:
-                            st.error(str(exc))
-                        except Exception as exc:
-                            st.error(f"공시 브리핑 생성 오류: {exc}")
-
-                if saved_brief:
-                    render_briefing_block(saved_brief, source_url=d["dart_url"], key_prefix=f"discbr_{rno}")
 
 
 # ======================================================================

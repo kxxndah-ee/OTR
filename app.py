@@ -387,35 +387,87 @@ UPLOAD_DOC_TYPES = [
 ]
 
 
-@st.dialog("자료 원문 보기", width="large")
+@st.dialog("업로드 자료 보기 · 수정", width="large")
 def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
-    """업로드 자료 [열기] 버튼 클릭 시 본문 전체를 팝업으로 표시합니다."""
+    """업로드 자료 [열기] 버튼 클릭 시 원문 보기와 제목·분류·본문 수정을 팝업으로 제공합니다."""
+    rd_id = rd["id"]
     rd_rel = extract_document_release_date(rd.get("title", ""), rd.get("filename", ""), rd.get("content", ""))
     rd_outlet = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
-    st.markdown(f"### {rd.get('title', '')}")
-    meta_parts = [f"분류: {rd.get('doc_type', '-')}"]
-    if rd_rel:
-        meta_parts.append(f"날짜: {rd_rel}")
-    if rd_outlet:
-        meta_parts.append(f"매체: {rd_outlet}")
-    meta_parts.append(f"업로드: {str(rd.get('uploaded_at', ''))[:10]}")
-    meta_parts.append(f"파일명: {rd.get('filename', '-')}")
-    meta_parts.append(f"{int(rd.get('char_count', 0)):,}자")
-    st.caption(" · ".join(meta_parts))
-    if highlight_kw.strip():
-        st.info(_extract_keyword_snippet(str(rd.get("content", "")), highlight_kw, radius=240))
-    st.code(str(rd.get("content", "") or ""), language=None)
-    dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
-    dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-    st.download_button(
-        "파일 다운로드",
-        data=dl_bytes,
-        file_name=f"{dl_stem}.txt",
-        mime="text/plain",
-        icon=":material/download:",
-        key=f"dlg_dl_ref_{rd['id']}",
-        use_container_width=True,
-    )
+    cur_doc_type = str(rd.get("doc_type") or "기타")
+    type_choices = UPLOAD_DOC_TYPES if cur_doc_type in UPLOAD_DOC_TYPES else [cur_doc_type] + UPLOAD_DOC_TYPES
+    cur_type_idx = type_choices.index(cur_doc_type)
+
+    dlg_t1, dlg_t2 = st.tabs(["원문 보기", "제목·분류 수정"])
+    with dlg_t1:
+        st.markdown(f"### {rd.get('title', '')}")
+        meta_parts = [f"분류: {cur_doc_type}"]
+        if rd_rel:
+            meta_parts.append(f"날짜: {rd_rel}")
+        if rd_outlet:
+            meta_parts.append(f"매체: {rd_outlet}")
+        meta_parts.append(f"업로드: {str(rd.get('uploaded_at', ''))[:10]}")
+        meta_parts.append(f"파일명: {rd.get('filename', '-')}")
+        meta_parts.append(f"{int(rd.get('char_count', 0)):,}자")
+        st.caption(" · ".join(meta_parts))
+        if highlight_kw.strip():
+            st.info(_extract_keyword_snippet(str(rd.get("content", "")), highlight_kw, radius=240))
+        st.code(str(rd.get("content", "") or ""), language=None)
+        dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
+        dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
+        st.download_button(
+            "파일 다운로드",
+            data=dl_bytes,
+            file_name=f"{dl_stem}.txt",
+            mime="text/plain",
+            icon=":material/download:",
+            key=f"dlg_dl_ref_{rd_id}",
+            use_container_width=True,
+        )
+
+    with dlg_t2:
+        dc1, dc2 = st.columns([2.2, 1.0])
+        with dc1:
+            d_title = st.text_input("제목", value=str(rd.get("title") or ""), key=f"dlg_edit_title_{rd_id}")
+        with dc2:
+            d_type = st.selectbox("분류", type_choices, index=cur_type_idx, key=f"dlg_edit_type_{rd_id}")
+        d_fname = st.text_input("파일명 (날짜·매체 자동 인식용)", value=str(rd.get("filename") or ""), key=f"dlg_edit_fname_{rd_id}")
+        d_body_on = st.checkbox("본문 내용도 함께 수정", value=False, key=f"dlg_edit_body_on_{rd_id}")
+        d_body: str | None = None
+        if d_body_on:
+            d_body = st.text_area("본문 내용", value=str(rd.get("content") or ""), height="content", key=f"dlg_edit_body_{rd_id}")
+
+        db1, db2 = st.columns([2.0, 1.0])
+        with db1:
+            if st.button("변경 내용 저장", type="primary", key=f"dlg_save_ref_{rd_id}", use_container_width=True):
+                if not d_title.strip():
+                    st.error("제목을 입력하세요.")
+                elif db.update_reference_doc_info(
+                    crypto,
+                    rd_id,
+                    title=d_title.strip(),
+                    doc_type=d_type,
+                    filename=d_fname.strip() or rd["filename"],
+                    content=d_body if d_body_on else None,
+                ):
+                    db.log_audit(
+                        event_type="REF_DOC_UPDATED",
+                        actor_role=current_role,
+                        success=True,
+                        detail=f"참고자료 #{rd_id} 팝업 수정: [{cur_doc_type}] {rd['title']} -> [{d_type}] {d_title.strip()}",
+                    )
+                    sync_vault_after_mutation(f"update ref_doc #{rd_id} info via dialog")
+                    st.rerun()
+        with db2:
+            if st.button("자료 삭제", key=f"dlg_del_ref_{rd_id}", use_container_width=True):
+                db.delete_reference_doc(rd_id)
+                db.log_audit(
+                    event_type="REF_DOC_DELETED",
+                    actor_role=current_role,
+                    success=True,
+                    detail=f"참고자료 #{rd_id} ({rd['title']}) 팝업에서 삭제",
+                )
+                sync_vault_after_mutation(f"delete ref_doc #{rd_id}")
+                st.rerun()
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
@@ -2853,6 +2905,243 @@ with tab_search:
             )
         ]
 
+    def _render_uploaded_files_section(matched_list: list[dict[str, Any]], scope_prefix: str) -> None:
+        """업로드된 파일 리스트(유형별 탭 · 10줄 표 · 열기/수정 팝업 · 다운로드 아이콘 · 정보 수정)를 렌더링합니다."""
+        st.markdown(f"#### 업로드된 파일 리스트 ({len(matched_list)}건)")
+        if not all_ref_docs_search:
+            st.caption("업로드된 자료가 없습니다. [6. 데이터 업로드] 탭에서 파일을 등록하세요.")
+            return
+
+        _s_extra_types = [
+            str(r.get("doc_type") or "").strip()
+            for r in matched_list
+            if str(r.get("doc_type") or "").strip() and str(r.get("doc_type") or "").strip() not in UPLOAD_DOC_TYPES
+        ]
+        _s_ordered_types = list(UPLOAD_DOC_TYPES)
+        for _sety in _s_extra_types:
+            if _sety not in _s_ordered_types:
+                _s_ordered_types.append(_sety)
+
+        def _render_search_uploaded_table(docs_subset: list[dict[str, Any]], tab_slug: str) -> None:
+            up_total = len(docs_subset)
+            if up_total == 0:
+                st.info("조건에 일치하는 업로드 자료가 없습니다.")
+                return
+
+            up_page_size = 10
+            up_total_pages = max(1, (up_total + up_page_size - 1) // up_page_size)
+            page_state_key = f"tab5_upload_list_page_{scope_prefix}_{tab_slug}"
+            up_cur_page = int(st.session_state.get(page_state_key, 1))
+            up_cur_page = max(1, min(up_total_pages, up_cur_page))
+            st.session_state[page_state_key] = up_cur_page
+            up_start = (up_cur_page - 1) * up_page_size
+            up_slice = docs_subset[up_start : up_start + up_page_size]
+
+            with st.container(border=True):
+                _up_col_spec = [0.40, 0.94, 0.78, 0.72, 0.94, 2.55, 0.70, 0.56]
+                th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
+                th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+                th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+                th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
+                th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
+                th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>업로드</div>", unsafe_allow_html=True)
+                th6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                th7.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>열기</div>", unsafe_allow_html=True)
+                th8.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>저장</div>", unsafe_allow_html=True)
+                for idx_u, rd in enumerate(up_slice):
+                    row_no_u = up_total - (up_start + idx_u)
+                    rd_rel = extract_document_release_date(
+                        rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
+                    )
+                    rd_outlet = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
+                    rd_type_clean = str(rd.get("doc_type") or "").strip().strip("[]")
+                    rd_title_clean = str(rd.get("title") or "").strip()
+                    r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_up_col_spec, vertical_alignment="center")
+                    r1.markdown(
+                        f"<div style='text-align:center;font-size:0.88rem;'>{row_no_u}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r2.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_rel else '#94A3B8'};'>"
+                        f"{_html_mod.escape(rd_rel) if rd_rel else '-'}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r3.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;'>"
+                        f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r4.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};'>"
+                        f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r5.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;'>{_html_mod.escape(str(rd.get('uploaded_at', ''))[:10])}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r6.markdown(
+                        f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    if r7.button(
+                        "열기",
+                        key=f"tab5_open_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
+                        use_container_width=True,
+                    ):
+                        open_ref_doc_dialog(rd, highlight_kw=ds_kw)
+                    dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
+                    dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
+                    r8.download_button(
+                        "",
+                        data=dl_bytes,
+                        file_name=f"{dl_stem}.txt",
+                        mime="text/plain",
+                        icon=":material/download:",
+                        help="다운로드",
+                        key=f"tab5_dl_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
+                        use_container_width=True,
+                    )
+
+            if up_total_pages > 1:
+                up_p1, up_p2, up_p3 = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
+                with up_p1:
+                    if st.button("<", key=f"tab5_up_prev_{scope_prefix}_{tab_slug}", disabled=(up_cur_page <= 1), use_container_width=True):
+                        st.session_state[page_state_key] = max(1, up_cur_page - 1)
+                        st.rerun()
+                with up_p2:
+                    st.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
+                        f"{up_cur_page} / {up_total_pages} 페이지 (표시 {up_start + 1}~{min(up_start + up_page_size, up_total)} / 총 {up_total}건)</div>",
+                        unsafe_allow_html=True,
+                    )
+                with up_p3:
+                    if st.button(">", key=f"tab5_up_next_{scope_prefix}_{tab_slug}", disabled=(up_cur_page >= up_total_pages), use_container_width=True):
+                        st.session_state[page_state_key] = min(up_total_pages, up_cur_page + 1)
+                        st.rerun()
+
+        _s_buckets: list[tuple[str, str, list[dict[str, Any]]]] = [
+            ("all", f"전체 ({len(matched_list)})", matched_list)
+        ]
+        for _s_idx, _s_ty in enumerate(_s_ordered_types, start=1):
+            _s_sub = [r for r in matched_list if str(r.get("doc_type") or "").strip() == _s_ty]
+            _s_buckets.append((f"st{_s_idx}", f"{_s_ty} ({len(_s_sub)})", _s_sub))
+
+        _s_tabs = st.tabs([lbl for _, lbl, _ in _s_buckets])
+        for _s_tab_obj, (_s_slug, _, _s_docs) in zip(_s_tabs, _s_buckets):
+            with _s_tab_obj:
+                _render_search_uploaded_table(_s_docs, _s_slug)
+
+        with st.expander(f"업로드 파일 제목·분류 수정 · 브리핑 · 삭제 ({len(all_ref_docs_search)}건)", expanded=False):
+            ref_option_labels = [
+                f"#{rd['id']} | {rd['doc_type']} | {rd['title']} ({str(rd.get('uploaded_at', ''))[:10]})"
+                for rd in all_ref_docs_search
+            ]
+            sel_ref_idx = st.selectbox(
+                "수정·관리할 파일 선택 (제목·분류 입력 검색 가능)",
+                range(len(all_ref_docs_search)),
+                format_func=lambda i: ref_option_labels[i],
+                key=f"tab5_manage_ref_sel_{scope_prefix}",
+            )
+            rd = all_ref_docs_search[sel_ref_idx]
+            rd_id = rd["id"]
+            rd_key = f"upload:{rd_id}"
+            rd_brief = db.get_disclosure_briefing(crypto, rd_key)
+            cur_doc_type = str(rd.get("doc_type") or "기타")
+            type_choices = UPLOAD_DOC_TYPES if cur_doc_type in UPLOAD_DOC_TYPES else [cur_doc_type] + UPLOAD_DOC_TYPES
+            cur_type_idx = type_choices.index(cur_doc_type)
+
+            st.caption(
+                f"파일명: {rd['filename']} · 글자 수: {rd['char_count']:,}자 · "
+                f"업로드: {rd['uploaded_at']}"
+                + (" · 브리핑 완료" if rd_brief else "")
+            )
+            ed_c1, ed_c2 = st.columns([2.2, 1.0])
+            with ed_c1:
+                edit_title = st.text_input("제목", value=str(rd.get("title") or ""), key=f"ref_edit_title_{scope_prefix}_{rd_id}")
+            with ed_c2:
+                edit_type = st.selectbox("분류", type_choices, index=cur_type_idx, key=f"ref_edit_type_{scope_prefix}_{rd_id}")
+
+            edit_fname = st.text_input(
+                "파일명 (날짜·매체 자동 인식에 활용)",
+                value=str(rd.get("filename") or ""),
+                key=f"ref_edit_fname_{scope_prefix}_{rd_id}",
+            )
+            edit_body_enabled = st.checkbox("본문 내용도 함께 수정", value=False, key=f"ref_edit_body_chk_{scope_prefix}_{rd_id}")
+            edit_body_val: str | None = None
+            if edit_body_enabled:
+                edit_body_val = st.text_area(
+                    "본문 내용",
+                    value=str(rd.get("content") or ""),
+                    height="content",
+                    key=f"ref_edit_body_{scope_prefix}_{rd_id}",
+                )
+
+            act_c1, act_c2, act_c3 = st.columns([1.2, 1.3, 0.8])
+            with act_c1:
+                if st.button("정보 저장", type="primary", key=f"ref_info_save_{scope_prefix}_{rd_id}", use_container_width=True):
+                    if not edit_title.strip():
+                        st.error("제목을 입력하세요.")
+                    elif db.update_reference_doc_info(
+                        crypto,
+                        rd_id,
+                        title=edit_title.strip(),
+                        doc_type=edit_type,
+                        filename=edit_fname.strip() or rd["filename"],
+                        content=edit_body_val if edit_body_enabled else None,
+                    ):
+                        db.log_audit(
+                            event_type="REF_DOC_UPDATED",
+                            actor_role=current_role,
+                            success=True,
+                            detail=(
+                                f"참고자료 #{rd_id} 정보 수정: "
+                                f"[{cur_doc_type}] {rd['title']} -> [{edit_type}] {edit_title.strip()}"
+                            ),
+                        )
+                        sync_vault_after_mutation(f"update ref_doc #{rd_id} info")
+                        st.success(f"'{edit_title.strip()}' ({edit_type}) 정보가 저장되었습니다.")
+                        st.rerun()
+            with act_c2:
+                if st.button(
+                    "브리핑 재생성" if rd_brief else "브리핑 작성",
+                    key=f"ref_brief_{scope_prefix}_{rd_id}",
+                    use_container_width=True,
+                    disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                ):
+                    try:
+                        with st.spinner("업로드 자료 브리핑 및 예상 Q&A 작성 중..."):
+                            _, bm = run_briefing_for_item(
+                                item_key=rd_key,
+                                report_nm=f"[업로드 자료] {rd['title']}",
+                                rcept_dt=rd["uploaded_at"][:10].replace("-", ""),
+                                pblntf_ty=rd["doc_type"],
+                                watch_reason="업로드 참고자료 이슈 브리핑",
+                                dart_url="",
+                                excerpt_text=rd.get("content", "")[:7500],
+                            )
+                        st.success(f"브리핑 작성 완료 (${bm['cost_usd']:.4f})")
+                        st.rerun()
+                    except BudgetHardCapError as exc:
+                        st.error(str(exc))
+                    except Exception as exc:
+                        st.error(f"브리핑 실패: {exc}")
+            with act_c3:
+                if st.button("삭제", key=f"del_ref_{scope_prefix}_{rd_id}", use_container_width=True):
+                    db.delete_reference_doc(rd_id)
+                    db.log_audit(
+                        event_type="REF_DOC_DELETED",
+                        actor_role=current_role,
+                        success=True,
+                        detail=f"참고자료 #{rd_id} ({rd['title']}) 삭제",
+                    )
+                    sync_vault_after_mutation(f"delete ref_doc #{rd_id}")
+                    st.rerun()
+
+            if rd_brief:
+                st.divider()
+                render_briefing_block(rd_brief, source_url="", key_prefix=f"upbr_{scope_prefix}_{rd_id}")
+
     # (1) 전체 통합 검색
     if ds_scope == "전체 통합":
         u_discs, u_disc_tot = db.search_disclosures(stock_code, keyword=ds_kw, page=1, page_size=10)
@@ -2911,22 +3200,6 @@ with tab_search:
                 piv_u.index.name = "계정과목"
                 st.dataframe(piv_u, use_container_width=True)
 
-        with st.expander(f"업로드 자료 ({len(u_docs)}건)", expanded=bool(ds_kw.strip() and len(u_docs) > 0)):
-            if not u_docs:
-                st.caption("일치하는 업로드 자료가 없습니다.")
-            else:
-                for rd in u_docs[:MAX_PAGE_SIZE]:
-                    rd_rel = extract_document_release_date(rd.get("title", ""), rd.get("filename", ""), rd.get("content", ""))
-                    rd_out = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
-                    meta_bits = []
-                    if rd_rel:
-                        meta_bits.append(f"배포·기준일 {rd_rel}")
-                    if rd_out:
-                        meta_bits.append(f"배포 매체 {rd_out}")
-                    meta_bits.append(f"업로드 {rd['uploaded_at'][:10]}")
-                    st.markdown(f"**[{rd['doc_type']}] {rd['title']}** ({' · '.join(meta_bits)})")
-                    st.caption(_extract_keyword_snippet(rd.get("content", ""), ds_kw, radius=200))
-
         with st.expander(f"아카이브 ({u_arch_tot}건)", expanded=bool(ds_kw.strip() and u_arch_tot > 0)):
             if not u_archs:
                 st.caption("일치하는 아카이브가 없습니다.")
@@ -2937,6 +3210,9 @@ with tab_search:
                         f"({item['status']} · {item['updated_at'][:10]})"
                     )
                     st.caption(_extract_keyword_snippet(item.get("basic_comment", ""), ds_kw, radius=180))
+
+        st.divider()
+        _render_uploaded_files_section(u_docs, "allscope")
 
     # (2) 공시 상세 검색
     elif ds_scope == "공시":
@@ -3026,239 +3302,9 @@ with tab_search:
             piv_s.index.name = "계정과목"
             st.dataframe(piv_s, use_container_width=True)
 
-    # (5) 업로드 자료 검색 (유형별 탭 + 업로드된 파일 리스트 표 · 열기/다운로드 아이콘 · 정보 수정)
+    # (5) 업로드 자료 검색 (유형별 탭 + 업로드된 파일 리스트 표 · 열기/수정 팝업 · 다운로드 아이콘 · 정보 수정)
     elif ds_scope == "업로드 자료":
-        all_matched_docs = _filter_ref_docs("전체")
-        _s_extra_types = [
-            str(r.get("doc_type") or "").strip()
-            for r in all_matched_docs
-            if str(r.get("doc_type") or "").strip() and str(r.get("doc_type") or "").strip() not in UPLOAD_DOC_TYPES
-        ]
-        _s_ordered_types = list(UPLOAD_DOC_TYPES)
-        for _sety in _s_extra_types:
-            if _sety not in _s_ordered_types:
-                _s_ordered_types.append(_sety)
-
-        def _render_search_uploaded_table(docs_subset: list[dict[str, Any]], tab_slug: str) -> None:
-            up_total = len(docs_subset)
-            if up_total == 0:
-                st.info("조건에 일치하는 업로드 자료가 없습니다.")
-                return
-
-            up_page_size = 10
-            up_total_pages = max(1, (up_total + up_page_size - 1) // up_page_size)
-            page_state_key = f"tab5_upload_list_page_{tab_slug}"
-            up_cur_page = int(st.session_state.get(page_state_key, 1))
-            up_cur_page = max(1, min(up_total_pages, up_cur_page))
-            st.session_state[page_state_key] = up_cur_page
-            up_start = (up_cur_page - 1) * up_page_size
-            up_slice = docs_subset[up_start : up_start + up_page_size]
-
-            with st.container(border=True):
-                _up_col_spec = [0.40, 0.94, 0.78, 0.72, 0.94, 2.55, 0.70, 0.56]
-                th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
-                th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-                th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
-                th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-                th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
-                th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>업로드</div>", unsafe_allow_html=True)
-                th6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-                th7.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>열기</div>", unsafe_allow_html=True)
-                th8.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>저장</div>", unsafe_allow_html=True)
-                for idx_u, rd in enumerate(up_slice):
-                    row_no_u = up_total - (up_start + idx_u)
-                    rd_rel = extract_document_release_date(
-                        rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
-                    )
-                    rd_outlet = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
-                    rd_type_clean = str(rd.get("doc_type") or "").strip().strip("[]")
-                    rd_title_clean = str(rd.get("title") or "").strip()
-                    r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_up_col_spec, vertical_alignment="center")
-                    r1.markdown(
-                        f"<div style='text-align:center;font-size:0.88rem;'>{row_no_u}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r2.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_rel else '#94A3B8'};'>"
-                        f"{_html_mod.escape(rd_rel) if rd_rel else '-'}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r3.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;'>"
-                        f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r4.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};'>"
-                        f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r5.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;'>{_html_mod.escape(str(rd.get('uploaded_at', ''))[:10])}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r6.markdown(
-                        f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    if r7.button(
-                        "열기",
-                        key=f"tab5_open_ref_{tab_slug}_{rd['id']}_{up_cur_page}",
-                        use_container_width=True,
-                    ):
-                        open_ref_doc_dialog(rd, highlight_kw=ds_kw)
-                    dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
-                    dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-                    r8.download_button(
-                        "",
-                        data=dl_bytes,
-                        file_name=f"{dl_stem}.txt",
-                        mime="text/plain",
-                        icon=":material/download:",
-                        help="다운로드",
-                        key=f"tab5_dl_ref_{tab_slug}_{rd['id']}_{up_cur_page}",
-                        use_container_width=True,
-                    )
-
-            if up_total_pages > 1:
-                up_p1, up_p2, up_p3 = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
-                with up_p1:
-                    if st.button("<", key=f"tab5_up_prev_{tab_slug}", disabled=(up_cur_page <= 1), use_container_width=True):
-                        st.session_state[page_state_key] = max(1, up_cur_page - 1)
-                        st.rerun()
-                with up_p2:
-                    st.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                        f"{up_cur_page} / {up_total_pages} 페이지 (표시 {up_start + 1}~{min(up_start + up_page_size, up_total)} / 총 {up_total}건)</div>",
-                        unsafe_allow_html=True,
-                    )
-                with up_p3:
-                    if st.button(">", key=f"tab5_up_next_{tab_slug}", disabled=(up_cur_page >= up_total_pages), use_container_width=True):
-                        st.session_state[page_state_key] = min(up_total_pages, up_cur_page + 1)
-                        st.rerun()
-
-        _s_buckets: list[tuple[str, str, list[dict[str, Any]]]] = [
-            ("all", f"전체 ({len(all_matched_docs)})", all_matched_docs)
-        ]
-        for _s_idx, _s_ty in enumerate(_s_ordered_types, start=1):
-            _s_sub = [r for r in all_matched_docs if str(r.get("doc_type") or "").strip() == _s_ty]
-            _s_buckets.append((f"st{_s_idx}", f"{_s_ty} ({len(_s_sub)})", _s_sub))
-
-        _s_tabs = st.tabs([lbl for _, lbl, _ in _s_buckets])
-        for _s_tab_obj, (_s_slug, _, _s_docs) in zip(_s_tabs, _s_buckets):
-            with _s_tab_obj:
-                _render_search_uploaded_table(_s_docs, _s_slug)
-
-        if all_ref_docs_search:
-            with st.expander(f"업로드 자료 정보 수정·브리핑·삭제 관리 ({len(all_ref_docs_search)}건)", expanded=False):
-                ref_option_labels = [
-                    f"#{rd['id']} | {rd['doc_type']} | {rd['title']} ({str(rd.get('uploaded_at', ''))[:10]})"
-                    for rd in all_ref_docs_search
-                ]
-                sel_ref_idx = st.selectbox(
-                    "수정·관리할 파일 선택 (제목·분류 입력 검색 가능)",
-                    range(len(all_ref_docs_search)),
-                    format_func=lambda i: ref_option_labels[i],
-                    key="tab5_manage_ref_sel",
-                )
-                rd = all_ref_docs_search[sel_ref_idx]
-                rd_id = rd["id"]
-                rd_key = f"upload:{rd_id}"
-                rd_brief = db.get_disclosure_briefing(crypto, rd_key)
-                cur_doc_type = str(rd.get("doc_type") or "기타")
-                type_choices = UPLOAD_DOC_TYPES if cur_doc_type in UPLOAD_DOC_TYPES else [cur_doc_type] + UPLOAD_DOC_TYPES
-                cur_type_idx = type_choices.index(cur_doc_type)
-
-                st.caption(
-                    f"파일명: {rd['filename']} · 글자 수: {rd['char_count']:,}자 · "
-                    f"업로드: {rd['uploaded_at']}"
-                    + (" · 브리핑 완료" if rd_brief else "")
-                )
-                ed_c1, ed_c2 = st.columns([2.2, 1.0])
-                with ed_c1:
-                    edit_title = st.text_input("제목", value=str(rd.get("title") or ""), key=f"ref_edit_title_{rd_id}")
-                with ed_c2:
-                    edit_type = st.selectbox("분류", type_choices, index=cur_type_idx, key=f"ref_edit_type_{rd_id}")
-
-                edit_fname = st.text_input(
-                    "파일명 (날짜·매체 자동 인식에 활용)",
-                    value=str(rd.get("filename") or ""),
-                    key=f"ref_edit_fname_{rd_id}",
-                )
-                edit_body_enabled = st.checkbox("본문 내용도 함께 수정", value=False, key=f"ref_edit_body_chk_{rd_id}")
-                edit_body_val: str | None = None
-                if edit_body_enabled:
-                    edit_body_val = st.text_area(
-                        "본문 내용",
-                        value=str(rd.get("content") or ""),
-                        height="content",
-                        key=f"ref_edit_body_{rd_id}",
-                    )
-
-                act_c1, act_c2, act_c3 = st.columns([1.2, 1.3, 0.8])
-                with act_c1:
-                    if st.button("정보 저장", type="primary", key=f"ref_info_save_{rd_id}", use_container_width=True):
-                        if not edit_title.strip():
-                            st.error("제목을 입력하세요.")
-                        elif db.update_reference_doc_info(
-                            crypto,
-                            rd_id,
-                            title=edit_title.strip(),
-                            doc_type=edit_type,
-                            filename=edit_fname.strip() or rd["filename"],
-                            content=edit_body_val if edit_body_enabled else None,
-                        ):
-                            db.log_audit(
-                                event_type="REF_DOC_UPDATED",
-                                actor_role=current_role,
-                                success=True,
-                                detail=(
-                                    f"참고자료 #{rd_id} 정보 수정: "
-                                    f"[{cur_doc_type}] {rd['title']} -> [{edit_type}] {edit_title.strip()}"
-                                ),
-                            )
-                            sync_vault_after_mutation(f"update ref_doc #{rd_id} info")
-                            st.success(f"'{edit_title.strip()}' ({edit_type}) 정보가 저장되었습니다.")
-                            st.rerun()
-                with act_c2:
-                    if st.button(
-                        "브리핑 재생성" if rd_brief else "브리핑 작성",
-                        key=f"ref_brief_{rd_id}",
-                        use_container_width=True,
-                        disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
-                    ):
-                        try:
-                            with st.spinner("업로드 자료 브리핑 및 예상 Q&A 작성 중..."):
-                                _, bm = run_briefing_for_item(
-                                    item_key=rd_key,
-                                    report_nm=f"[업로드 자료] {rd['title']}",
-                                    rcept_dt=rd["uploaded_at"][:10].replace("-", ""),
-                                    pblntf_ty=rd["doc_type"],
-                                    watch_reason="업로드 참고자료 이슈 브리핑",
-                                    dart_url="",
-                                    excerpt_text=rd.get("content", "")[:7500],
-                                )
-                            st.success(f"브리핑 작성 완료 (${bm['cost_usd']:.4f})")
-                            st.rerun()
-                        except BudgetHardCapError as exc:
-                            st.error(str(exc))
-                        except Exception as exc:
-                            st.error(f"브리핑 실패: {exc}")
-                with act_c3:
-                    if st.button("삭제", key=f"del_ref_{rd_id}", use_container_width=True):
-                        db.delete_reference_doc(rd_id)
-                        db.log_audit(
-                            event_type="REF_DOC_DELETED",
-                            actor_role=current_role,
-                            success=True,
-                            detail=f"참고자료 #{rd_id} ({rd['title']}) 삭제",
-                        )
-                        sync_vault_after_mutation(f"delete ref_doc #{rd_id}")
-                        st.rerun()
-
-                if rd_brief:
-                    st.divider()
-                    render_briefing_block(rd_brief, source_url="", key_prefix=f"upbr_{rd_id}")
+        _render_uploaded_files_section(_filter_ref_docs("전체"), "refscope")
 
     # (6) 아카이브 검색 및 관리
     elif ds_scope == "아카이브":

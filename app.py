@@ -340,6 +340,24 @@ if db.get_setting("fix_2026_3q_ir_doctype_20261214", "") != "1":
         if st.session_state.get("_vault_pull_ok", True):
             vault_sync.auto_push_if_enabled(f"update 2026 3Q IR ref_doc type ({len(fixed_26q3_ids)} docs)")
 
+# 추가 요청 IR 자료(주택비주택수주, 3분기 실적 Q&A 3) 유형을 'IR 자료'로 1회 자동 보정
+if db.get_setting("fix_ir_20261214_extra", "") != "1":
+    fixed_extra_ids = db.update_reference_doc_type_by_pattern(
+        year_tokens=["주택비주택수주", "3분기 실적 q&a", "3분기 실적"],
+        doc_token_regex=r"(?:주택비주택수주|3분기\s*실적\s*q&a)",
+        new_doc_type="IR 자료",
+    )
+    db.set_setting("fix_ir_20261214_extra", "1")
+    if fixed_extra_ids:
+        db.log_audit(
+            event_type="REF_DOC_TYPE_UPDATED",
+            actor_role="system",
+            success=True,
+            detail=f"IR 자료 추가 보정 {len(fixed_extra_ids)}건(ID: {fixed_extra_ids}) 유형을 'IR 자료'로 변경",
+        )
+        if st.session_state.get("_vault_pull_ok", True):
+            vault_sync.auto_push_if_enabled(f"update extra IR ref_doc type ({len(fixed_extra_ids)} docs)")
+
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
     cache = st.session_state.get("_session_archive_cache")
@@ -3492,15 +3510,15 @@ with tab_db:
         up_slice = ref_docs[up_start : up_start + up_page_size]
 
         with st.container(border=True):
-            _up_col_spec = [0.42, 1.02, 0.88, 0.84, 1.02, 2.45, 1.08]
+            _up_col_spec = [0.42, 0.96, 0.86, 0.78, 0.96, 2.65, 1.08]
             th1, th2, th3, th4, th5, th6, th7 = st.columns(_up_col_spec, vertical_alignment="center")
-            th1.markdown("<div style='text-align:center;font-weight:700;'>No</div>", unsafe_allow_html=True)
-            th2.markdown("<div style='text-align:center;font-weight:700;'>배포·기준일</div>", unsafe_allow_html=True)
-            th3.markdown("<div style='text-align:center;font-weight:700;'>분류</div>", unsafe_allow_html=True)
-            th4.markdown("<div style='text-align:center;font-weight:700;'>배포 매체</div>", unsafe_allow_html=True)
-            th5.markdown("<div style='text-align:center;font-weight:700;'>업로드 날짜</div>", unsafe_allow_html=True)
-            th6.markdown("<div style='text-align:center;font-weight:700;'>제목</div>", unsafe_allow_html=True)
-            th7.markdown("<div style='text-align:center;font-weight:700;'>다운로드</div>", unsafe_allow_html=True)
+            th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+            th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+            th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
+            th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
+            th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>업로드</div>", unsafe_allow_html=True)
+            th6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+            th7.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>다운로드</div>", unsafe_allow_html=True)
             for idx_u, rd in enumerate(up_slice):
                 row_no_u = up_total - (up_start + idx_u)
                 rd_rel = extract_document_release_date(

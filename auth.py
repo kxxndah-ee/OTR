@@ -262,11 +262,6 @@ def require_auth(db: OTRDatabase, secrets: RuntimeSecrets) -> str:
             else:
                 st.error(decision.message)
 
-        st.caption(
-            "보안 정책: 5회 연속 오입력 시 60초 자동 잠금 · 30분 무활동 시 자동 로그아웃 · "
-            "민감 아카이브/가이드라인 Fernet 암호화 보호"
-        )
-
     st.stop()
 
 

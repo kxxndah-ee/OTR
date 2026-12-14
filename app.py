@@ -89,6 +89,7 @@ if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon" or not hasa
 if (
     not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines")
     or not hasattr(_database_mod.OTRDatabase, "update_reference_doc_type")
+    or not hasattr(_database_mod.OTRDatabase, "update_reference_doc_info")
     or "limit" not in _database_mod.OTRDatabase.list_reference_docs.__code__.co_varnames
 ):
     _database_mod = importlib.reload(_database_mod)
@@ -357,6 +358,37 @@ if db.get_setting("fix_ir_20261214_extra", "") != "1":
         )
         if st.session_state.get("_vault_pull_ok", True):
             vault_sync.auto_push_if_enabled(f"update extra IR ref_doc type ({len(fixed_extra_ids)} docs)")
+
+# direct_input.txt 제목을 '원가기획팀'으로 1회 자동 변경
+if db.get_setting("fix_direct_input_title_20261214", "") != "1":
+    renamed_ids = db.rename_reference_doc_by_exact_title(
+        "direct_input.txt",
+        "원가기획팀",
+        uploaded_date_prefix="2026-12-14",
+    )
+    db.set_setting("fix_direct_input_title_20261214", "1")
+    if renamed_ids:
+        db.log_audit(
+            event_type="REF_DOC_UPDATED",
+            actor_role="system",
+            success=True,
+            detail=f"참고자료(ID: {renamed_ids}) 제목 변경: direct_input.txt -> 원가기획팀",
+        )
+        if st.session_state.get("_vault_pull_ok", True):
+            vault_sync.auto_push_if_enabled(f"rename direct_input.txt to 원가기획팀 ({len(renamed_ids)} docs)")
+
+UPLOAD_DOC_TYPES = [
+    "보도자료",
+    "기획자료",
+    "공시자료",
+    "IR 자료",
+    "코멘트",
+    "실적·재무 자료",
+    "공시 초안",
+    "기존 Q&A",
+    "팩트시트",
+    "기타",
+]
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
@@ -2967,28 +2999,48 @@ with tab_search:
             piv_s.index.name = "계정과목"
             st.dataframe(piv_s, use_container_width=True)
 
-    # (5) 업로드 자료 검색
+    # (5) 업로드 자료 검색 (유형별 탭 분리 · 전체 건수 모두 표시)
     elif ds_scope == "업로드 자료":
-        doc_types_all = ["전체", "보도자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"]
-        ds_doc_ty = st.selectbox("자료 유형", doc_types_all, key="tab5s_doc_ty")
-        matched_docs = _filter_ref_docs(ds_doc_ty)
-        st.caption(f"업로드 자료 검색 결과: 총 {len(matched_docs)}건 (최대 {MAX_PAGE_SIZE}건 표시)")
-        if not matched_docs:
-            st.info("조건에 일치하는 업로드 자료가 없습니다.")
-        else:
-            for rd in matched_docs[:MAX_PAGE_SIZE]:
-                with st.expander(f"[{rd['doc_type']}] {rd['title']} — {rd['uploaded_at'][:10]} ({rd['char_count']:,}자)", expanded=False):
-                    st.caption(f"파일명: {rd['filename']} · 등록일시: {rd['uploaded_at']}")
-                    if ds_kw.strip():
-                        st.info(_extract_keyword_snippet(rd.get("content", ""), ds_kw, radius=240))
-                    render_comment_card(
-                        title=rd["title"],
-                        subtitle=f"{rd['doc_type']} · {rd['filename']}",
-                        body=(rd.get("content", "") or "")[:4000],
-                        variant="basic",
-                        copy_label="자료 본문 복사",
-                        copy_key=f"ds_doc_copy_{rd['id']}",
-                    )
+        all_matched_docs = _filter_ref_docs("전체")
+        _s_extra_types = [
+            str(r.get("doc_type") or "").strip()
+            for r in all_matched_docs
+            if str(r.get("doc_type") or "").strip() and str(r.get("doc_type") or "").strip() not in UPLOAD_DOC_TYPES
+        ]
+        _s_ordered_types = list(UPLOAD_DOC_TYPES)
+        for _sety in _s_extra_types:
+            if _sety not in _s_ordered_types:
+                _s_ordered_types.append(_sety)
+
+        _s_buckets: list[tuple[str, str, list[dict[str, Any]]]] = [
+            ("all", f"전체 ({len(all_matched_docs)})", all_matched_docs)
+        ]
+        for _s_idx, _s_ty in enumerate(_s_ordered_types, start=1):
+            _s_sub = [r for r in all_matched_docs if str(r.get("doc_type") or "").strip() == _s_ty]
+            _s_buckets.append((f"st{_s_idx}", f"{_s_ty} ({len(_s_sub)})", _s_sub))
+
+        _s_tabs = st.tabs([lbl for _, lbl, _ in _s_buckets])
+        for _s_tab_obj, (_s_slug, _, _s_docs) in zip(_s_tabs, _s_buckets):
+            with _s_tab_obj:
+                st.caption(f"업로드 자료 검색 결과: 총 {len(_s_docs)}건 (전체 표시)")
+                if not _s_docs:
+                    st.info("조건에 일치하는 업로드 자료가 없습니다.")
+                else:
+                    for rd in _s_docs:
+                        rd_rel_s = extract_document_release_date(
+                            rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
+                        )
+                        rd_out_s = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
+                        date_disp = rd_rel_s or str(rd.get("uploaded_at", ""))[:10]
+                        meta_prefix = f"{date_disp} | {rd['doc_type']}" + (f" | {rd_out_s}" if rd_out_s else "")
+                        with st.expander(
+                            f"[{meta_prefix}] {rd['title']} ({rd['char_count']:,}자)",
+                            expanded=False,
+                        ):
+                            st.caption(f"파일명: {rd['filename']} · 업로드일시: {rd['uploaded_at']}")
+                            if ds_kw.strip():
+                                st.info(_extract_keyword_snippet(rd.get("content", ""), ds_kw, radius=240))
+                            st.code((rd.get("content", "") or "")[:6000], language=None)
 
     # (6) 아카이브 검색 및 관리
     elif ds_scope == "아카이브":
@@ -3320,18 +3372,7 @@ with tab_db:
 
     # 6-2) 데이터 업로드 (업로드 시 자동 이슈 브리핑 & 예상 Q&A 작동)
     st.markdown("#### 데이터 업로드")
-    upload_doc_types = [
-        "보도자료",
-        "기획자료",
-        "공시자료",
-        "IR 자료",
-        "코멘트",
-        "실적·재무 자료",
-        "공시 초안",
-        "기존 Q&A",
-        "팩트시트",
-        "기타",
-    ]
+    upload_doc_types = UPLOAD_DOC_TYPES
 
     _up_ver = int(st.session_state.get("tab6_upload_form_ver", 0))
     with st.container(border=True):
@@ -3611,85 +3652,115 @@ with tab_db:
             with _tab_obj:
                 _render_uploaded_docs_table(_subset, _slug)
 
-        with st.expander(f"업로드 자료 유형 변경·브리핑·삭제 관리 ({len(ref_docs)}건)", expanded=False):
-            for rd in ref_docs:
-                rd_key = f"upload:{rd['id']}"
-                rd_brief = db.get_disclosure_briefing(crypto, rd_key)
-                rd_badge = "[브리핑 완료] " if rd_brief else ""
-                cur_doc_type = str(rd.get("doc_type") or "기타")
-                type_choices = upload_doc_types if cur_doc_type in upload_doc_types else [cur_doc_type] + upload_doc_types
-                cur_type_idx = type_choices.index(cur_doc_type)
+        with st.expander(f"업로드 자료 정보 수정·브리핑·삭제 관리 ({len(ref_docs)}건)", expanded=False):
+            ref_option_labels = [
+                f"#{rd['id']} | {rd['doc_type']} | {rd['title']} ({str(rd.get('uploaded_at', ''))[:10]})"
+                for rd in ref_docs
+            ]
+            sel_ref_idx = st.selectbox(
+                "수정·관리할 파일 선택 (제목·분류 입력 검색 가능)",
+                range(len(ref_docs)),
+                format_func=lambda i: ref_option_labels[i],
+                key="tab6_manage_ref_sel",
+            )
+            rd = ref_docs[sel_ref_idx]
+            rd_id = rd["id"]
+            rd_key = f"upload:{rd_id}"
+            rd_brief = db.get_disclosure_briefing(crypto, rd_key)
+            cur_doc_type = str(rd.get("doc_type") or "기타")
+            type_choices = upload_doc_types if cur_doc_type in upload_doc_types else [cur_doc_type] + upload_doc_types
+            cur_type_idx = type_choices.index(cur_doc_type)
 
-                rc1, rc_type, rc_save, rc2, rc3 = st.columns([2.6, 1.15, 0.7, 1.15, 0.65], vertical_alignment="center")
-                with rc1:
-                    st.markdown(
-                        f"**{rd_badge}[{cur_doc_type}] {rd['title']}**  \n"
-                        f"<span style='font-size:0.78rem;color:#64748B;'>파일: {rd['filename']} · {rd['char_count']:,}자 · {rd['uploaded_at']}</span>",
-                        unsafe_allow_html=True,
-                    )
-                with rc_type:
-                    new_sel_type = st.selectbox(
-                        "유형",
-                        type_choices,
-                        index=cur_type_idx,
-                        key=f"ref_type_sel_{rd['id']}",
-                        label_visibility="collapsed",
-                    )
-                with rc_save:
-                    if st.button(
-                        "유형 저장",
-                        key=f"ref_type_save_{rd['id']}",
-                        use_container_width=True,
-                        disabled=(new_sel_type == cur_doc_type),
+            st.caption(
+                f"파일명: {rd['filename']} · 글자 수: {rd['char_count']:,}자 · "
+                f"업로드: {rd['uploaded_at']}"
+                + (" · 브리핑 완료" if rd_brief else "")
+            )
+            ed_c1, ed_c2 = st.columns([2.2, 1.0])
+            with ed_c1:
+                edit_title = st.text_input("제목", value=str(rd.get("title") or ""), key=f"ref_edit_title_{rd_id}")
+            with ed_c2:
+                edit_type = st.selectbox("분류", type_choices, index=cur_type_idx, key=f"ref_edit_type_{rd_id}")
+
+            edit_fname = st.text_input(
+                "파일명 (날짜·매체 자동 인식에 활용)",
+                value=str(rd.get("filename") or ""),
+                key=f"ref_edit_fname_{rd_id}",
+            )
+            edit_body_enabled = st.checkbox("본문 내용도 함께 수정", value=False, key=f"ref_edit_body_chk_{rd_id}")
+            edit_body_val: str | None = None
+            if edit_body_enabled:
+                edit_body_val = st.text_area(
+                    "본문 내용",
+                    value=str(rd.get("content") or ""),
+                    height="content",
+                    key=f"ref_edit_body_{rd_id}",
+                )
+
+            act_c1, act_c2, act_c3 = st.columns([1.2, 1.3, 0.8])
+            with act_c1:
+                if st.button("정보 저장", type="primary", key=f"ref_info_save_{rd_id}", use_container_width=True):
+                    if not edit_title.strip():
+                        st.error("제목을 입력하세요.")
+                    elif db.update_reference_doc_info(
+                        crypto,
+                        rd_id,
+                        title=edit_title.strip(),
+                        doc_type=edit_type,
+                        filename=edit_fname.strip() or rd["filename"],
+                        content=edit_body_val if edit_body_enabled else None,
                     ):
-                        if db.update_reference_doc_type(rd["id"], new_sel_type):
-                            db.log_audit(
-                                event_type="REF_DOC_TYPE_UPDATED",
-                                actor_role=current_role,
-                                success=True,
-                                detail=f"참고자료 #{rd['id']} ({rd['title']}) 유형 변경: {cur_doc_type} -> {new_sel_type}",
-                            )
-                            sync_vault_after_mutation(f"update ref_doc #{rd['id']} type to {new_sel_type}")
-                            st.success(f"유형이 '{new_sel_type}'(으)로 변경되었습니다.")
-                            st.rerun()
-                with rc2:
-                    if st.button(
-                        "브리핑 재생성" if rd_brief else "브리핑 작성",
-                        key=f"ref_brief_{rd['id']}",
-                        use_container_width=True,
-                        disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
-                    ):
-                        try:
-                            with st.spinner("업로드 자료 브리핑 및 예상 Q&A 작성 중..."):
-                                _, bm = run_briefing_for_item(
-                                    item_key=rd_key,
-                                    report_nm=f"[업로드 자료] {rd['title']}",
-                                    rcept_dt=rd["uploaded_at"][:10].replace("-", ""),
-                                    pblntf_ty=rd["doc_type"],
-                                    watch_reason="업로드 참고자료 이슈 브리핑",
-                                    dart_url="",
-                                    excerpt_text=rd.get("content", "")[:7500],
-                                )
-                            st.success(f"브리핑 작성 완료 (${bm['cost_usd']:.4f})")
-                            st.rerun()
-                        except BudgetHardCapError as exc:
-                            st.error(str(exc))
-                        except Exception as exc:
-                            st.error(f"브리핑 실패: {exc}")
-                with rc3:
-                    if st.button("삭제", key=f"del_ref_{rd['id']}", use_container_width=True):
-                        db.delete_reference_doc(rd["id"])
                         db.log_audit(
-                            event_type="REF_DOC_DELETED",
+                            event_type="REF_DOC_UPDATED",
                             actor_role=current_role,
                             success=True,
-                            detail=f"참고자료 #{rd['id']} ({rd['title']}) 삭제",
+                            detail=(
+                                f"참고자료 #{rd_id} 정보 수정: "
+                                f"[{cur_doc_type}] {rd['title']} -> [{edit_type}] {edit_title.strip()}"
+                            ),
                         )
-                        sync_vault_after_mutation(f"delete ref_doc #{rd['id']}")
+                        sync_vault_after_mutation(f"update ref_doc #{rd_id} info")
+                        st.success(f"'{edit_title.strip()}' ({edit_type}) 정보가 저장되었습니다.")
                         st.rerun()
-                if rd_brief:
-                    with st.expander(f"브리핑 보기: {rd['title']}", expanded=False):
-                        render_briefing_block(rd_brief, source_url="", key_prefix=f"upbr_{rd['id']}")
+            with act_c2:
+                if st.button(
+                    "브리핑 재생성" if rd_brief else "브리핑 작성",
+                    key=f"ref_brief_{rd_id}",
+                    use_container_width=True,
+                    disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                ):
+                    try:
+                        with st.spinner("업로드 자료 브리핑 및 예상 Q&A 작성 중..."):
+                            _, bm = run_briefing_for_item(
+                                item_key=rd_key,
+                                report_nm=f"[업로드 자료] {rd['title']}",
+                                rcept_dt=rd["uploaded_at"][:10].replace("-", ""),
+                                pblntf_ty=rd["doc_type"],
+                                watch_reason="업로드 참고자료 이슈 브리핑",
+                                dart_url="",
+                                excerpt_text=rd.get("content", "")[:7500],
+                            )
+                        st.success(f"브리핑 작성 완료 (${bm['cost_usd']:.4f})")
+                        st.rerun()
+                    except BudgetHardCapError as exc:
+                        st.error(str(exc))
+                    except Exception as exc:
+                        st.error(f"브리핑 실패: {exc}")
+            with act_c3:
+                if st.button("삭제", key=f"del_ref_{rd_id}", use_container_width=True):
+                    db.delete_reference_doc(rd_id)
+                    db.log_audit(
+                        event_type="REF_DOC_DELETED",
+                        actor_role=current_role,
+                        success=True,
+                        detail=f"참고자료 #{rd_id} ({rd['title']}) 삭제",
+                    )
+                    sync_vault_after_mutation(f"delete ref_doc #{rd_id}")
+                    st.rerun()
+
+            if rd_brief:
+                st.divider()
+                render_briefing_block(rd_brief, source_url="", key_prefix=f"upbr_{rd_id}")
 
     st.divider()
 

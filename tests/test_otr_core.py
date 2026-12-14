@@ -829,8 +829,26 @@ def run_all_tests() -> None:
         )
         assert len(updated_ir_ids) == 1
         assert db.update_reference_doc_type(updated_ir_ids[0], "IR 자료")
-        refs_after_upd = db.list_reference_docs(crypto, include_content=False)
-        assert any(r["id"] == updated_ir_ids[0] and r["doc_type"] == "IR 자료" for r in refs_after_upd)
+        assert db.update_reference_doc_info(
+            crypto,
+            updated_ir_ids[0],
+            title="2020년 IR자료(수정)",
+            doc_type="IR 자료",
+            content="수정된 2020년 IR 본문입니다.",
+        )
+        direct_id = db.add_reference_doc(
+            crypto,
+            title="direct_input.txt",
+            doc_type="기타",
+            filename="direct_input.txt",
+            content="원가기획팀 참고 메모",
+            uploaded_by="member",
+        )
+        renamed = db.rename_reference_doc_by_exact_title("direct_input.txt", "원가기획팀")
+        assert direct_id in renamed
+        refs_after_upd = db.list_reference_docs(crypto, include_content=True)
+        assert any(r["id"] == updated_ir_ids[0] and r["title"] == "2020년 IR자료(수정)" and "수정된" in r["content"] for r in refs_after_upd)
+        assert any(r["id"] == direct_id and r["title"] == "원가기획팀" for r in refs_after_upd)
 
         db.add_reference_doc(
             crypto,

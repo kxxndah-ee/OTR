@@ -1131,19 +1131,27 @@ class OTRDatabase:
         self,
         crypto: CryptoManager,
         include_content: bool = False,
-        limit: int = 500,
+        limit: Optional[int] = None,
     ) -> list[dict[str, Any]]:
-        safe_limit = max(1, min(int(limit), 1000))
         with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
-                FROM reference_docs
-                ORDER BY uploaded_at DESC, id DESC
-                LIMIT ?
-                """,
-                (safe_limit,),
-            ).fetchall()
+            if limit is not None and int(limit) > 0:
+                rows = conn.execute(
+                    """
+                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
+                    FROM reference_docs
+                    ORDER BY uploaded_at DESC, id DESC
+                    LIMIT ?
+                    """,
+                    (int(limit),),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
+                    FROM reference_docs
+                    ORDER BY uploaded_at DESC, id DESC
+                    """
+                ).fetchall()
         result: list[dict[str, Any]] = []
         for r in rows:
             item = {
@@ -1171,6 +1179,88 @@ class OTRDatabase:
                 (clean_type, int(doc_id)),
             )
             return cur.rowcount > 0
+
+    def update_reference_doc_info(
+        self,
+        crypto: CryptoManager,
+        doc_id: int,
+        *,
+        title: str,
+        doc_type: str,
+        filename: Optional[str] = None,
+        content: Optional[str] = None,
+    ) -> bool:
+        """업로드된 참고자료의 제목·분류(유형)·파일명·본문 내용을 수정합니다."""
+        clean_title = str(title or "").strip()
+        clean_type = str(doc_type or "").strip()
+        if not clean_title or not clean_type:
+            return False
+        with self._connect() as conn:
+            if content is not None and filename is not None:
+                cur = conn.execute(
+                    """
+                    UPDATE reference_docs
+                    SET title = ?, doc_type = ?, filename = ?, content_enc = ?, char_count = ?
+                    WHERE id = ?
+                    """,
+                    (clean_title, clean_type, str(filename).strip(), crypto.encrypt_str(content), len(content), int(doc_id)),
+                )
+            elif content is not None:
+                cur = conn.execute(
+                    """
+                    UPDATE reference_docs
+                    SET title = ?, doc_type = ?, content_enc = ?, char_count = ?
+                    WHERE id = ?
+                    """,
+                    (clean_title, clean_type, crypto.encrypt_str(content), len(content), int(doc_id)),
+                )
+            elif filename is not None:
+                cur = conn.execute(
+                    """
+                    UPDATE reference_docs
+                    SET title = ?, doc_type = ?, filename = ?
+                    WHERE id = ?
+                    """,
+                    (clean_title, clean_type, str(filename).strip(), int(doc_id)),
+                )
+            else:
+                cur = conn.execute(
+                    "UPDATE reference_docs SET title = ?, doc_type = ? WHERE id = ?",
+                    (clean_title, clean_type, int(doc_id)),
+                )
+            return cur.rowcount > 0
+
+    def rename_reference_doc_by_exact_title(
+        self,
+        old_title: str,
+        new_title: str,
+        *,
+        uploaded_date_prefix: str = "",
+    ) -> list[int]:
+        """제목이 정확히 일치하는 업로드 참고자료의 제목을 변경합니다."""
+        clean_old = str(old_title or "").strip()
+        clean_new = str(new_title or "").strip()
+        if not clean_old or not clean_new:
+            return []
+        updated_ids: list[int] = []
+        with self._connect() as conn:
+            if uploaded_date_prefix:
+                rows = conn.execute(
+                    "SELECT id FROM reference_docs WHERE title = ? AND uploaded_at LIKE ?",
+                    (clean_old, f"{uploaded_date_prefix}%"),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id FROM reference_docs WHERE title = ?",
+                    (clean_old,),
+                ).fetchall()
+            for r in rows:
+                conn.execute(
+                    "UPDATE reference_docs SET title = ? WHERE id = ?",
+                    (clean_new, int(r["id"])),
+                )
+                updated_ids.append(int(r["id"]))
+        return updated_ids
 
     def update_reference_doc_type_by_pattern(
         self,

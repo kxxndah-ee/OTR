@@ -685,9 +685,9 @@ a.otr-top-billing-btn:hover {
     .st-key-otr_sticky_dock {
         position: fixed !important;
         top: 4.85rem !important;
-        right: 1.2rem !important;
-        width: 308px !important;
-        max-height: calc(100vh - 8.2rem) !important;
+        right: 1.0rem !important;
+        width: 324px !important;
+        max-height: calc(100vh - 6.8rem) !important;
         overflow-y: auto !important;
         z-index: 90 !important;
         padding: 0.25rem 0.3rem !important;
@@ -696,10 +696,10 @@ a.otr-top-billing-btn:hover {
     }
 }
 
-@media (min-width: 1180px) and (max-width: 1380px) {
+@media (min-width: 1180px) and (max-width: 1400px) {
     .st-key-otr_sticky_dock {
-        width: 262px !important;
-        right: 0.65rem !important;
+        width: 275px !important;
+        right: 0.55rem !important;
     }
 }
 
@@ -769,7 +769,7 @@ a.otr-top-billing-btn:hover {
     color: #1E293B !important;
     font-size: 0.88rem !important;
     line-height: 21px !important;
-    min-height: 110px !important;
+    min-height: 124px !important;
     padding: 8px 10px !important;
 }
 

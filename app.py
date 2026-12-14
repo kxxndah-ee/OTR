@@ -950,7 +950,7 @@ def render_accumulated_history_table(
 
     # 10건 초과 시 화살표(< / >) 페이지네이션
     if total_pages > 1:
-        p_prev, p_info, p_next = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
+        p_prev, p_info, p_next = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
         with p_prev:
             if st.button(
                 "<",
@@ -1065,7 +1065,7 @@ def render_floating_sticky_notes() -> None:
             scolor = sn["color"] if sn["color"] in _STICKY_COLOR_LABELS else "yellow"
             with st.container(key=f"otr_sticky_card_{scolor}_{sid}"):
                 st.markdown(
-                    f"<div class='otr-sticky-autosave-top'>자동 저장 · {_html_mod.escape(sn['updated_at'][5:16])}</div>",
+                    f"<div class='otr-sticky-autosave-top'>{_html_mod.escape(sn['updated_at'][5:16])}</div>",
                     unsafe_allow_html=True,
                 )
                 sc_top1, sc_top2, sc_top3, sc_top4 = st.columns([1.65, 0.7, 0.7, 0.7], vertical_alignment="center")
@@ -3332,7 +3332,7 @@ with tab_search:
             up_slice = docs_subset[up_start : up_start + up_page_size]
 
             with st.container(border=True):
-                _up_col_spec = [0.38, 0.92, 0.76, 0.70, 0.92, 2.42, 0.50, 0.50, 0.50]
+                _up_col_spec = [0.58, 0.92, 0.74, 0.68, 0.92, 2.26, 0.50, 0.50, 0.50]
                 th1, th2, th3, th4, th5, th6, th7, th8, th9 = st.columns(_up_col_spec, vertical_alignment="center")
                 th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                 th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
@@ -3340,9 +3340,9 @@ with tab_search:
                 th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
                 th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>업로드</div>", unsafe_allow_html=True)
                 th6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-                th7.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>열기</div>", unsafe_allow_html=True)
-                th8.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>저장</div>", unsafe_allow_html=True)
-                th9.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>수정</div>", unsafe_allow_html=True)
+                th7.markdown("", unsafe_allow_html=True)
+                th8.markdown("", unsafe_allow_html=True)
+                th9.markdown("", unsafe_allow_html=True)
                 for idx_u, rd in enumerate(up_slice):
                     row_no_u = up_total - (up_start + idx_u)
                     rd_rel = extract_document_release_date(
@@ -3353,7 +3353,7 @@ with tab_search:
                     rd_title_clean = str(rd.get("title") or "").strip()
                     r1, r2, r3, r4, r5, r6, r7, r8, r9 = st.columns(_up_col_spec, vertical_alignment="center")
                     r1.markdown(
-                        f"<div style='text-align:center;font-size:0.88rem;'>{row_no_u}</div>",
+                        f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_u}</div>",
                         unsafe_allow_html=True,
                     )
                     r2.markdown(
@@ -3409,7 +3409,7 @@ with tab_search:
                         open_ref_doc_edit_dialog(rd)
 
             if up_total_pages > 1:
-                up_p1, up_p2, up_p3 = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
+                up_p1, up_p2, up_p3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
                 with up_p1:
                     if st.button("<", key=f"tab5_up_prev_{scope_prefix}_{tab_slug}", disabled=(up_cur_page <= 1), use_container_width=True):
                         st.session_state[page_state_key] = max(1, up_cur_page - 1)
@@ -3614,51 +3614,8 @@ with tab_search:
     elif ds_scope == "업로드 자료":
         _render_uploaded_files_section(_filter_ref_docs("전체"), "refscope")
 
-    # (6) 아카이브 검색 및 관리
+    # (6) 아카이브 검색 및 관리 (수동 등록은 [6. 업로드 및 Q&A]로 이동)
     elif ds_scope == "아카이브":
-        with st.expander("AI 없이 수동 Q&A 직접 등록", expanded=False):
-            with st.form("manual_qa_create_form", clear_on_submit=True):
-                m_query = st.text_area("이슈 / 기자 질의 *", height="content")
-                mc1, mc2, mc3 = st.columns(3)
-                with mc1:
-                    m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag")
-                with mc2:
-                    m_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=1, key="m_tone")
-                with mc3:
-                    m_status = st.selectbox("상태", ARCHIVE_STATUSES, index=1, key="m_status")
-                m_basic = st.text_area("1. 기본형 코멘트 *", height="content")
-                m_short = st.text_area("2. 축약형 (단신·인용용)", height="content")
-                m_risk = st.text_area("3. 리스크 방어형", height="content")
-                m_check = st.text_area("4. 리스크 관리 체크포인트", height="content")
-                m_cite = st.text_area("5. 인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
-                m_memo = st.text_input("내부 메모")
-                m_pin = st.checkbox("상단 고정(Pin)", value=False)
-                m_submit = st.form_submit_button("수동 Q&A 암호화 등록", type="primary", use_container_width=True)
-
-            if m_submit:
-                if not m_query.strip() or not m_basic.strip():
-                    st.error("이슈와 1. 기본형 코멘트는 필수 입력 항목입니다.")
-                else:
-                    aid = db.add_qa_archive(
-                        crypto,
-                        query=m_query.strip(),
-                        issue_tag=m_tag,
-                        tone=m_tone,
-                        status=m_status,
-                        basic_comment=m_basic.strip(),
-                        short_comment=m_short.strip(),
-                        risk_comment=m_risk.strip(),
-                        checkpoints=m_check.strip(),
-                        citations=m_cite.strip(),
-                        followup_qa="",
-                        memo=m_memo.strip(),
-                        is_pinned=m_pin,
-                        author_role=current_role,
-                    )
-                    sync_vault_after_mutation(f"manual add archive #{aid}")
-                    st.success(f"수동 Q&A(#{aid})가 아카이브에 등록되었습니다.")
-                    st.rerun()
-
         fc1, fc2, fc3 = st.columns(3)
         with fc1:
             f_tag = st.selectbox("이슈 태그", ["전체"] + ISSUE_TAGS, key="tab2_f_tag")
@@ -4111,6 +4068,68 @@ with tab_db:
             with st.expander(f"방금 분석한 업로드 자료 브리핑 · 예상 Q&A: {last_up_brief.get('report_nm', '')}", expanded=True):
                 render_briefing_block(last_up_brief, source_url="", key_prefix=f"latest_up_{last_up_key}")
 
+    with st.expander("아카이브 수동 Q&A 직접 등록", expanded=False):
+        with st.form("manual_qa_create_form", clear_on_submit=True):
+            m_query = st.text_area("이슈 / 기자 질의 *", height="content")
+            mc1, mc2, mc3 = st.columns(3)
+            with mc1:
+                m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag")
+            with mc2:
+                m_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=1, key="m_tone")
+            with mc3:
+                m_status = st.selectbox("상태", ARCHIVE_STATUSES, index=1, key="m_status")
+            m_basic = st.text_area("1. 기본형 코멘트 *", height="content")
+            m_short = st.text_area("2. 축약형 (단신·인용용)", height="content")
+            m_risk = st.text_area("3. 리스크 방어형", height="content")
+            m_check = st.text_area("4. 리스크 관리 체크포인트", height="content")
+            m_cite = st.text_area("5. 인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
+            m_memo = st.text_input("내부 메모")
+            m_pin = st.checkbox("상단 고정(Pin)", value=False)
+            m_submit = st.form_submit_button("수동 Q&A 암호화 등록", type="primary", use_container_width=True)
+
+        if m_submit:
+            if not m_query.strip() or not m_basic.strip():
+                st.error("이슈와 1. 기본형 코멘트는 필수 입력 항목입니다.")
+            else:
+                aid = db.add_qa_archive(
+                    crypto,
+                    query=m_query.strip(),
+                    issue_tag=m_tag,
+                    tone=m_tone,
+                    status=m_status,
+                    basic_comment=m_basic.strip(),
+                    short_comment=m_short.strip(),
+                    risk_comment=m_risk.strip(),
+                    checkpoints=m_check.strip(),
+                    citations=m_cite.strip(),
+                    followup_qa="",
+                    memo=m_memo.strip(),
+                    is_pinned=m_pin,
+                    author_role=current_role,
+                )
+                _mc_title, _mc_body = _build_comment_ref_doc_entry(
+                    query_text=m_query.strip(),
+                    issue_tag=m_tag,
+                    tone=m_tone,
+                    basic_comment=m_basic.strip(),
+                    short_comment=m_short.strip(),
+                    risk_comment=m_risk.strip(),
+                    checkpoints=m_check.strip(),
+                    citations=m_cite.strip(),
+                    created_date=today_kst_iso,
+                )
+                db.add_reference_doc(
+                    crypto,
+                    title=_mc_title,
+                    doc_type="코멘트",
+                    filename=f"comment_archive_{aid}.txt",
+                    content=_mc_body,
+                    uploaded_by=current_role,
+                )
+                sync_vault_after_mutation(f"manual add archive #{aid}")
+                st.success(f"수동 Q&A(#{aid})가 아카이브 및 파일 리스트에 등록되었습니다.")
+                st.rerun()
+
     st.divider()
 
     # 6-3) Open Dart 이슈 브리핑 및 예상 Q&A (10줄 표 · 화살표 페이지네이션)
@@ -4214,14 +4233,14 @@ with tab_db:
         st.info("조건에 일치하는 공시가 없습니다.")
     else:
         with st.container(border=True):
-            _dart_col_spec = [0.46, 0.96, 0.86, 2.85, 0.54, 1.18]
+            _dart_col_spec = [0.64, 0.96, 0.84, 2.69, 0.54, 1.18]
             dh1, dh2, dh3, dh4, dh5, dh6 = st.columns(_dart_col_spec, vertical_alignment="center")
             dh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
             dh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>접수일</div>", unsafe_allow_html=True)
             dh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>유형</div>", unsafe_allow_html=True)
             dh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>공시명</div>", unsafe_allow_html=True)
-            dh5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>원문</div>", unsafe_allow_html=True)
-            dh6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>Q&A</div>", unsafe_allow_html=True)
+            dh5.markdown("", unsafe_allow_html=True)
+            dh6.markdown("", unsafe_allow_html=True)
 
             for idx_d, d in enumerate(disclosures):
                 rno = d["rcept_no"]
@@ -4246,7 +4265,7 @@ with tab_db:
 
                 dr1, dr2, dr3, dr4, dr5, dr6 = st.columns(_dart_col_spec, vertical_alignment="center")
                 dr1.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;'>{row_no_d}</div>",
+                    f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_d}</div>",
                     unsafe_allow_html=True,
                 )
                 dr2.markdown(
@@ -4308,7 +4327,7 @@ with tab_db:
                             st.error(f"공시 브리핑 생성 오류: {exc}")
 
         if dart_total_pages > 1:
-            dp1, dp2, dp3 = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
+            dp1, dp2, dp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
             with dp1:
                 if st.button("<", key="tab6_dart_prev", disabled=(dart_cur_page <= 1), use_container_width=True):
                     st.session_state["tab6_dart_page"] = max(1, dart_cur_page - 1)
@@ -4890,7 +4909,7 @@ with tab_memo:
                     render_copy_button(mm["content"], label="메모 내용 복사", key=f"tab9_cp_{mid}")
 
         if m_total_pages > 1:
-            mp1, mp2, mp3 = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
+            mp1, mp2, mp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
             with mp1:
                 if st.button("<", key="tab9_memo_prev", disabled=(m_cur_page <= 1), use_container_width=True):
                     st.session_state["tab9_memo_page"] = max(1, m_cur_page - 1)

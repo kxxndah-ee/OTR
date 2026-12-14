@@ -101,6 +101,7 @@ header[data-testid="stHeader"] [role="button"] div {
     align-items: center !important;
     justify-content: space-between !important;
     flex-wrap: nowrap !important;
+    gap: 0.5rem !important;
     margin: 0 !important;
     padding: 0 !important;
 }
@@ -119,9 +120,121 @@ header[data-testid="stHeader"] [role="button"] div {
     flex: 1 1 auto !important;
 }
 
-.st-key-otr_top_banner [data-testid="stColumn"]:last-child {
+.st-key-otr_top_banner [data-testid="stColumn"]:not(:first-child) {
     flex: 0 0 auto !important;
     width: auto !important;
+}
+
+/* 상단 바 우측(관리자 왼쪽) 월 API 예산 칩 + AI Studio 결제·크레딧 링크 */
+.otr-top-budget-wrap {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 0.45rem !important;
+    flex-wrap: nowrap !important;
+    white-space: nowrap !important;
+    pointer-events: auto !important;
+}
+
+.otr-top-budget-chip {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0.45rem !important;
+    height: 32px !important;
+    padding: 0 0.72rem !important;
+    background: #F8FAFC !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 999px !important;
+    font-size: 0.75rem !important;
+    color: #0F172A !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+    white-space: nowrap !important;
+}
+
+.otr-top-budget-label {
+    font-weight: 700 !important;
+    color: #0F2942 !important;
+}
+
+.otr-top-budget-month {
+    font-weight: 500 !important;
+    color: #64748B !important;
+}
+
+.otr-top-budget-bar {
+    display: inline-block !important;
+    width: 44px !important;
+    height: 6px !important;
+    background: #E2E8F0 !important;
+    border-radius: 999px !important;
+    overflow: hidden !important;
+    vertical-align: middle !important;
+}
+
+.otr-top-budget-fill {
+    display: block !important;
+    height: 100% !important;
+    border-radius: 999px !important;
+}
+
+.otr-top-budget-val {
+    font-weight: 700 !important;
+    font-variant-numeric: tabular-nums !important;
+}
+
+.otr-top-budget-rem {
+    font-size: 0.72rem !important;
+    color: #475569 !important;
+    border-left: 1px solid #CBD5E1 !important;
+    padding-left: 0.45rem !important;
+    font-variant-numeric: tabular-nums !important;
+}
+
+a.otr-top-billing-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 32px !important;
+    padding: 0 0.75rem !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 999px !important;
+    color: #0F2942 !important;
+    font-size: 0.75rem !important;
+    font-weight: 600 !important;
+    text-decoration: none !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+    white-space: nowrap !important;
+    pointer-events: auto !important;
+    transition: all 0.15s ease !important;
+}
+
+a.otr-top-billing-btn:hover {
+    background: #F1F5F9 !important;
+    border-color: #1B4F72 !important;
+    color: #1B4F72 !important;
+}
+
+@media (max-width: 1180px) {
+    .otr-top-budget-month,
+    .otr-top-budget-rem,
+    .otr-top-budget-bar {
+        display: none !important;
+    }
+}
+
+@media (max-width: 880px) {
+    a.otr-top-billing-btn {
+        display: none !important;
+    }
+}
+
+@media (max-width: 680px) {
+    .otr-top-budget-wrap {
+        display: none !important;
+    }
 }
 
 .otr-brand-title {

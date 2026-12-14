@@ -12,7 +12,7 @@ import html
 import io
 import json
 import re
-from typing import Any
+from typing import Any, Optional
 
 import pandas as pd
 import streamlit as st
@@ -20,6 +20,8 @@ import streamlit.components.v1 as components
 
 from config import APP_NAME, APP_TAGLINE, ASSETS_DIR
 from cost_tracker import BudgetStatus
+
+_TOP_HEADER_BUDGET_ENABLED = True
 
 
 def inject_responsive_css() -> None:
@@ -33,20 +35,62 @@ def render_top_header_with_admin_button(
     company_name: str,
     stock_code: str,
     admin_open: bool,
+    budget_status: Optional[BudgetStatus] = None,
 ) -> bool:
     """
-    상단 네이비 헤더 안에 좌측 OTR 브랜드, 우측에 반투명 pill 모양의 [관리자] 버튼만 간결히 배치합니다.
+    상단 고정 헤더 안에 좌측 OTR 브랜드, 우측(Share 왼쪽)에 월 API 예산 게이지·AI Studio 결제/크레딧 버튼·[관리자] 버튼을 한 줄로 배치합니다.
     """
     _ = (company_name, stock_code)
     clicked = False
 
     with st.container(key="otr_top_banner"):
-        col_left, col_right = st.columns([3.0, 1.0], vertical_alignment="center")
+        if budget_status is not None:
+            col_left, col_budget, col_right = st.columns([2.2, 2.4, 0.7], vertical_alignment="center")
+        else:
+            col_left, col_right = st.columns([3.0, 1.0], vertical_alignment="center")
+            col_budget = None
+
         with col_left:
             st.markdown(
                 f'<div class="otr-brand-title"><span>{html.escape(APP_NAME)}</span></div>',
                 unsafe_allow_html=True,
             )
+
+        if col_budget is not None and budget_status is not None:
+            pct = min(100.0, max(0.0, float(budget_status.usage_pct)))
+            if budget_status.is_hard_capped:
+                color = "#DC2626"
+                state_text = "하드캡 잠금"
+            elif budget_status.used_usd >= 7.5:
+                color = "#D97706"
+                state_text = "예산 주의"
+            else:
+                color = "#0D9488"
+                state_text = "정상 운영 중"
+            if budget_status.is_override_active:
+                state_text = f"한시 해제 ~{budget_status.override_until[5:16]}"
+
+            tooltip = html.escape(
+                f"월 API 예산 ({budget_status.month_key}) · {state_text} · "
+                f"사용 ${budget_status.used_usd:.3f} / ${budget_status.budget_usd:.2f} · "
+                f"잔여 ${budget_status.remaining_usd:.3f}"
+            )
+            with col_budget:
+                st.markdown(
+                    f"""
+                    <div class="otr-top-budget-wrap">
+                        <div class="otr-top-budget-chip" title="{tooltip}">
+                            <span class="otr-top-budget-label">월 API 예산 <span class="otr-top-budget-month">({html.escape(budget_status.month_key)})</span></span>
+                            <span class="otr-top-budget-bar"><span class="otr-top-budget-fill" style="width:{pct:.1f}%;background:{color};"></span></span>
+                            <span class="otr-top-budget-val" style="color:{color};">${budget_status.used_usd:.3f} / ${budget_status.budget_usd:.2f}</span>
+                            <span class="otr-top-budget-rem">잔여 ${budget_status.remaining_usd:.3f}</span>
+                        </div>
+                        <a class="otr-top-billing-btn" href="https://aistudio.google.com/billing" target="_blank" rel="noopener noreferrer">AI Studio 결제·크레딧 확인</a>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
         with col_right:
             btn_label = "업무 화면" if admin_open else "관리자"
             clicked = st.button(btn_label, key="otr_header_admin_toggle", use_container_width=True)

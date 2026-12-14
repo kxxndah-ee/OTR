@@ -104,7 +104,7 @@ if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
     _media_study_mod = importlib.reload(_media_study_mod)
 if not hasattr(_doc_parser_mod, "_extract_hwp_text"):
     _doc_parser_mod = importlib.reload(_doc_parser_mod)
-if not hasattr(_ui_components_mod, "format_body_paragraphs"):
+if not hasattr(_ui_components_mod, "format_body_paragraphs") or not hasattr(_ui_components_mod, "_TOP_HEADER_BUDGET_ENABLED"):
     _ui_components_mod = importlib.reload(_ui_components_mod)
 
 from auth import logout_user, render_admin_reauth_gate, require_auth
@@ -756,13 +756,6 @@ with st.sidebar:
     st.markdown(f"### {APP_NAME}")
     st.caption(f"{company_name} ({stock_code})")
 
-    render_budget_gauge(budget_status, compact=True)
-    st.link_button(
-        "AI Studio 결제·크레딧 확인",
-        "https://aistudio.google.com/billing",
-        use_container_width=True,
-    )
-
     st.markdown("**현재 AI 모델 구성**")
     st.caption(f"- Flash: `{flash_model_id}`\n- Pro: `{pro_model_id}`")
 
@@ -779,10 +772,15 @@ with st.sidebar:
 
 
 # ======================================================================
-# 5) 상단 브랜드 헤더 & 코오롱글로벌(003070) 옆 [관리자] 버튼
+# 5) 상단 고정 헤더 (OTR 브랜드 · 월 API 예산 · AI Studio 결제/크레딧 · [관리자] 버튼)
 # ======================================================================
 admin_open = bool(st.session_state.get("show_admin_panel", False))
-if render_top_header_with_admin_button(company_name, stock_code, admin_open):
+if render_top_header_with_admin_button(
+    company_name,
+    stock_code,
+    admin_open,
+    budget_status=budget_status,
+):
     st.session_state["show_admin_panel"] = not admin_open
     st.rerun()
 
@@ -1273,6 +1271,32 @@ with tab_comment:
             "기존 아카이브 검색은 계속 이용 가능하며, 잠금 해제는 상단 [관리자] 버튼에서 가능합니다."
         )
 
+    c1_url_col, c1_fetch_col = st.columns([3.2, 1.2])
+    with c1_url_col:
+        tab1_article_url = st.text_input(
+            "기사 링크(URL)",
+            key="tab1_article_url_input",
+        )
+    with c1_fetch_col:
+        st.markdown("<div style='height:1.7rem;'></div>", unsafe_allow_html=True)
+        if st.button("기사 불러오기", use_container_width=True, key="tab1_fetch_article_btn"):
+            with st.spinner("기사 제목 및 본문을 불러오는 중..."):
+                c1_art = fetch_article_from_url(tab1_article_url)
+            if c1_art.ok:
+                fetched_block = f"[기사 제목] {c1_art.title}\n[기사 링크] {c1_art.url}\n\n{c1_art.body[:2500]}"
+                prev_q = str(st.session_state.get("tab1_query_input", "") or "").strip()
+                if prev_q and not prev_q.startswith("[기사 제목]"):
+                    st.session_state["tab1_query_input"] = f"{prev_q}\n\n{fetched_block}"
+                else:
+                    st.session_state["tab1_query_input"] = fetched_block
+                st.success(f"기사 불러오기 완료 ({c1_art.media})")
+                st.rerun()
+            else:
+                if c1_art.title:
+                    fetched_partial = f"[기사 제목] {c1_art.title}\n[기사 링크] {c1_art.url}\n\n{c1_art.body}"
+                    st.session_state["tab1_query_input"] = fetched_partial
+                st.warning(c1_art.message)
+
     query_text = st.text_area(
         "이슈",
         height="content",
@@ -1439,7 +1463,7 @@ with tab_comment:
             with st.expander("선별된 컨텍스트 요약 확인", expanded=False):
                 st.text(preview_bundle.formatted_context)
 
-    generate_disabled = budget_status.is_hard_capped or not query_text.strip()
+    generate_disabled = budget_status.is_hard_capped or not (query_text.strip() or tab1_article_url.strip())
     if st.button(
         "작성",
         type="primary",
@@ -1459,9 +1483,26 @@ with tab_comment:
                 )
             try:
                 with st.status("OTR 2단계 선별 조회 및 코멘트 작성 진행 중...", expanded=True) as status_box:
+                    effective_query_text = query_text.strip()
+                    if tab1_article_url.strip() and tab1_article_url.strip() not in effective_query_text:
+                        st.write("기사 링크 본문을 자동으로 불러오는 중...")
+                        _auto_art = fetch_article_from_url(tab1_article_url.strip())
+                        if _auto_art.ok:
+                            _auto_blk = f"[기사 제목] {_auto_art.title}\n[기사 링크] {_auto_art.url}\n\n{_auto_art.body[:2500]}"
+                            effective_query_text = (
+                                f"{effective_query_text}\n\n{_auto_blk}" if effective_query_text else _auto_blk
+                            )
+                        else:
+                            _url_note = f"[기사 링크] {tab1_article_url.strip()}"
+                            if _auto_art.title:
+                                _url_note = f"[기사 제목] {_auto_art.title}\n{_url_note}"
+                            effective_query_text = (
+                                f"{effective_query_text}\n\n{_url_note}" if effective_query_text else _url_note
+                            )
+
                     st.write(f"1단계: Flash 모델(`{flash_model_id}`)로 검색 키워드·기간·리스크 분석 중...")
                     analysis, flash_cost = pr_engine.analyze_query_with_flash(
-                        query=query_text.strip(),
+                        query=effective_query_text,
                         issue_tag=selected_tag,
                         tone=selected_tone,
                         actor_role=current_role,
@@ -1472,7 +1513,7 @@ with tab_comment:
                         db,
                         crypto,
                         stock_code=stock_code,
-                        query=query_text.strip(),
+                        query=effective_query_text,
                         issue_tag=selected_tag,
                         analysis=analysis,
                         decrypted_archives=all_archives,
@@ -1493,7 +1534,7 @@ with tab_comment:
                             db,
                             crypto,
                             stock_code=stock_code,
-                            query=query_text.strip(),
+                            query=effective_query_text,
                             issue_tag=selected_tag,
                             analysis=analysis,
                             decrypted_archives=all_archives,
@@ -1508,7 +1549,7 @@ with tab_comment:
                     st.write(f"3단계: Pro 모델(`{pro_model_id}`)로 3종 코멘트·리스크 체크포인트·출처 작성 중...")
                     guidelines = db.get_guidelines(crypto)
                     gen_result, pro_meta = pr_engine.generate_pr_comments(
-                        query=query_text.strip(),
+                        query=effective_query_text,
                         issue_tag=selected_tag,
                         tone=selected_tone,
                         context_bundle=ctx_bundle,
@@ -1526,7 +1567,7 @@ with tab_comment:
                     )
                     saved_aid = db.add_qa_archive(
                         crypto,
-                        query=query_text.strip(),
+                        query=effective_query_text,
                         issue_tag=selected_tag,
                         tone=selected_tone,
                         status="검토 초안",
@@ -1550,7 +1591,7 @@ with tab_comment:
 
                 st.session_state["tab1_last_generation"] = {
                     "saved_archive_id": saved_aid,
-                    "query": query_text.strip(),
+                    "query": effective_query_text,
                     "tone": selected_tone,
                     "issue_tag": selected_tag,
                     "result": gen_result,

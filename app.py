@@ -86,8 +86,10 @@ if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
 if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon" or not hasattr(_config_mod, "DEFAULT_GUIDE_QA"):
     _config_mod = importlib.reload(_config_mod)
-if not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines") or not hasattr(
-    _database_mod.OTRDatabase, "update_reference_doc_type"
+if (
+    not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines")
+    or not hasattr(_database_mod.OTRDatabase, "update_reference_doc_type")
+    or "limit" not in _database_mod.OTRDatabase.list_reference_docs.__code__.co_varnames
 ):
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
@@ -319,6 +321,24 @@ if db.get_setting("fix_2020_ir_doctype_20261214", "") != "1":
         )
         if st.session_state.get("_vault_pull_ok", True):
             vault_sync.auto_push_if_enabled(f"update 2020 IR ref_doc type ({len(fixed_ir_ids)} docs)")
+
+# 2026년 3분기 실적자료 업로드 유형을 'IR 자료'로 1회 자동 보정
+if db.get_setting("fix_2026_3q_ir_doctype_20261214", "") != "1":
+    fixed_26q3_ids = db.update_reference_doc_type_by_pattern(
+        year_tokens=["2026", "26년", "26_"],
+        doc_token_regex=r"(?:3분기|3q|실적)",
+        new_doc_type="IR 자료",
+    )
+    db.set_setting("fix_2026_3q_ir_doctype_20261214", "1")
+    if fixed_26q3_ids:
+        db.log_audit(
+            event_type="REF_DOC_TYPE_UPDATED",
+            actor_role="system",
+            success=True,
+            detail=f"2026년 3분기 실적자료 {len(fixed_26q3_ids)}건(ID: {fixed_26q3_ids}) 유형을 'IR 자료'로 변경",
+        )
+        if st.session_state.get("_vault_pull_ok", True):
+            vault_sync.auto_push_if_enabled(f"update 2026 3Q IR ref_doc type ({len(fixed_26q3_ids)} docs)")
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
@@ -3294,31 +3314,54 @@ with tab_db:
         "기타",
     ]
 
-    with st.form("direct_data_upload_form", clear_on_submit=True):
+    _up_ver = int(st.session_state.get("tab6_upload_form_ver", 0))
+    with st.container(border=True):
         du_c1, du_c2 = st.columns([2, 1])
         with du_c1:
-            du_title = st.text_input("제목")
+            du_title = st.text_input("제목", key=f"tab6_du_title_{_up_ver}")
         with du_c2:
-            du_type = st.selectbox("유형", upload_doc_types)
+            du_type = st.selectbox("유형", upload_doc_types, key=f"tab6_du_type_{_up_ver}")
         du_files = st.file_uploader(
             "파일 업로드 — 여러 파일 일괄 선택 가능 (HWP, HWPX, PDF, DOCX, TXT, MD, CSV, XLSX)",
             type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
             accept_multiple_files=True,
+            key=f"tab6_du_files_{_up_ver}",
         )
-        du_pasted = st.text_area("내용(파일 미첨부시)", height="content")
+        du_pasted = st.text_area("내용(파일 미첨부시)", height="content", key=f"tab6_du_pasted_{_up_ver}")
         du_auto_brief = st.checkbox(
             "예상 Q&A 작성 (단일 파일 업로드 시 실행)",
             value=True,
             disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+            key=f"tab6_du_auto_brief_{_up_ver}",
         )
-        du_submit = st.form_submit_button("실행", type="primary", use_container_width=True)
+        du_btn_slot = st.empty()
+        du_submit = du_btn_slot.button(
+            "실행",
+            type="primary",
+            use_container_width=True,
+            key=f"tab6_du_submit_{_up_ver}",
+        )
 
     if du_submit:
         uploaded_list = list(du_files) if du_files else []
         if not uploaded_list and not du_pasted.strip():
             st.error("파일을 선택하거나 텍스트를 직접 입력하세요.")
         else:
+            _up_prog_seq = [0]
+
+            def _set_upload_progress(pct: int) -> None:
+                _up_prog_seq[0] += 1
+                clamped = max(0, min(100, int(pct)))
+                du_btn_slot.button(
+                    f"실행중...({clamped}%)",
+                    type="primary",
+                    use_container_width=True,
+                    disabled=True,
+                    key=f"tab6_du_busy_{_up_ver}_{_up_prog_seq[0]}_{clamped}",
+                )
+
             try:
+                _set_upload_progress(0)
                 existing_refs = db.list_reference_docs(crypto, include_content=False)
                 existing_sigs = {
                     (str(r.get("filename", "")), int(r.get("char_count", 0))) for r in existing_refs
@@ -3329,29 +3372,33 @@ with tab_db:
                     saved_cnt = 0
                     skipped_cnt = 0
                     failed_msgs: list[str] = []
-                    for uf in uploaded_list:
+                    total_files = len(uploaded_list)
+                    for idx_uf, uf in enumerate(uploaded_list, start=1):
                         try:
                             extracted_i = extract_text_from_bytes(uf.name, uf.getvalue())
                             if (uf.name, len(extracted_i)) in existing_sigs:
                                 skipped_cnt += 1
-                                continue
-                            clean_stem = Path(uf.name).stem
-                            title_i = f"{du_title.strip()} - {clean_stem}" if du_title.strip() else clean_stem
-                            db.add_reference_doc(
-                                crypto,
-                                title=title_i,
-                                doc_type=du_type,
-                                filename=uf.name,
-                                content=extracted_i,
-                                uploaded_by=current_role,
-                            )
-                            existing_sigs.add((uf.name, len(extracted_i)))
-                            saved_cnt += 1
+                            else:
+                                clean_stem = Path(uf.name).stem
+                                title_i = f"{du_title.strip()} - {clean_stem}" if du_title.strip() else clean_stem
+                                db.add_reference_doc(
+                                    crypto,
+                                    title=title_i,
+                                    doc_type=du_type,
+                                    filename=uf.name,
+                                    content=extracted_i,
+                                    uploaded_by=current_role,
+                                )
+                                existing_sigs.add((uf.name, len(extracted_i)))
+                                saved_cnt += 1
                         except Exception as item_exc:
                             failed_msgs.append(f"{uf.name}: {item_exc}")
+                        _set_upload_progress(10 + int(75 * idx_uf / total_files))
 
+                    _set_upload_progress(90)
                     if saved_cnt > 0:
                         sync_vault_after_mutation(f"bulk upload {saved_cnt} ref_docs")
+                    _set_upload_progress(100)
                     msg_parts = [f"총 {saved_cnt}건 암호화 DB 구축 완료"]
                     if skipped_cnt:
                         msg_parts.append(f"중복 건너뜀 {skipped_cnt}건")
@@ -3364,8 +3411,10 @@ with tab_db:
                         st.session_state["last_bulk_upload_errors"] = failed_msgs
                     else:
                         st.session_state.pop("last_bulk_upload_errors", None)
+                    st.session_state["tab6_upload_form_ver"] = _up_ver + 1
                     st.rerun()
                 else:
+                    _set_upload_progress(20)
                     if len(uploaded_list) == 1:
                         uf0 = uploaded_list[0]
                         extracted = extract_text_from_bytes(uf0.name, uf0.getvalue())
@@ -3377,6 +3426,7 @@ with tab_db:
                         default_title = fname
 
                     final_title = du_title.strip() or default_title
+                    _set_upload_progress(45)
                     doc_id = db.add_reference_doc(
                         crypto,
                         title=final_title,
@@ -3385,26 +3435,30 @@ with tab_db:
                         content=extracted,
                         uploaded_by=current_role,
                     )
+                    _set_upload_progress(60)
                     sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
-                    st.success(f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료.")
 
+                    notice_msg = f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료."
                     if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
-                        with st.spinner("업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 검색 및 4대 매체 타사 유사 이슈 비교·예상 Q&A 작성 중..."):
-                            _, br_meta = run_briefing_for_item(
-                                item_key=f"upload:{doc_id}",
-                                report_nm=f"[업로드 자료] {final_title}",
-                                rcept_dt=today_kst_yyyymmdd,
-                                pblntf_ty=du_type,
-                                watch_reason="신규 업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 분석 및 4대 매체 타사 유사 이슈 비교",
-                                dart_url="",
-                                excerpt_text=extracted[:7500],
-                            )
-                        st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
-                        st.success(
-                            f"네이버뉴스 동일 키워드·이슈 {br_meta.get('naver_count', 0)}건 · "
-                            f"4대 매체 타사 유사 이슈 {br_meta.get('peer_count', 0)}건 대조 · "
-                            f"사전 쟁점 분석 및 예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
+                        _set_upload_progress(75)
+                        _, br_meta = run_briefing_for_item(
+                            item_key=f"upload:{doc_id}",
+                            report_nm=f"[업로드 자료] {final_title}",
+                            rcept_dt=today_kst_yyyymmdd,
+                            pblntf_ty=du_type,
+                            watch_reason="신규 업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 분석 및 4대 매체 타사 유사 이슈 비교",
+                            dart_url="",
+                            excerpt_text=extracted[:7500],
                         )
+                        st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
+                        notice_msg += (
+                            f" 네이버뉴스 {br_meta.get('naver_count', 0)}건 · "
+                            f"4대 매체 {br_meta.get('peer_count', 0)}건 대조 · "
+                            f"예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
+                        )
+                    _set_upload_progress(100)
+                    st.session_state["last_bulk_upload_notice"] = notice_msg
+                    st.session_state["tab6_upload_form_ver"] = _up_ver + 1
                     st.rerun()
             except BudgetHardCapError as exc:
                 st.error(str(exc))
@@ -3438,28 +3492,54 @@ with tab_db:
         up_slice = ref_docs[up_start : up_start + up_page_size]
 
         with st.container(border=True):
-            th1, th2, th3, th4, th5, th6 = st.columns([0.45, 1.15, 0.95, 1.1, 2.5, 0.95])
-            th1.markdown("**No**")
-            th2.markdown("**배포·기준일**")
-            th3.markdown("**배포 매체**")
-            th4.markdown("**업로드 날짜**")
-            th5.markdown("**제목**")
-            th6.markdown("**다운로드**")
+            _up_col_spec = [0.42, 1.02, 0.88, 0.84, 1.02, 2.45, 1.08]
+            th1, th2, th3, th4, th5, th6, th7 = st.columns(_up_col_spec, vertical_alignment="center")
+            th1.markdown("<div style='text-align:center;font-weight:700;'>No</div>", unsafe_allow_html=True)
+            th2.markdown("<div style='text-align:center;font-weight:700;'>배포·기준일</div>", unsafe_allow_html=True)
+            th3.markdown("<div style='text-align:center;font-weight:700;'>분류</div>", unsafe_allow_html=True)
+            th4.markdown("<div style='text-align:center;font-weight:700;'>배포 매체</div>", unsafe_allow_html=True)
+            th5.markdown("<div style='text-align:center;font-weight:700;'>업로드 날짜</div>", unsafe_allow_html=True)
+            th6.markdown("<div style='text-align:center;font-weight:700;'>제목</div>", unsafe_allow_html=True)
+            th7.markdown("<div style='text-align:center;font-weight:700;'>다운로드</div>", unsafe_allow_html=True)
             for idx_u, rd in enumerate(up_slice):
                 row_no_u = up_total - (up_start + idx_u)
                 rd_rel = extract_document_release_date(
                     rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
                 )
                 rd_outlet = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
-                r1, r2, r3, r4, r5, r6 = st.columns([0.45, 1.15, 0.95, 1.1, 2.5, 0.95], vertical_alignment="center")
-                r1.write(str(row_no_u))
-                r2.write(rd_rel or "-")
-                r3.write(rd_outlet or "-")
-                r4.write(str(rd.get("uploaded_at", ""))[:10])
-                r5.write(f"[{rd.get('doc_type', '')}] {rd.get('title', '')}")
+                rd_type_clean = str(rd.get("doc_type") or "").strip().strip("[]")
+                rd_title_clean = str(rd.get("title") or "").strip()
+                r1, r2, r3, r4, r5, r6, r7 = st.columns(_up_col_spec, vertical_alignment="center")
+                r1.markdown(
+                    f"<div style='text-align:center;font-size:0.88rem;'>{row_no_u}</div>",
+                    unsafe_allow_html=True,
+                )
+                r2.markdown(
+                    f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_rel else '#94A3B8'};'>"
+                    f"{_html_mod.escape(rd_rel) if rd_rel else '-'}</div>",
+                    unsafe_allow_html=True,
+                )
+                r3.markdown(
+                    f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;'>"
+                    f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
+                    unsafe_allow_html=True,
+                )
+                r4.markdown(
+                    f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};'>"
+                    f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
+                    unsafe_allow_html=True,
+                )
+                r5.markdown(
+                    f"<div style='text-align:center;font-size:0.86rem;'>{_html_mod.escape(str(rd.get('uploaded_at', ''))[:10])}</div>",
+                    unsafe_allow_html=True,
+                )
+                r6.markdown(
+                    f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
+                    unsafe_allow_html=True,
+                )
                 dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
                 dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-                r6.download_button(
+                r7.download_button(
                     "다운로드",
                     data=dl_bytes,
                     file_name=f"{dl_stem}.txt",

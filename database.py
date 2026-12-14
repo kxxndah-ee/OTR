@@ -1127,7 +1127,13 @@ class OTRDatabase:
             )
             return int(cur.lastrowid)
 
-    def list_reference_docs(self, crypto: CryptoManager, include_content: bool = False) -> list[dict[str, Any]]:
+    def list_reference_docs(
+        self,
+        crypto: CryptoManager,
+        include_content: bool = False,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 1000))
         with self._connect() as conn:
             rows = conn.execute(
                 """
@@ -1136,7 +1142,7 @@ class OTRDatabase:
                 ORDER BY uploaded_at DESC, id DESC
                 LIMIT ?
                 """,
-                (MAX_PAGE_SIZE,),
+                (safe_limit,),
             ).fetchall()
         result: list[dict[str, Any]] = []
         for r in rows:

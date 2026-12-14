@@ -400,6 +400,80 @@ a.otr-top-billing-btn:hover {
     background: #F8FAFC !important;
 }
 
+/* 1번 탭 참고자료 추가: 직접 입력칸 옆 소형 [업로드] 원클릭 파일 탐색기 버튼 */
+.st-key-tab1_ref_bar [data-testid="stFileUploader"] {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] {
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    background: transparent !important;
+    min-height: 38px !important;
+    height: 38px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 0 !important;
+    overflow: hidden !important;
+}
+
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzoneInstructions"],
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] small,
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] > div:not(:has(button)),
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] > span:not(:has(button)),
+.st-key-tab1_ref_bar [data-testid="stFileUploaderFile"],
+.st-key-tab1_ref_bar [data-testid="stFileUploaderPagination"],
+.st-key-tab1_ref_bar [data-testid="stFileUploader"] ul,
+.st-key-tab1_ref_bar [data-testid="stFileUploader"] > div:has([data-testid="stFileUploaderFile"]) {
+    display: none !important;
+}
+
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] > div:has(button),
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] > span:has(button) {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] button {
+    width: 100% !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    margin: 0 !important;
+    padding: 0 0.6rem !important;
+    border-radius: 8px !important;
+    border: 1px solid #CBD5E1 !important;
+    background: #FFFFFF !important;
+    color: transparent !important;
+    font-size: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+}
+
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] button * {
+    display: none !important;
+}
+
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] button::after {
+    content: "업로드";
+    font-size: 0.84rem !important;
+    font-weight: 600 !important;
+    color: #0F172A !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+}
+
+.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] button:hover {
+    border-color: #1B4F72 !important;
+    background: #F8FAFC !important;
+}
+
 /* 기사 팩트체크 레드라인(취소선 + 빨간색 팩트) 스타일 */
 .otr-fc-box {
     background: #FFFFFF;

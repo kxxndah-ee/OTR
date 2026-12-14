@@ -378,6 +378,84 @@ if db.get_setting("fix_direct_input_title_20261214", "") != "1":
         if st.session_state.get("_vault_pull_ok", True):
             vault_sync.auto_push_if_enabled(f"rename direct_input.txt to 원가기획팀 ({len(renamed_ids)} docs)")
 
+
+def _build_comment_ref_doc_entry(
+    *,
+    query_text: str,
+    issue_tag: str,
+    tone: str,
+    basic_comment: str,
+    short_comment: str,
+    risk_comment: str,
+    checkpoints: str,
+    citations: str,
+    created_date: str = "",
+) -> tuple[str, str]:
+    """코멘트 작성 결과를 [파일 리스트 -> 코멘트]에 저장할 (제목, 본문)으로 구성합니다."""
+    first_line = ""
+    for ln in str(query_text or "").splitlines():
+        cleaned = ln.replace("[기사 제목]", "").strip()
+        if cleaned and not cleaned.startswith("[기사 링크]"):
+            first_line = cleaned
+            break
+    short_topic = (first_line[:44] + ("..." if len(first_line) > 44 else "")) or "언론 대응 코멘트"
+    dt_prefix = created_date or today_kst_iso
+    title = f"{dt_prefix.replace('-', '')[2:]}_{short_topic}"
+    parts = [
+        f"배포일: {dt_prefix}",
+        f"이슈 태그: {issue_tag} | 기사 성향: {tone}",
+        f"\n[이슈]\n{str(query_text or '').strip()}",
+        f"\n[1. 기본형 코멘트]\n{str(basic_comment or '').strip()}",
+    ]
+    if str(short_comment or "").strip():
+        parts.append(f"\n[2. 축약형 코멘트]\n{str(short_comment).strip()}")
+    if str(risk_comment or "").strip():
+        parts.append(f"\n[3. 리스크 방어형 코멘트]\n{str(risk_comment).strip()}")
+    if str(checkpoints or "").strip():
+        parts.append(f"\n[4. 리스크 관리 체크포인트]\n{str(checkpoints).strip()}")
+    if str(citations or "").strip():
+        parts.append(f"\n[5. 인용 근거 및 출처]\n{str(citations).strip()}")
+    return title, "\n".join(parts)
+
+
+# 기존 1번 탭 코멘트 아카이브를 [파일 리스트 -> 코멘트]로 1회 자동 동기화
+if db.get_setting("sync_existing_comments_to_refdocs_20261214", "") != "1":
+    existing_arch_for_sync = db.get_all_archive_for_memory_matching(crypto)
+    existing_ref_fnames = {
+        str(r.get("filename", "")) for r in db.list_reference_docs(crypto, include_content=False)
+    }
+    synced_comment_cnt = 0
+    for _ca in existing_arch_for_sync:
+        _q_str = str(_ca.get("query", "")).strip()
+        if not _q_str or _q_str.startswith("[팩트체크]") or _q_str.startswith("[보도자료]") or _q_str.startswith("[밀어내기"):
+            continue
+        _fname_tag = f"comment_archive_{_ca['id']}.txt"
+        if _fname_tag in existing_ref_fnames:
+            continue
+        _ctitle, _cbody = _build_comment_ref_doc_entry(
+            query_text=_q_str,
+            issue_tag=str(_ca.get("issue_tag", "기타")),
+            tone=str(_ca.get("tone", "중립")),
+            basic_comment=str(_ca.get("basic_comment", "")),
+            short_comment=str(_ca.get("short_comment", "")),
+            risk_comment=str(_ca.get("risk_comment", "")),
+            checkpoints=str(_ca.get("checkpoints", "")),
+            citations=str(_ca.get("citations", "")),
+            created_date=str(_ca.get("created_at", ""))[:10] or today_kst_iso,
+        )
+        db.add_reference_doc(
+            crypto,
+            title=_ctitle,
+            doc_type="코멘트",
+            filename=_fname_tag,
+            content=_cbody,
+            uploaded_by=str(_ca.get("author_role", "member")),
+        )
+        synced_comment_cnt += 1
+    db.set_setting("sync_existing_comments_to_refdocs_20261214", "1")
+    if synced_comment_cnt > 0 and st.session_state.get("_vault_pull_ok", True):
+        vault_sync.auto_push_if_enabled(f"sync {synced_comment_cnt} existing comments to file list")
+
 UPLOAD_DOC_TYPES = [
     "보도자료",
     "기획자료",
@@ -1603,17 +1681,23 @@ with tab_comment:
     with c_tag:
         selected_tag = st.selectbox("이슈 태그", ISSUE_TAGS, index=0, key="tab1_tag")
 
-    with st.expander("참고자료 추가 (직접 입력 · 파일 업로드)", expanded=False):
-        tab1_ref_file = st.file_uploader(
-            "파일 업로드 (PDF, DOCX, HWP, HWPX, TXT, MD, CSV, XLSX)",
-            type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
-            key="tab1_ref_file",
-        )
-        tab1_ref_text = st.text_area(
-            "직접 입력",
-            height="content",
-            key="tab1_ref_text",
-        )
+    st.markdown("**참고자료 추가**")
+    with st.container(key="tab1_ref_bar"):
+        t1_ref_col, t1_up_col = st.columns([4.4, 0.85], vertical_alignment="top")
+        with t1_ref_col:
+            tab1_ref_text = st.text_area(
+                "직접 입력",
+                height="content",
+                key="tab1_ref_text",
+                label_visibility="collapsed",
+            )
+        with t1_up_col:
+            tab1_ref_file = st.file_uploader(
+                "업로드",
+                type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
+                key="tab1_ref_file",
+                label_visibility="collapsed",
+            )
 
     tab1_extra_ref_parts: list[str] = []
     tab1_ref_labels: list[str] = []
@@ -1875,7 +1959,27 @@ with tab_comment:
                         is_pinned=False,
                         author_role=current_role,
                     )
-                    sync_vault_after_mutation(f"auto-save comment archive #{saved_aid}")
+                    # [5. 데이터 검색 -> 파일 리스트 -> 코멘트] 탭에도 자동 등록
+                    _c_ref_title, _c_ref_body = _build_comment_ref_doc_entry(
+                        query_text=effective_query_text,
+                        issue_tag=selected_tag,
+                        tone=selected_tone,
+                        basic_comment=gen_result.get("basic_comment", ""),
+                        short_comment=gen_result.get("short_comment", ""),
+                        risk_comment=gen_result.get("risk_comment", ""),
+                        checkpoints=auto_checkpoints_md,
+                        citations=auto_citations_md,
+                        created_date=today_kst_iso,
+                    )
+                    db.add_reference_doc(
+                        crypto,
+                        title=_c_ref_title,
+                        doc_type="코멘트",
+                        filename=f"comment_archive_{saved_aid}.txt",
+                        content=_c_ref_body,
+                        uploaded_by=current_role,
+                    )
+                    sync_vault_after_mutation(f"auto-save comment archive #{saved_aid} & file list")
 
                     status_box.update(
                         label=f"작성 및 아카이브(#{saved_aid}) 자동 저장 완료 (추정 비용: ${(flash_cost + pro_meta['cost_usd']):.4f})",
@@ -2081,7 +2185,7 @@ with tab_press:
         key="pr_topic",
     )
     pr_draft_files = st.file_uploader(
-        "초안·참고 파일 첨부 (선택 · HWP, HWPX, PDF, DOCX, TXT, MD, CSV, XLSX)",
+        "파일 첨부",
         type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
         accept_multiple_files=True,
         key="pr_draft_files",
@@ -2787,9 +2891,13 @@ def _extract_keyword_snippet(text: str, keyword: str, radius: int = 180) -> str:
 
 with tab_search:
     with st.container(key="tab5_search_bar"):
-        ds_in_col, ds_btn_col = st.columns([3.4, 1.2], vertical_alignment="bottom")
+        ds_in_col, ds_btn_col = st.columns([3.4, 1.2], vertical_alignment="center")
         with ds_in_col:
-            ds_raw_input = st.text_input("자연어 질의 또는 키워드 검색", key="tab5_db_search_kw")
+            ds_raw_input = st.text_input(
+                "자연어 질의 또는 키워드 검색",
+                key="tab5_db_search_kw",
+                label_visibility="collapsed",
+            )
         with ds_btn_col:
             ds_btn_slot = st.empty()
             ds_ai_clicked = ds_btn_slot.button(
@@ -3034,8 +3142,8 @@ with tab_search:
         ]
 
     def _render_uploaded_files_section(matched_list: list[dict[str, Any]], scope_prefix: str) -> None:
-        """업로드된 파일 리스트(유형별 탭 · 10줄 표 · 열기/수정 팝업 · 다운로드 아이콘 · 정보 수정)를 렌더링합니다."""
-        st.markdown(f"#### 업로드된 파일 리스트 ({len(matched_list)}건)")
+        """파일 리스트(유형별 탭 · 10줄 표 · 열기/저장/수정 아이콘)를 렌더링합니다."""
+        st.markdown(f"#### 파일 리스트 ({len(matched_list)}건)")
         if not all_ref_docs_search:
             st.caption("업로드된 자료가 없습니다. [6. 업로드 및 Q&A] 탭에서 파일을 등록하세요.")
             return

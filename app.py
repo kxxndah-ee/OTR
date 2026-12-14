@@ -115,6 +115,7 @@ if (
     not hasattr(_ui_components_mod, "format_body_paragraphs")
     or not hasattr(_ui_components_mod, "_TOP_HEADER_BUDGET_ENABLED")
     or not hasattr(_ui_components_mod, "render_sticky_rich_editor")
+    or getattr(_ui_components_mod, "_STICKY_RICH_EDITOR_VERSION", 0) < 2
 ):
     _ui_components_mod = importlib.reload(_ui_components_mod)
 
@@ -1177,16 +1178,15 @@ def render_accumulated_history_table(
 
     if mode == "comment":
         with st.container(border=True):
-            _cm_col_spec = [0.56, 0.88, 0.78, 1.55, 1.85, 0.44, 0.44, 0.44]
-            ch1, ch2, ch3, ch4, ch5, ch6, ch7, ch8 = st.columns(_cm_col_spec, vertical_alignment="center")
+            _cm_col_spec = [0.62, 0.96, 0.88, 2.94, 0.50, 0.50, 0.50]
+            ch1, ch2, ch3, ch4, ch5, ch6, ch7 = st.columns(_cm_col_spec, vertical_alignment="center")
             ch1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
             ch2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
             ch3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
             ch4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-            ch5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>내용</div>", unsafe_allow_html=True)
+            ch5.markdown("", unsafe_allow_html=True)
             ch6.markdown("", unsafe_allow_html=True)
             ch7.markdown("", unsafe_allow_html=True)
-            ch8.markdown("", unsafe_allow_html=True)
 
             for offset, it in enumerate(page_items):
                 row_no = total - (start_idx + offset)
@@ -1202,18 +1202,13 @@ def render_accumulated_history_table(
                         break
                 if not title_line:
                     title_line = raw_q.replace("\n", " ").strip()
-                if len(title_line) > 42:
-                    title_line = title_line[:42] + "..."
-                body_preview = " ".join(str(it.get("basic_comment") or "").split())
-                if len(body_preview) > 65:
-                    body_preview = body_preview[:65] + "..."
                 pin_badge = (
                     "<span style='display:inline-block;padding:0.05rem 0.34rem;margin-right:0.28rem;"
                     "border-radius:4px;background:#FEF3C7;color:#92400E;font-size:0.72rem;font-weight:700;'>고정</span>"
                     if it.get("is_pinned")
                     else ""
                 )
-                r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_cm_col_spec, vertical_alignment="center")
+                r1, r2, r3, r4, r5, r6, r7 = st.columns(_cm_col_spec, vertical_alignment="center")
                 r1.markdown(
                     f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                     unsafe_allow_html=True,
@@ -1228,16 +1223,11 @@ def render_accumulated_history_table(
                     unsafe_allow_html=True,
                 )
                 r4.markdown(
-                    f"<div style='font-size:0.87rem;font-weight:600;color:#0F172A;line-height:1.42;word-break:keep-all;'>"
+                    f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
                     f"{pin_badge}{_html_mod.escape(title_line)}</div>",
                     unsafe_allow_html=True,
                 )
-                r5.markdown(
-                    f"<div style='font-size:0.84rem;color:#475569;line-height:1.42;word-break:keep-all;'>"
-                    f"{_html_mod.escape(body_preview or '-')}</div>",
-                    unsafe_allow_html=True,
-                )
-                if r6.button(
+                if r5.button(
                     "",
                     icon=":material/open_in_new:",
                     help="코멘트 열기",
@@ -1257,7 +1247,7 @@ def render_accumulated_history_table(
                     created_date=dt_short,
                 )
                 _dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", _dl_title).strip() or f"comment_{cid}"
-                r7.download_button(
+                r6.download_button(
                     "",
                     data=("\ufeff" + _dl_body).encode("utf-8"),
                     file_name=f"{_dl_stem}.txt",
@@ -1267,7 +1257,7 @@ def render_accumulated_history_table(
                     key=f"{state_prefix}_dl_{cid}_{cur_page}",
                     use_container_width=True,
                 )
-                if r8.button(
+                if r7.button(
                     "",
                     icon=":material/edit:",
                     help="코멘트 수정 / 삭제",
@@ -1456,6 +1446,8 @@ def render_floating_sticky_notes() -> None:
                         use_container_width=True,
                     ):
                         cur_txt = _get_sticky_state_text(sid, fallback=sn["content"])
+                        if not cur_txt and sn["content"]:
+                            cur_txt = sn["content"]
                         db.update_memo(crypto, sid, content=cur_txt)
                         st.session_state[f"_sticky_saved_val_{sid}"] = cur_txt
                         sync_usage_to_vault_silently(f"save sticky memo #{sid}")
@@ -1493,12 +1485,17 @@ def render_floating_sticky_notes() -> None:
                         sync_usage_to_vault_silently(f"delete/clear sticky memo #{sid}")
                         st.rerun()
 
-                render_sticky_rich_editor(
+                live_sticky_txt = render_sticky_rich_editor(
                     value=_get_sticky_state_text(sid, fallback=sn["content"]),
                     key=f"sticky_rich_{sid}",
                     rev=int(st.session_state.get(f"sticky_rev_{sid}", 0)),
+                    note_id=sid,
                     on_change=lambda _sid=sid: _autosave_sticky_cb(_sid),
                 )
+                if isinstance(live_sticky_txt, str) and live_sticky_txt != st.session_state.get(f"_sticky_saved_val_{sid}"):
+                    db.update_memo(crypto, sid, content=live_sticky_txt)
+                    st.session_state[f"_sticky_saved_val_{sid}"] = live_sticky_txt
+                    sync_usage_to_vault_silently(f"sync sticky memo #{sid}")
 
 
 with st.sidebar:
@@ -4293,7 +4290,7 @@ with tab_db:
         [
             "데이터 업로드",
             "코멘트 등록",
-            "Open Dart 이슈 브리핑 및 예상 Q&A",
+            "Open Dart 브리핑 · 예상 Q&A",
             "기사 스터디",
         ]
     )
@@ -4312,10 +4309,11 @@ with tab_db:
             with du_c2:
                 du_type = st.selectbox("유형", upload_doc_types, key=f"tab6_du_type_{_up_ver}")
             du_files = st.file_uploader(
-                "파일 업로드 — 여러 파일 일괄 선택 가능 (HWP, HWPX, PDF, DOCX, TXT, MD, CSV, XLSX)",
+                "파일 업로드",
                 type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                 accept_multiple_files=True,
                 key=f"tab6_du_files_{_up_ver}",
+                label_visibility="collapsed",
             )
             du_pasted = st.text_area("내용(파일 미첨부시)", height="content", key=f"tab6_du_pasted_{_up_ver}")
             du_auto_brief = st.checkbox(

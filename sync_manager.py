@@ -110,35 +110,39 @@ class VaultSyncManager:
         branch = self.secrets.github_branch
 
         try:
-            existing_sha: Optional[str] = None
-            get_resp = requests.get(url, headers=headers, params={"ref": branch}, timeout=15)
-            if get_resp.status_code == 200:
-                existing_sha = get_resp.json().get("sha")
-            elif get_resp.status_code not in (404,):
+            for attempt in range(2):
+                existing_sha: Optional[str] = None
+                get_resp = requests.get(url, headers=headers, params={"ref": branch}, timeout=15)
+                if get_resp.status_code == 200:
+                    existing_sha = get_resp.json().get("sha")
+                elif get_resp.status_code not in (404,):
+                    return SyncResult(
+                        ok=False,
+                        message=f"GitHub 기존 파일 조회 실패 (HTTP {get_resp.status_code})",
+                    )
+
+                encrypted_bytes = self.create_encrypted_backup_bytes()
+                encoded_content = base64.b64encode(encrypted_bytes).decode("ascii")
+
+                body = {
+                    "message": f"{commit_message} [{now_kst_str()} KST]",
+                    "content": encoded_content,
+                    "branch": branch,
+                }
+                if existing_sha:
+                    body["sha"] = existing_sha
+
+                put_resp = requests.put(url, headers=headers, json=body, timeout=20)
+                if put_resp.status_code in (200, 201):
+                    self.db.set_setting("last_vault_sync", now_kst_str())
+                    return SyncResult(ok=True, message="비공개 GitHub 저장소에 암호화 스냅샷 동기화 완료")
+                if put_resp.status_code == 409 and attempt == 0:
+                    continue
                 return SyncResult(
                     ok=False,
-                    message=f"GitHub 기존 파일 조회 실패 (HTTP {get_resp.status_code})",
+                    message=f"GitHub 동기화 업로드 실패 (HTTP {put_resp.status_code})",
                 )
-
-            encrypted_bytes = self.create_encrypted_backup_bytes()
-            encoded_content = base64.b64encode(encrypted_bytes).decode("ascii")
-
-            body = {
-                "message": f"{commit_message} [{now_kst_str()} KST]",
-                "content": encoded_content,
-                "branch": branch,
-            }
-            if existing_sha:
-                body["sha"] = existing_sha
-
-            put_resp = requests.put(url, headers=headers, json=body, timeout=20)
-            if put_resp.status_code in (200, 201):
-                self.db.set_setting("last_vault_sync", now_kst_str())
-                return SyncResult(ok=True, message="비공개 GitHub 저장소에 암호화 스냅샷 동기화 완료")
-            return SyncResult(
-                ok=False,
-                message=f"GitHub 동기화 업로드 실패 (HTTP {put_resp.status_code})",
-            )
+            return SyncResult(ok=False, message="GitHub 동기화 충돌(HTTP 409) 재시도 실패")
         except requests.RequestException as exc:
             return SyncResult(ok=False, message=f"GitHub 네트워크 오류: {exc}")
 

@@ -489,8 +489,8 @@ _STICKY_RICH_EDITOR_CSS = """
 }
 
 .otr-se-editor {
-    min-height: 162px;
-    max-height: 468px;
+    min-height: max(240px, calc(100vh - 16.5rem));
+    max-height: max(360px, calc(100vh - 14.5rem));
     overflow-y: auto;
     padding: 8px 10px;
     font-size: 0.88rem;
@@ -511,26 +511,29 @@ _STICKY_RICH_EDITOR_CSS = """
 
 .otr-se-editor b,
 .otr-se-editor strong {
-    font-weight: 700;
+    font-weight: 700 !important;
     color: #0F172A;
 }
 
 .otr-se-editor s,
 .otr-se-editor strike,
 .otr-se-editor del {
-    text-decoration: line-through;
+    text-decoration: line-through !important;
     color: #64748B;
 }
 
 .otr-se-editor ul {
-    margin: 0.15rem 0 0.15rem 1.15rem;
-    padding: 0;
-    list-style-type: disc;
+    margin: 0.18rem 0 !important;
+    padding: 0 0 0 1.35rem !important;
+    list-style-type: disc !important;
+    list-style-position: outside !important;
 }
 
 .otr-se-editor li {
-    margin: 0.08rem 0;
-    padding: 0;
+    display: list-item !important;
+    list-style-type: disc !important;
+    margin: 0.08rem 0 !important;
+    padding: 0 !important;
 }
 
 .otr-se-toolbar {
@@ -795,30 +798,117 @@ export default function(component) {
 
     const incomingMd = data && typeof data.value === 'string' ? data.value : '';
     const incomingRev = String((data && data.rev) || '0');
+    const noteId = String((data && data.noteId) || 'default');
+    const lsKey = 'otr_sticky_draft_v2_' + noteId;
+
+    function readLocalDraft() {
+        try {
+            return window.localStorage.getItem(lsKey) || '';
+        } catch (_err) {
+            return '';
+        }
+    }
+
+    function writeLocalDraft(md) {
+        try {
+            if (md) {
+                window.localStorage.setItem(lsKey, md);
+            } else {
+                window.localStorage.removeItem(lsKey);
+            }
+        } catch (_err) {
+            // ignore storage quota errors
+        }
+    }
 
     if (!editor.dataset.inited || editor.dataset.rev !== incomingRev) {
-        editor.innerHTML = mdToHtml(incomingMd);
-        editor.dataset.lastMd = incomingMd;
+        const isExplicitClear = Boolean(editor.dataset.inited) && editor.dataset.rev !== incomingRev && incomingMd === '';
+        if (isExplicitClear) {
+            writeLocalDraft('');
+            editor.innerHTML = '';
+            editor.dataset.lastMd = '';
+        } else {
+            let initialMd = incomingMd;
+            if (!initialMd && incomingRev === '0') {
+                const cached = readLocalDraft();
+                if (cached) {
+                    initialMd = cached;
+                }
+            }
+            editor.innerHTML = mdToHtml(initialMd);
+            editor.dataset.lastMd = incomingMd;
+            if (initialMd && initialMd !== incomingMd) {
+                editor.dataset.lastMd = initialMd;
+                setTimeout(() => setStateValue('value', initialMd), 60);
+            }
+        }
         editor.dataset.rev = incomingRev;
         editor.dataset.inited = '1';
-    } else if (document.activeElement !== editor && incomingMd !== editor.dataset.lastMd) {
+    } else if (document.activeElement !== editor && !editor.contains(document.activeElement) && incomingMd !== editor.dataset.lastMd) {
         editor.innerHTML = mdToHtml(incomingMd);
         editor.dataset.lastMd = incomingMd;
+        writeLocalDraft(incomingMd);
     }
 
     let isComposing = false;
     let saveTimer = null;
 
+    function findAncestorLi(node) {
+        let cur = node && node.nodeType === 3 ? node.parentElement : node;
+        while (cur && cur !== editor) {
+            if (cur.tagName && cur.tagName.toUpperCase() === 'LI') return cur;
+            cur = cur.parentElement;
+        }
+        return null;
+    }
+
+    function ensureSelectionInEditor() {
+        if (document.activeElement !== editor && !editor.contains(document.activeElement)) {
+            editor.focus();
+        }
+        const sel = window.getSelection();
+        if (!sel) return null;
+        if (sel.rangeCount === 0 || !editor.contains(sel.anchorNode)) {
+            const range = document.createRange();
+            range.selectNodeContents(editor);
+            range.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(range);
+        }
+        return sel;
+    }
+
+    function placeCaretAtEnd(el) {
+        const sel = window.getSelection();
+        if (!sel || !el) return;
+        const range = document.createRange();
+        if (el.childNodes.length === 1 && el.childNodes[0].nodeType === 1 && el.childNodes[0].tagName.toUpperCase() === 'BR') {
+            range.setStart(el, 0);
+            range.collapse(true);
+        } else {
+            range.selectNodeContents(el);
+            range.collapse(false);
+        }
+        sel.removeAllRanges();
+        sel.addRange(range);
+    }
+
     function updateToolbarState() {
         const focused = editor.contains(document.activeElement) || document.activeElement === editor;
+        const sel = window.getSelection();
+        const inLi = Boolean(focused && sel && sel.anchorNode && findAncestorLi(sel.anchorNode));
         buttons.forEach((btn) => {
             const cmd = btn.getAttribute('data-cmd');
             let active = false;
             if (focused && cmd) {
-                try {
-                    active = document.queryCommandState(cmd);
-                } catch (_err) {
-                    active = false;
+                if (cmd === 'insertUnorderedList') {
+                    active = inLi;
+                } else {
+                    try {
+                        active = document.queryCommandState(cmd);
+                    } catch (_err) {
+                        active = false;
+                    }
                 }
             }
             btn.classList.toggle('is-active', Boolean(active));
@@ -831,6 +921,7 @@ export default function(component) {
             saveTimer = null;
         }
         const md = domToMd(editor);
+        writeLocalDraft(md);
         if (md !== editor.dataset.lastMd) {
             editor.dataset.lastMd = md;
             setStateValue('value', md);
@@ -838,6 +929,7 @@ export default function(component) {
     }
 
     function scheduleSave(delayMs) {
+        writeLocalDraft(domToMd(editor));
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
             saveTimer = null;
@@ -845,6 +937,89 @@ export default function(component) {
                 commitValue();
             }
         }, delayMs);
+    }
+
+    function toggleBulletList() {
+        const sel = ensureSelectionInEditor();
+        if (!sel) return;
+        const curLi = findAncestorLi(sel.anchorNode);
+
+        if (curLi) {
+            try {
+                document.execCommand('insertUnorderedList', false, null);
+            } catch (_err) {
+                // fallback below
+            }
+            const afterSel = window.getSelection();
+            if (afterSel && afterSel.anchorNode && findAncestorLi(afterSel.anchorNode)) {
+                const liNow = findAncestorLi(afterSel.anchorNode);
+                const ul = liNow && liNow.parentElement;
+                if (liNow && ul && ul.parentElement) {
+                    const div = document.createElement('div');
+                    while (liNow.firstChild) div.appendChild(liNow.firstChild);
+                    if (!div.childNodes.length) div.appendChild(document.createElement('br'));
+                    ul.parentElement.insertBefore(div, ul.nextSibling);
+                    liNow.remove();
+                    if (!ul.querySelector('li')) ul.remove();
+                    placeCaretAtEnd(div);
+                }
+            }
+            updateToolbarState();
+            scheduleSave(300);
+            return;
+        }
+
+        try {
+            document.execCommand('insertUnorderedList', false, null);
+        } catch (_err) {
+            // fallback below
+        }
+
+        const afterSel = window.getSelection();
+        if (afterSel && afterSel.anchorNode && findAncestorLi(afterSel.anchorNode)) {
+            updateToolbarState();
+            scheduleSave(300);
+            return;
+        }
+
+        // 수동 폴백: 빈 에디터 또는 단일 줄에서 execCommand가 리스트를 만들지 못한 경우 직접 <ul><li> 생성
+        const anchor = afterSel && afterSel.anchorNode ? afterSel.anchorNode : null;
+        let blockEl = null;
+        if (anchor && anchor !== editor && editor.contains(anchor)) {
+            let cur = anchor.nodeType === 3 ? anchor.parentElement : anchor;
+            while (cur && cur.parentElement && cur.parentElement !== editor) {
+                cur = cur.parentElement;
+            }
+            if (cur && cur !== editor && cur.nodeType === 1 && ['DIV', 'P'].includes(cur.tagName.toUpperCase())) {
+                blockEl = cur;
+            }
+        }
+
+        const ul = document.createElement('ul');
+        const li = document.createElement('li');
+        if (blockEl) {
+            while (blockEl.firstChild) li.appendChild(blockEl.firstChild);
+            if (!li.childNodes.length) li.appendChild(document.createElement('br'));
+            ul.appendChild(li);
+            editor.replaceChild(ul, blockEl);
+        } else if (!editor.childNodes.length || (editor.innerText || '').trim() === '') {
+            li.appendChild(document.createElement('br'));
+            ul.appendChild(li);
+            editor.innerHTML = '';
+            editor.appendChild(ul);
+        } else {
+            const frag = document.createDocumentFragment();
+            while (editor.firstChild && !(editor.firstChild.nodeType === 1 && ['DIV', 'P', 'UL', 'OL'].includes(editor.firstChild.tagName.toUpperCase()))) {
+                frag.appendChild(editor.firstChild);
+            }
+            li.appendChild(frag);
+            if (!li.childNodes.length) li.appendChild(document.createElement('br'));
+            ul.appendChild(li);
+            editor.insertBefore(ul, editor.firstChild);
+        }
+        placeCaretAtEnd(li);
+        updateToolbarState();
+        scheduleSave(300);
     }
 
     function maybeConvertDashToBullet() {
@@ -855,29 +1030,29 @@ export default function(component) {
         if (node.nodeType !== 3) return;
         const txt = node.nodeValue || '';
         if (sel.anchorOffset !== 2 || txt.slice(0, 2) !== '- ') return;
-
-        let cur = node.parentElement;
-        while (cur && cur !== editor) {
-            if (cur.tagName && cur.tagName.toUpperCase() === 'LI') return;
-            cur = cur.parentElement;
-        }
+        if (findAncestorLi(node)) return;
         if (node.previousSibling) return;
 
         const range = document.createRange();
         range.setStart(node, 0);
         range.setEnd(node, 2);
         range.deleteContents();
-        document.execCommand('insertUnorderedList', false, null);
-        updateToolbarState();
+        toggleBulletList();
     }
 
     function execFormat(cmd) {
-        if (!editor.contains(document.activeElement) && document.activeElement !== editor) {
-            editor.focus();
+        if (cmd === 'insertUnorderedList') {
+            toggleBulletList();
+            return;
         }
-        document.execCommand(cmd, false, null);
+        ensureSelectionInEditor();
+        try {
+            document.execCommand(cmd, false, null);
+        } catch (_err) {
+            // ignore unsupported command errors
+        }
         updateToolbarState();
-        scheduleSave(500);
+        scheduleSave(300);
     }
 
     buttons.forEach((btn) => {
@@ -897,14 +1072,14 @@ export default function(component) {
 
     editor.oncompositionend = () => {
         isComposing = false;
-        scheduleSave(1100);
+        scheduleSave(400);
     };
 
     editor.oninput = () => {
         maybeConvertDashToBullet();
         updateToolbarState();
         if (!isComposing) {
-            scheduleSave(1100);
+            scheduleSave(350);
         }
     };
 
@@ -927,7 +1102,7 @@ export default function(component) {
         e.preventDefault();
         const plain = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
         document.execCommand('insertText', false, plain);
-        scheduleSave(600);
+        scheduleSave(350);
     };
 
     editor.onkeyup = updateToolbarState;
@@ -943,15 +1118,23 @@ export default function(component) {
             updateToolbarState();
         }
     };
+    const onVisibilityOrUnload = () => {
+        commitValue();
+    };
     document.addEventListener('selectionchange', onSelectionChange);
+    document.addEventListener('visibilitychange', onVisibilityOrUnload);
+    window.addEventListener('pagehide', onVisibilityOrUnload);
 
     return () => {
         if (saveTimer) clearTimeout(saveTimer);
         document.removeEventListener('selectionchange', onSelectionChange);
+        document.removeEventListener('visibilitychange', onVisibilityOrUnload);
+        window.removeEventListener('pagehide', onVisibilityOrUnload);
     };
 }
 """
 
+_STICKY_RICH_EDITOR_VERSION = 2
 _STICKY_RICH_EDITOR_COMPONENT = None
 
 
@@ -960,7 +1143,7 @@ def _get_sticky_rich_editor_component():
     global _STICKY_RICH_EDITOR_COMPONENT
     if _STICKY_RICH_EDITOR_COMPONENT is None and hasattr(st.components, "v2"):
         _STICKY_RICH_EDITOR_COMPONENT = st.components.v2.component(
-            "otr_sticky_rich_editor",
+            "otr_sticky_rich_editor_v2",
             html=_STICKY_RICH_EDITOR_HTML,
             css=_STICKY_RICH_EDITOR_CSS,
             js=_STICKY_RICH_EDITOR_JS,
@@ -974,6 +1157,7 @@ def render_sticky_rich_editor(
     value: str,
     key: str,
     rev: int = 0,
+    note_id: int | str = 0,
     on_change: Any = None,
 ) -> str:
     """볼드·취소선·글머리기호를 지원하는 윈도우 스티커 메모 리치 에디터를 렌더링합니다."""
@@ -990,7 +1174,7 @@ def render_sticky_rich_editor(
 
     res = comp(
         key=key,
-        data={"value": value, "rev": rev},
+        data={"value": value, "rev": rev, "noteId": str(note_id)},
         default={"value": value},
         width="stretch",
         height="content",

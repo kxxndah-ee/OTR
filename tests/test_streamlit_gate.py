@@ -58,7 +58,7 @@ def main() -> None:
         expected_sub6 = [
             "데이터 업로드",
             "코멘트 등록",
-            "Open Dart 이슈 브리핑 및 예상 Q&A",
+            "Open Dart 브리핑 · 예상 Q&A",
             "기사 스터디",
         ]
         for lbl in expected_main + expected_sub6:

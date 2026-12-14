@@ -694,9 +694,10 @@ a.otr-top-billing-btn:hover {
     .st-key-otr_sticky_dock {
         position: fixed !important;
         top: 4.85rem !important;
+        bottom: 3.9rem !important;
         right: 1.0rem !important;
         width: 324px !important;
-        max-height: calc(100vh - 6.0rem) !important;
+        max-height: calc(100vh - 8.75rem) !important;
         overflow-y: auto !important;
         z-index: 90 !important;
         padding: 0.25rem 0.3rem !important;
@@ -778,7 +779,7 @@ a.otr-top-billing-btn:hover {
     color: #1E293B !important;
     font-size: 0.88rem !important;
     line-height: 21px !important;
-    min-height: 162px !important;
+    min-height: max(240px, calc(100vh - 16.5rem)) !important;
     padding: 8px 10px !important;
 }
 

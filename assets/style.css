@@ -13,10 +13,27 @@
     --otr-muted: #475569;
 }
 
-/* 상단 Streamlit 헤더 바 내부에 OTR 타이틀 + 관리자 버튼 고정 배치 */
+/* 상단 Streamlit 헤더 바 내부에 OTR 타이틀 + 관리자 버튼 고정 배치
+   - stHeader 배경을 투명 + pointer-events:none 처리해 아래 고정 바의 OTR·관리자 버튼이 완전히 보이고 클릭 가능
+   - 좌측(>>)과 우측(Share/아이콘) 버튼만 pointer-events:auto 유지해 모든 기본 기능 100% 보존 */
 header[data-testid="stHeader"] {
-    background: #FFFFFF !important;
-    border-bottom: 1px solid #E2E8F0 !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    border-bottom: none !important;
+    pointer-events: none !important;
+}
+
+header[data-testid="stHeader"] > div {
+    background: transparent !important;
+    background-color: transparent !important;
+}
+
+header[data-testid="stHeader"] button,
+header[data-testid="stHeader"] a,
+header[data-testid="stHeader"] [data-testid="stToolbar"],
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"],
+header[data-testid="stHeader"] [data-testid="collapsedControl"] {
+    pointer-events: auto !important;
 }
 
 .block-container {
@@ -26,21 +43,24 @@ header[data-testid="stHeader"] {
 .st-key-otr_top_banner {
     position: fixed !important;
     top: 0 !important;
-    left: 3.6rem !important;
-    right: 12.2rem !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
     height: 3.75rem !important;
-    z-index: 999991 !important;
+    z-index: 99998 !important;
     display: flex !important;
     flex-direction: row !important;
     align-items: center !important;
-    background: transparent !important;
+    background: #FFFFFF !important;
+    border-bottom: 1px solid #E2E8F0 !important;
     color: #0F2942 !important;
-    padding: 0 !important;
+    padding: 0 13.5rem 0 3.8rem !important;
     border-radius: 0 !important;
     margin: 0 !important;
-    box-shadow: none !important;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
+    box-sizing: border-box !important;
     gap: 0 !important;
-    pointer-events: none !important;
+    pointer-events: auto !important;
 }
 
 .st-key-otr_top_banner [data-testid="stVerticalBlock"],
@@ -62,7 +82,10 @@ header[data-testid="stHeader"] {
 
 .st-key-otr_top_banner [data-testid="stHorizontalBlock"] {
     width: 100% !important;
+    display: flex !important;
+    flex-direction: row !important;
     align-items: center !important;
+    justify-content: space-between !important;
     flex-wrap: nowrap !important;
     margin: 0 !important;
     padding: 0 !important;
@@ -72,9 +95,15 @@ header[data-testid="stHeader"] {
     display: flex !important;
     flex-direction: column !important;
     justify-content: center !important;
+    min-width: 0 !important;
     margin: 0 !important;
     padding-top: 0 !important;
     padding-bottom: 0 !important;
+}
+
+.st-key-otr_top_banner [data-testid="stColumn"]:last-child {
+    flex: 0 0 auto !important;
+    width: auto !important;
 }
 
 .otr-brand-title {
@@ -467,10 +496,10 @@ div[data-testid="stTextArea"] textarea {
     }
 
     .st-key-otr_top_banner {
-        left: 3.1rem !important;
-        right: 4.2rem !important;
+        left: 0 !important;
+        right: 0 !important;
         height: 3.5rem !important;
-        padding: 0 !important;
+        padding: 0 4.5rem 0 3.2rem !important;
         border-radius: 0 !important;
     }
 

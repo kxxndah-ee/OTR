@@ -97,6 +97,7 @@ if (
     or not hasattr(_ai_engine_mod, "DEFAULT_GUIDE_QA")
     or "naver_issue_analysis" not in _ai_engine_mod.DisclosureBriefingSchema.model_fields
     or "verification_and_additions" not in _ai_engine_mod.PressReleaseSchema.model_fields
+    or "reporter_reporting_gaps" not in _ai_engine_mod.PressReleaseSchema.model_fields
 ):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
 if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
@@ -113,6 +114,7 @@ from ai_engine import (
     format_checkpoints_text,
     format_citations_text,
     format_followup_qa_text,
+    format_reporter_gaps_text,
 )
 
 from config import (
@@ -1866,6 +1868,7 @@ with tab_press:
             copy_key="pr_body",
         )
         verify_md = format_checkpoints_text(pr_res.get("verification_and_additions", []))
+        reporter_gaps_md = format_reporter_gaps_text(pr_res.get("reporter_reporting_gaps", []))
         risk_md = format_checkpoints_text(pr_res.get("risk_checklist", []))
         cite_md = format_citations_text(pr_res.get("citations", []))
         render_comment_card(
@@ -1876,18 +1879,27 @@ with tab_press:
             copy_label="보완·확인 항목 복사",
             copy_key="pr_verify_add",
         )
+        render_comment_card(
+            title="4. 기자 시점 추가 취재 필요 포인트",
+            subtitle="출입기자·데스크 예상 추가 취재 질문 및 사전 대응 가이드",
+            body=reporter_gaps_md or "- 추가 취재 필요 포인트 없음",
+            variant="match",
+            copy_label="기자 추가 취재 포인트 복사",
+            copy_key="pr_reporter_gaps",
+        )
         with st.container(border=True):
-            st.markdown("#### 4. 배포 전 홍보·공시 리스크 점검표")
+            st.markdown("#### 5. 배포 전 홍보·공시 리스크 점검표")
             st.markdown(risk_md or "- 특이 사항 없음")
-            st.markdown("#### 5. 인용 근거")
+            st.markdown("#### 6. 인용 근거")
             st.markdown(cite_md or "- 입력 팩트 기반")
 
         if st.button("아카이브에 저장", use_container_width=True, key="pr_save_arch"):
-            combined_pr_chk = (
-                f"[추가 보완 및 내부 확인 필요 항목]\n{verify_md}\n\n[리스크 점검표]\n{risk_md}"
-                if verify_md
-                else risk_md
-            )
+            chk_parts = []
+            if verify_md:
+                chk_parts.append(f"[추가 보완 및 내부 확인 필요 항목]\n{verify_md}")
+            if risk_md:
+                chk_parts.append(f"[리스크 점검표]\n{risk_md}")
+            combined_pr_chk = "\n\n".join(chk_parts)
             new_aid = db.add_qa_archive(
                 crypto,
                 query=f"[보도자료] {last_pr['topic']}",
@@ -1899,6 +1911,7 @@ with tab_press:
                 risk_comment=sub_txt,
                 checkpoints=combined_pr_chk,
                 citations=cite_md,
+                followup_qa=reporter_gaps_md,
                 memo="보도자료 메뉴에서 저장",
                 author_role=current_role,
             )
@@ -2090,6 +2103,7 @@ with tab_pushback:
         )
 
         pb_verify_md = format_checkpoints_text(pb_res.get("verification_and_additions", []))
+        pb_gaps_md = format_reporter_gaps_text(pb_res.get("reporter_reporting_gaps", []))
         facts_md = format_checkpoints_text(pb_res.get("key_facts", []))
         warns_md = format_checkpoints_text(pb_res.get("risk_warnings", []))
         render_comment_card(
@@ -2100,15 +2114,23 @@ with tab_pushback:
             copy_label="보완·확인 항목 복사",
             copy_key="pb_verify_add",
         )
+        render_comment_card(
+            title="5. 기자 시점 추가 취재 필요 포인트",
+            subtitle="출입기자·데스크 예상 추가 취재 질문 및 사전 대응 가이드",
+            body=pb_gaps_md or "- 추가 취재 필요 포인트 없음",
+            variant="match",
+            copy_label="기자 추가 취재 포인트 복사",
+            copy_key="pb_reporter_gaps",
+        )
         with st.container(border=True):
-            st.markdown("#### 5. 기자 설득용 핵심 팩트")
+            st.markdown("#### 6. 기자 설득용 핵심 팩트")
             st.markdown(facts_md or "- 없음")
-            st.markdown("#### 6. 역효과 방지 리스크 주의사항")
+            st.markdown("#### 7. 역효과 방지 리스크 주의사항")
             st.markdown(warns_md or "- 없음")
 
         def_qa = pb_res.get("defense_qa", [])
         if def_qa:
-            st.markdown("#### 7. 예상 반문 및 방어 Q&A")
+            st.markdown("#### 8. 예상 반문 및 방어 Q&A")
             for idx, dq in enumerate(def_qa, start=1):
                 render_comment_card(
                     title=f"Q{idx}. {dq.get('question', '')}",
@@ -2120,11 +2142,14 @@ with tab_pushback:
                 )
 
         if st.button("아카이브에 저장", use_container_width=True, key="pb_save_arch"):
-            combined_pb_chk = (
-                f"[추가 보완 및 내부 확인 필요 항목]\n{pb_verify_md}\n\n[역효과 방지 주의사항]\n{warns_md}"
-                if pb_verify_md
-                else warns_md
-            )
+            pb_chk_parts = []
+            if pb_verify_md:
+                pb_chk_parts.append(f"[추가 보완 및 내부 확인 필요 항목]\n{pb_verify_md}")
+            if pb_gaps_md:
+                pb_chk_parts.append(f"[기자 시점 추가 취재 필요 포인트]\n{pb_gaps_md}")
+            if warns_md:
+                pb_chk_parts.append(f"[역효과 방지 주의사항]\n{warns_md}")
+            combined_pb_chk = "\n\n".join(pb_chk_parts)
             new_aid = db.add_qa_archive(
                 crypto,
                 query=f"[밀어내기: {last_pb['material_type']}] {last_pb['negative_issue'][:180]}",

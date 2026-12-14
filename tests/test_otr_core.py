@@ -760,10 +760,29 @@ def run_all_tests() -> None:
         assert "otr-card-subhead-line" in html_p and "otr-card-para" in html_p
         assert "<script>" not in _render_paragraphs_html("<script>alert(1)</script>")
 
-        from ai_engine import PressReleaseSchema, PushbackMaterialSchema
+        from ai_engine import (
+            PressReleaseSchema,
+            PushbackMaterialSchema,
+            format_reporter_gaps_text,
+        )
 
         assert "verification_and_additions" in PressReleaseSchema.model_fields
         assert "verification_and_additions" in PushbackMaterialSchema.model_fields
+        assert "reporter_reporting_gaps" in PressReleaseSchema.model_fields
+        assert "reporter_reporting_gaps" in PushbackMaterialSchema.model_fields
+        gaps_txt = format_reporter_gaps_text(
+            [
+                {
+                    "gap_topic": "MOU 본계약 전환 시점",
+                    "reporter_question": "본계약 전환 시기와 예상 매출 규모는 어느 정도입니까?",
+                    "why_needed": "독자 입장에서 실적 기여 시점 확인이 필요함",
+                    "prep_guidance": "본문에 향후 일정 1문장 보강, 금액은 문의 시 구두 선 긋기",
+                }
+            ]
+        )
+        assert "MOU 본계약 전환 시점" in gaps_txt
+        assert "예상 취재 질문:" in gaps_txt
+        assert "사전 보강·대응 가이드:" in gaps_txt
 
         # 9-11. 업로드 자료 배포·기준일 및 배포 매체 자동 추출 + 연도 우선 매칭 검증
         from retriever import extract_document_media_outlet, extract_document_release_date

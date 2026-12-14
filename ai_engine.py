@@ -90,6 +90,18 @@ class DisclosureBriefingSchema(BaseModel):
     expected_qa: list[FollowupQAItemSchema] = Field(description="네이버뉴스 동일 키워드·이슈 보도 흐름과 4대 매체 타사 유사 이슈를 반영한 기자 예상 질의 및 팩트 기반 권장 답변 Q&A 3~5건")
 
 
+class ReporterGapItemSchema(BaseModel):
+    gap_topic: str = Field(description="출입기자·데스크가 초안에서 취재 공백으로 짚을 핵심 항목 (예: MOU 본계약 전환 시점·매출 기여 시기 부재)")
+    reporter_question: str = Field(description="기자가 기사화 전 전화로 바로 물어볼 구체적 추가 취재 질문 1문장")
+    why_needed: str = Field(description="데스크 채택·기사 완성도·팩트 검증을 위해 기자가 이 내용을 확인해야 하는 이유 1문장")
+    prep_guidance: str = Field(
+        description=(
+            "홍보팀 사전 대응 가이드 — 배포 전 본문에 미리 한 줄 보태면 좋은 팩트인지, "
+            "문의 시 백그라운드 구두 대응(또는 내부 확인 필요)으로 선을 그을지 구체적으로 기재"
+        )
+    )
+
+
 class PressReleaseSchema(BaseModel):
     headlines: list[str] = Field(
         description=(
@@ -116,6 +128,13 @@ class PressReleaseSchema(BaseModel):
             "각 항목 앞에 [누락 팩트], [내부·외부 확인], [완성도·노출 보강] 태그를 붙여 구체적으로 기재 "
             "(예: '[누락 팩트] 부가세 포함 여부 및 착공 예정일 확인 필요', '[내부·외부 확인] 발주처 사명 노출 사전 협의 필요', "
             "'[완성도·노출 보강] 현장 조감도·최근 3년 수주 추이 표 첨부 권장')"
+        ),
+    )
+    reporter_reporting_gaps: list[ReporterGapItemSchema] = Field(
+        default_factory=list,
+        description=(
+            "실제 경제지·산업부 출입기자 및 데스크 시점에서 초안을 검토했을 때 기사화를 위해 "
+            "추가 취재가 필요한 부분 3~5건 (비교 수치 공백, 본계약·매출 인식 시점, 적용 규모·비용 부담, 기존 사업과의 차별점 등)"
         ),
     )
     risk_checklist: list[str] = Field(description="배포 전 공정공시(공시 선후 관계)·표시광고법·표현 리스크 점검 항목 3~5개")
@@ -148,6 +167,13 @@ class PushbackMaterialSchema(BaseModel):
             "각 항목 앞에 [누락 팩트], [내부·외부 확인], [완성도·노출 보강] 태그를 붙여 구체적으로 기재 "
             "(예: '[누락 팩트] 긍정 성과 수치의 기준 시점·공시 근거 보완 필요', '[내부·외부 확인] 법무·IR팀과 반박 수위 사전 조율 필요', "
             "'[완성도·노출 보강] 시차 배포용 현장 사진·재무 개선 인포그래픽 첨부 권장')"
+        ),
+    )
+    reporter_reporting_gaps: list[ReporterGapItemSchema] = Field(
+        default_factory=list,
+        description=(
+            "출입기자·데스크 시점에서 밀어내기 초안을 읽었을 때 기사 채택을 위해 추가 취재·확인이 필요한 부분 3~5건 "
+            "(부정 이슈와의 실질적 해소 연결고리, 검증 가능한 비교 수치, 현장·재무 디테일 공백 등)"
         ),
     )
     key_facts: list[str] = Field(description="기자 설득용 핵심 팩트 불릿 3~5개")
@@ -670,6 +696,7 @@ class PREngine:
 [직접 입력 초안 텍스트]와 [첨부파일 원문]이 함께 제공되면 두 자료의 핵심 팩트·수치·방향을 빠짐없이 모두 종합 반영하세요.
 본문(`body`)은 반드시 문단별(리드문 / 본문 1 / **굵은 소제목** / 본문 2 / 본문 3 / 임원·관계자 코멘트 / 향후 계획)로 빈 줄(\n\n)을 넣어 한 덩어리로 붙지 않게 명확히 구분하세요.
 작성 후에는 초안·첨부파일·DB를 대조해 실제로 빠진 필수 팩트(`[누락 팩트]`), 유관부서·발주처와 배포 전 확인해야 할 사항(`[내부·외부 확인]`), 기사 채택률·포털·GEO 노출을 높이기 위해 보강하면 좋은 요소(`[완성도·노출 보강]`)를 `verification_and_additions`에 3~6개 구체적으로 도출하세요.
+또한 **실제 경제지·산업부 출입기자 및 데스크 시점**으로 초안을 냉정하게 검토해, 기사화·팩트 검증을 위해 전화로 추가 취재할 수밖에 없는 공백(전년·경쟁사 비교 수치, MOU 본계약 전환 일정·구속력, 매출 인식 시점, 적용 현장 규모, 비용·리스크 등) 3~5건을 `reporter_reporting_gaps`에 정리하고 각 항목마다 `본문 선반영` vs `문의 시 구두/백그라운드 선 긋기` 가이드를 제시하세요.
 
 [보도자료 작성 가이드 (포털 SEO + GEO AI 최적화 + 언론 교열)]
 {press_guide}
@@ -750,6 +777,7 @@ class PREngine:
 [직접 입력 이슈·초안]과 [첨부파일 원문]이 함께 제공되면 두 자료의 핵심 팩트·이슈·강조 내용을 빠짐없이 모두 종합 반영하세요.
 본문(`body`)은 반드시 문단별(리드문 / 본문 1 / **굵은 소제목** / 본문 2 / 본문 3 / 임원·관계자 코멘트 / 향후 계획)로 빈 줄(\n\n)을 넣어 한 덩어리로 붙지 않게 명확히 구분하세요.
 작성 후에는 초안·첨부파일·DB를 대조해 실제로 빠진 필수 팩트(`[누락 팩트]`), 법무·IR·사업부 등 내부 확인이 필요한 사항(`[내부·외부 확인]`), 포털 상위 노출·기사화 확률을 높이기 위해 보강하면 좋은 시각자료·근거(`[완성도·노출 보강]`)를 `verification_and_additions`에 3~6개 구체적으로 도출하세요.
+또한 **실제 출입기자·데스크 시점**으로 밀어내기 초안을 검토해, 기사 채택이나 객관성 검증을 위해 추가 취재·확인이 필요한 공백(부정 이슈와의 실질적 연결·해소 근거, 비교 수치, 현장·재무 디테일 등) 3~5건을 `reporter_reporting_gaps`에 정리하고 각 항목의 사전 대응 가이드를 제시하세요.
 
 [밀어내기 자료 작성 가이드 (포털 SEO · GEO · 언론 교열 · 위기 안전가드)]
 {pushback_guide}
@@ -1128,4 +1156,25 @@ def format_followup_qa_text(items: list[dict[str, str]]) -> str:
             f"A{idx}. {item.get('recommended_answer', '')}\n"
             f"※ 주의: {item.get('caution', '')}"
         )
+    return "\n\n".join(blocks)
+
+
+def format_reporter_gaps_text(items: list[dict[str, Any]]) -> str:
+    """기자 시점 추가 취재 필요 포인트 목록을 읽기 쉬운 문단 텍스트로 포맷합니다."""
+    blocks: list[str] = []
+    for idx, item in enumerate(items or [], start=1):
+        topic = str(item.get("gap_topic", "")).strip()
+        q = str(item.get("reporter_question", "")).strip()
+        why = str(item.get("why_needed", "")).strip()
+        guide = str(item.get("prep_guidance", "")).strip()
+        if not (topic or q):
+            continue
+        lines = [f"**{idx}. {topic or '추가 취재 필요 항목'}**"]
+        if q:
+            lines.append(f"- 예상 취재 질문: {q}")
+        if why:
+            lines.append(f"- 기사화·검증 필요 이유: {why}")
+        if guide:
+            lines.append(f"- 사전 보강·대응 가이드: {guide}")
+        blocks.append("\n".join(lines))
     return "\n\n".join(blocks)

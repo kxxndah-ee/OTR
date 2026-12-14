@@ -606,6 +606,64 @@ a.otr-top-billing-btn:hover {
     margin-bottom: 0.55rem;
 }
 
+/* 좌측 사이드바(스티커 메모) 펼침 시 상단 헤더 OTR 타이틀이 가리지 않도록 자동 여백 보정 */
+@media (min-width: 769px) {
+    .stApp:has(section[data-testid="stSidebar"][aria-expanded="true"]) .st-key-otr_top_banner {
+        padding-left: 22rem !important;
+    }
+}
+
+/* 좌측 윈도우 스티커 메모 카드 스타일 */
+[class*="st-key-otr_sticky_card_yellow_"] {
+    background: #FEF9C3 !important;
+    border: 1px solid #FDE047 !important;
+    border-top: 5px solid #EAB308 !important;
+    border-radius: 8px !important;
+    padding: 0.55rem 0.65rem 0.6rem 0.65rem !important;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08) !important;
+    margin-bottom: 0.65rem !important;
+}
+
+[class*="st-key-otr_sticky_card_mint_"] {
+    background: #DCFCE7 !important;
+    border: 1px solid #86EFAC !important;
+    border-top: 5px solid #22C55E !important;
+    border-radius: 8px !important;
+    padding: 0.55rem 0.65rem 0.6rem 0.65rem !important;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08) !important;
+    margin-bottom: 0.65rem !important;
+}
+
+[class*="st-key-otr_sticky_card_sky_"] {
+    background: #E0F2FE !important;
+    border: 1px solid #7DD3FC !important;
+    border-top: 5px solid #0EA5E9 !important;
+    border-radius: 8px !important;
+    padding: 0.55rem 0.65rem 0.6rem 0.65rem !important;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08) !important;
+    margin-bottom: 0.65rem !important;
+}
+
+[class*="st-key-otr_sticky_card_pink_"] {
+    background: #FCE7F3 !important;
+    border: 1px solid #F9A8D4 !important;
+    border-top: 5px solid #EC4899 !important;
+    border-radius: 8px !important;
+    padding: 0.55rem 0.65rem 0.6rem 0.65rem !important;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08) !important;
+    margin-bottom: 0.65rem !important;
+}
+
+[class*="st-key-otr_sticky_card_"] textarea {
+    background: rgba(255, 255, 255, 0.48) !important;
+    border: 1px solid rgba(15, 23, 42, 0.10) !important;
+    color: #1E293B !important;
+    font-size: 0.88rem !important;
+    line-height: 21px !important;
+    min-height: 110px !important;
+    padding: 8px 10px !important;
+}
+
 /* 모든 멀티라인 입력칸(textarea) 줄 단위 높이·줄간격 정렬 (글자 중간 잘림 방지) */
 div[data-testid="stTextArea"] textarea {
     font-size: 0.94rem !important;

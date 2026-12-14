@@ -850,6 +850,19 @@ def run_all_tests() -> None:
         assert any(r["id"] == updated_ir_ids[0] and r["title"] == "2020년 IR자료(수정)" and "수정된" in r["content"] for r in refs_after_upd)
         assert any(r["id"] == direct_id and r["title"] == "원가기획팀" for r in refs_after_upd)
 
+        # 9-12. 메모장 및 좌측 스티커 메모 암호화 저장·수정·볼트 백업/복원 검증
+        m_id = db.add_memo(crypto, title="기자 미팅 메모", content="다음주 화요일 오후 2시", is_sticky=False, is_pinned=True)
+        s_id = db.add_memo(crypto, title="", content="오늘 3시 보도자료 배포 체크", is_sticky=True, color="mint")
+        assert db.update_memo(crypto, s_id, content="오늘 4시 보도자료 배포 체크", color="sky")
+        assert len(db.list_memos(crypto, is_sticky=False)) == 1
+        st_list = db.list_memos(crypto, is_sticky=True)
+        assert len(st_list) == 1 and "4시" in st_list[0]["content"] and st_list[0]["color"] == "sky"
+        snap = db.export_vault_payload(crypto)
+        assert len(snap.get("memos", [])) == 2
+        restored_counts = db.import_vault_payload(snap, crypto, replace_existing=True)
+        assert restored_counts["memos"] == 2
+        assert db.delete_memo(m_id) or len(db.list_memos(crypto)) == 2
+
         db.add_reference_doc(
             crypto,
             title="220629_한국경제_[기획자료] 코오롱글로벌 솔라스킨",

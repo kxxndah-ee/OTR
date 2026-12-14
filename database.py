@@ -223,6 +223,20 @@ class OTRDatabase:
                 );
                 CREATE INDEX IF NOT EXISTS idx_audit_created
                     ON audit_logs (created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS memos (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title_enc TEXT NOT NULL,
+                    content_enc TEXT NOT NULL,
+                    is_sticky INTEGER NOT NULL DEFAULT 0,
+                    is_pinned INTEGER NOT NULL DEFAULT 0,
+                    color TEXT NOT NULL DEFAULT 'yellow',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    author_role TEXT NOT NULL DEFAULT 'member'
+                );
+                CREATE INDEX IF NOT EXISTS idx_memos_sticky_pin
+                    ON memos (is_sticky, is_pinned DESC, updated_at DESC);
                 """
             )
         self._migrate_disclosures_watch_columns()
@@ -1621,10 +1635,121 @@ class OTRDatabase:
         return [self._decrypt_briefing_row(r, crypto) for r in rows]
 
     # ------------------------------------------------------------------
+    # Memos & Sticky Notes (Encrypted at Rest + Cloud Vault Persisted)
+    # ------------------------------------------------------------------
+    def _decrypt_memo_row(self, row: sqlite3.Row, crypto: CryptoManager) -> dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "title": crypto.decrypt_str(row["title_enc"]),
+            "content": crypto.decrypt_str(row["content_enc"]),
+            "is_sticky": bool(row["is_sticky"]),
+            "is_pinned": bool(row["is_pinned"]),
+            "color": str(row["color"] or "yellow"),
+            "created_at": str(row["created_at"]),
+            "updated_at": str(row["updated_at"]),
+            "author_role": str(row["author_role"] or "member"),
+        }
+
+    def add_memo(
+        self,
+        crypto: CryptoManager,
+        *,
+        title: str = "",
+        content: str = "",
+        is_sticky: bool = False,
+        is_pinned: bool = False,
+        color: str = "yellow",
+        author_role: str = "member",
+    ) -> int:
+        now = now_kst_str()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO memos (
+                    title_enc, content_enc, is_sticky, is_pinned, color,
+                    created_at, updated_at, author_role
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    crypto.encrypt_str(str(title or "").strip()),
+                    crypto.encrypt_str(str(content or "")),
+                    1 if is_sticky else 0,
+                    1 if is_pinned else 0,
+                    str(color or "yellow"),
+                    now,
+                    now,
+                    author_role,
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def update_memo(
+        self,
+        crypto: CryptoManager,
+        memo_id: int,
+        *,
+        title: Optional[str] = None,
+        content: Optional[str] = None,
+        is_pinned: Optional[bool] = None,
+        color: Optional[str] = None,
+        is_sticky: Optional[bool] = None,
+    ) -> bool:
+        sets: list[str] = ["updated_at = ?"]
+        params: list[Any] = [now_kst_str()]
+        if title is not None:
+            sets.append("title_enc = ?")
+            params.append(crypto.encrypt_str(str(title).strip()))
+        if content is not None:
+            sets.append("content_enc = ?")
+            params.append(crypto.encrypt_str(str(content)))
+        if is_pinned is not None:
+            sets.append("is_pinned = ?")
+            params.append(1 if is_pinned else 0)
+        if color is not None:
+            sets.append("color = ?")
+            params.append(str(color))
+        if is_sticky is not None:
+            sets.append("is_sticky = ?")
+            params.append(1 if is_sticky else 0)
+        params.append(int(memo_id))
+        with self._connect() as conn:
+            cur = conn.execute(
+                f"UPDATE memos SET {', '.join(sets)} WHERE id = ?",
+                tuple(params),
+            )
+            return cur.rowcount > 0
+
+    def delete_memo(self, memo_id: int) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM memos WHERE id = ?", (int(memo_id),))
+            return cur.rowcount > 0
+
+    def list_memos(
+        self,
+        crypto: CryptoManager,
+        *,
+        is_sticky: Optional[bool] = None,
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if is_sticky is None:
+                rows = conn.execute(
+                    "SELECT * FROM memos ORDER BY is_pinned DESC, updated_at DESC, id DESC"
+                ).fetchall()
+            elif is_sticky:
+                rows = conn.execute(
+                    "SELECT * FROM memos WHERE is_sticky = 1 ORDER BY is_pinned DESC, id ASC"
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM memos WHERE is_sticky = 0 ORDER BY is_pinned DESC, updated_at DESC, id DESC"
+                ).fetchall()
+        return [self._decrypt_memo_row(r, crypto) for r in rows]
+
+    # ------------------------------------------------------------------
     # Encrypted Vault Snapshot Export / Import (Cloud Persistence)
     # ------------------------------------------------------------------
     def export_vault_payload(self, crypto: CryptoManager) -> dict[str, Any]:
-        """아카이브·가이드라인·참고자료·공시브리핑·설정을 안전하게 스냅샷 dict로 내보냅니다."""
+        """아카이브·가이드라인·참고자료·공시브리핑·메모/스티커·설정을 안전하게 스냅샷 dict로 내보냅니다."""
         with self._connect() as conn:
             qa_rows = conn.execute("SELECT * FROM qa_archive ORDER BY id ASC").fetchall()
             gl_rows = conn.execute("SELECT * FROM guidelines ORDER BY key ASC").fetchall()
@@ -1632,9 +1757,10 @@ class OTRDatabase:
             usage_rows = conn.execute("SELECT * FROM api_usage_logs ORDER BY id ASC").fetchall()
             setting_rows = conn.execute("SELECT * FROM app_settings ORDER BY key ASC").fetchall()
             brief_rows = conn.execute("SELECT * FROM disclosure_briefings ORDER BY rcept_dt DESC").fetchall()
+            memo_rows = conn.execute("SELECT * FROM memos ORDER BY id ASC").fetchall()
 
         return {
-            "schema_version": 2,
+            "schema_version": 3,
             "exported_at": now_kst_str(),
             "app_settings": [dict(r) for r in setting_rows],
             "qa_archive": [self._decrypt_archive_row(r, crypto) for r in qa_rows],
@@ -1661,6 +1787,7 @@ class OTRDatabase:
             ],
             "disclosure_briefings": [self._decrypt_briefing_row(r, crypto) for r in brief_rows],
             "api_usage_logs": [dict(r) for r in usage_rows],
+            "memos": [self._decrypt_memo_row(r, crypto) for r in memo_rows],
         }
 
     def import_vault_payload(
@@ -1673,6 +1800,7 @@ class OTRDatabase:
             "reference_docs": 0,
             "disclosure_briefings": 0,
             "api_usage_logs": 0,
+            "memos": 0,
         }
         with self._connect() as conn:
             if replace_existing:
@@ -1681,6 +1809,8 @@ class OTRDatabase:
                 conn.execute("DELETE FROM reference_docs")
                 conn.execute("DELETE FROM disclosure_briefings")
                 conn.execute("DELETE FROM api_usage_logs")
+                if "memos" in payload:
+                    conn.execute("DELETE FROM memos")
 
             for s in payload.get("app_settings", []):
                 conn.execute(
@@ -1812,5 +1942,26 @@ class OTRDatabase:
                     ),
                 )
                 counts["api_usage_logs"] += 1
+
+            for mm in payload.get("memos", []):
+                conn.execute(
+                    """
+                    INSERT INTO memos (
+                        title_enc, content_enc, is_sticky, is_pinned, color,
+                        created_at, updated_at, author_role
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        crypto.encrypt_str(str(mm.get("title", ""))),
+                        crypto.encrypt_str(str(mm.get("content", ""))),
+                        1 if mm.get("is_sticky") else 0,
+                        1 if mm.get("is_pinned") else 0,
+                        str(mm.get("color", "yellow")),
+                        str(mm.get("created_at", now_kst_str())),
+                        str(mm.get("updated_at", now_kst_str())),
+                        str(mm.get("author_role", "member")),
+                    ),
+                )
+                counts["memos"] += 1
 
         return counts

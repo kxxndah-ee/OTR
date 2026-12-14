@@ -760,6 +760,11 @@ def run_all_tests() -> None:
         assert "otr-card-subhead-line" in html_p and "otr-card-para" in html_p
         assert "<script>" not in _render_paragraphs_html("<script>alert(1)</script>")
 
+        from ai_engine import PressReleaseSchema, PushbackMaterialSchema
+
+        assert "verification_and_additions" in PressReleaseSchema.model_fields
+        assert "verification_and_additions" in PushbackMaterialSchema.model_fields
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

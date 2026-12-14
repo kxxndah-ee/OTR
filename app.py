@@ -94,6 +94,7 @@ if (
     not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE")
     or not hasattr(_ai_engine_mod, "DEFAULT_GUIDE_QA")
     or "naver_issue_analysis" not in _ai_engine_mod.DisclosureBriefingSchema.model_fields
+    or "verification_and_additions" not in _ai_engine_mod.PressReleaseSchema.model_fields
 ):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
 if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
@@ -1860,15 +1861,29 @@ with tab_press:
             copy_label="보도자료 본문 전체 복사",
             copy_key="pr_body",
         )
+        verify_md = format_checkpoints_text(pr_res.get("verification_and_additions", []))
         risk_md = format_checkpoints_text(pr_res.get("risk_checklist", []))
         cite_md = format_citations_text(pr_res.get("citations", []))
+        render_comment_card(
+            title="3. 추가 보완 및 내부 확인 필요 항목",
+            subtitle="누락 팩트 · 유관부서/발주처 확인 · 완성도/노출 보강",
+            body=verify_md or "- 추가 보완 필요 항목 없음",
+            variant="risk",
+            copy_label="보완·확인 항목 복사",
+            copy_key="pr_verify_add",
+        )
         with st.container(border=True):
-            st.markdown("#### 3. 배포 전 홍보·공시 리스크 점검표")
+            st.markdown("#### 4. 배포 전 홍보·공시 리스크 점검표")
             st.markdown(risk_md or "- 특이 사항 없음")
-            st.markdown("#### 4. 인용 근거")
+            st.markdown("#### 5. 인용 근거")
             st.markdown(cite_md or "- 입력 팩트 기반")
 
         if st.button("아카이브에 저장", use_container_width=True, key="pr_save_arch"):
+            combined_pr_chk = (
+                f"[추가 보완 및 내부 확인 필요 항목]\n{verify_md}\n\n[리스크 점검표]\n{risk_md}"
+                if verify_md
+                else risk_md
+            )
             new_aid = db.add_qa_archive(
                 crypto,
                 query=f"[보도자료] {last_pr['topic']}",
@@ -1878,7 +1893,7 @@ with tab_press:
                 basic_comment=pr_res.get("body", ""),
                 short_comment=headlines_txt,
                 risk_comment=sub_txt,
-                checkpoints=risk_md,
+                checkpoints=combined_pr_chk,
                 citations=cite_md,
                 memo="보도자료 메뉴에서 저장",
                 author_role=current_role,
@@ -2070,17 +2085,26 @@ with tab_pushback:
             copy_key="pb_body",
         )
 
+        pb_verify_md = format_checkpoints_text(pb_res.get("verification_and_additions", []))
         facts_md = format_checkpoints_text(pb_res.get("key_facts", []))
         warns_md = format_checkpoints_text(pb_res.get("risk_warnings", []))
+        render_comment_card(
+            title="4. 추가 보완 및 내부 확인 필요 항목",
+            subtitle="누락 팩트 · 유관부서 확인 · 상위 노출/시각자료 보강",
+            body=pb_verify_md or "- 추가 보완 필요 항목 없음",
+            variant="risk",
+            copy_label="보완·확인 항목 복사",
+            copy_key="pb_verify_add",
+        )
         with st.container(border=True):
-            st.markdown("#### 4. 기자 설득용 핵심 팩트")
+            st.markdown("#### 5. 기자 설득용 핵심 팩트")
             st.markdown(facts_md or "- 없음")
-            st.markdown("#### 5. 역효과 방지 리스크 주의사항")
+            st.markdown("#### 6. 역효과 방지 리스크 주의사항")
             st.markdown(warns_md or "- 없음")
 
         def_qa = pb_res.get("defense_qa", [])
         if def_qa:
-            st.markdown("#### 6. 예상 반문 및 방어 Q&A")
+            st.markdown("#### 7. 예상 반문 및 방어 Q&A")
             for idx, dq in enumerate(def_qa, start=1):
                 render_comment_card(
                     title=f"Q{idx}. {dq.get('question', '')}",
@@ -2092,6 +2116,11 @@ with tab_pushback:
                 )
 
         if st.button("아카이브에 저장", use_container_width=True, key="pb_save_arch"):
+            combined_pb_chk = (
+                f"[추가 보완 및 내부 확인 필요 항목]\n{pb_verify_md}\n\n[역효과 방지 주의사항]\n{warns_md}"
+                if pb_verify_md
+                else warns_md
+            )
             new_aid = db.add_qa_archive(
                 crypto,
                 query=f"[밀어내기: {last_pb['material_type']}] {last_pb['negative_issue'][:180]}",
@@ -2101,7 +2130,7 @@ with tab_pushback:
                 basic_comment=pb_res.get("body", ""),
                 short_comment=pb_heads,
                 risk_comment=pb_res.get("strategy_summary", ""),
-                checkpoints=warns_md,
+                checkpoints=combined_pb_chk,
                 citations=facts_md,
                 followup_qa=format_followup_qa_text(def_qa),
                 memo=f"타깃: {last_pb['target_media']}",

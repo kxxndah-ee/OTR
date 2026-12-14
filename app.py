@@ -3325,6 +3325,7 @@ with tab_db:
         "기획자료",
         "공시자료",
         "IR 자료",
+        "코멘트",
         "실적·재무 자료",
         "공시 초안",
         "기존 Q&A",
@@ -3500,88 +3501,115 @@ with tab_db:
     ref_docs = db.list_reference_docs(crypto, include_content=True)
     st.markdown(f"#### 업로드된 파일 리스트 ({len(ref_docs)}건)")
     if ref_docs:
-        up_page_size = 10
-        up_total = len(ref_docs)
-        up_total_pages = max(1, (up_total + up_page_size - 1) // up_page_size)
-        up_cur_page = int(st.session_state.get("tab6_upload_list_page", 1))
-        up_cur_page = max(1, min(up_total_pages, up_cur_page))
-        st.session_state["tab6_upload_list_page"] = up_cur_page
-        up_start = (up_cur_page - 1) * up_page_size
-        up_slice = ref_docs[up_start : up_start + up_page_size]
+        def _render_uploaded_docs_table(docs_subset: list[dict[str, Any]], tab_slug: str) -> None:
+            up_total = len(docs_subset)
+            if up_total == 0:
+                st.caption("해당 분류에 등록된 자료가 없습니다.")
+                return
 
-        with st.container(border=True):
-            _up_col_spec = [0.42, 0.96, 0.86, 0.78, 0.96, 2.65, 1.08]
-            th1, th2, th3, th4, th5, th6, th7 = st.columns(_up_col_spec, vertical_alignment="center")
-            th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-            th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
-            th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-            th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
-            th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>업로드</div>", unsafe_allow_html=True)
-            th6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-            th7.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>다운로드</div>", unsafe_allow_html=True)
-            for idx_u, rd in enumerate(up_slice):
-                row_no_u = up_total - (up_start + idx_u)
-                rd_rel = extract_document_release_date(
-                    rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
-                )
-                rd_outlet = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
-                rd_type_clean = str(rd.get("doc_type") or "").strip().strip("[]")
-                rd_title_clean = str(rd.get("title") or "").strip()
-                r1, r2, r3, r4, r5, r6, r7 = st.columns(_up_col_spec, vertical_alignment="center")
-                r1.markdown(
-                    f"<div style='text-align:center;font-size:0.88rem;'>{row_no_u}</div>",
-                    unsafe_allow_html=True,
-                )
-                r2.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_rel else '#94A3B8'};'>"
-                    f"{_html_mod.escape(rd_rel) if rd_rel else '-'}</div>",
-                    unsafe_allow_html=True,
-                )
-                r3.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;'>"
-                    f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
-                    unsafe_allow_html=True,
-                )
-                r4.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};'>"
-                    f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
-                    unsafe_allow_html=True,
-                )
-                r5.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;'>{_html_mod.escape(str(rd.get('uploaded_at', ''))[:10])}</div>",
-                    unsafe_allow_html=True,
-                )
-                r6.markdown(
-                    f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
-                    unsafe_allow_html=True,
-                )
-                dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
-                dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-                r7.download_button(
-                    "다운로드",
-                    data=dl_bytes,
-                    file_name=f"{dl_stem}.txt",
-                    mime="text/plain",
-                    key=f"tab6_dl_ref_{rd['id']}_{up_cur_page}",
-                    use_container_width=True,
-                )
+            up_page_size = 10
+            up_total_pages = max(1, (up_total + up_page_size - 1) // up_page_size)
+            page_state_key = f"tab6_upload_list_page_{tab_slug}"
+            up_cur_page = int(st.session_state.get(page_state_key, 1))
+            up_cur_page = max(1, min(up_total_pages, up_cur_page))
+            st.session_state[page_state_key] = up_cur_page
+            up_start = (up_cur_page - 1) * up_page_size
+            up_slice = docs_subset[up_start : up_start + up_page_size]
 
-        if up_total_pages > 1:
-            up_p1, up_p2, up_p3 = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
-            with up_p1:
-                if st.button("<", key="tab6_up_prev", disabled=(up_cur_page <= 1), use_container_width=True):
-                    st.session_state["tab6_upload_list_page"] = max(1, up_cur_page - 1)
-                    st.rerun()
-            with up_p2:
-                st.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                    f"{up_cur_page} / {up_total_pages} 페이지 (표시 {up_start + 1}~{min(up_start + up_page_size, up_total)} / 총 {up_total}건)</div>",
-                    unsafe_allow_html=True,
-                )
-            with up_p3:
-                if st.button(">", key="tab6_up_next", disabled=(up_cur_page >= up_total_pages), use_container_width=True):
-                    st.session_state["tab6_upload_list_page"] = min(up_total_pages, up_cur_page + 1)
-                    st.rerun()
+            with st.container(border=True):
+                _up_col_spec = [0.42, 0.96, 0.86, 0.78, 0.96, 2.65, 1.08]
+                th1, th2, th3, th4, th5, th6, th7 = st.columns(_up_col_spec, vertical_alignment="center")
+                th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+                th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+                th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
+                th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
+                th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>업로드</div>", unsafe_allow_html=True)
+                th6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                th7.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>다운로드</div>", unsafe_allow_html=True)
+                for idx_u, rd in enumerate(up_slice):
+                    row_no_u = up_total - (up_start + idx_u)
+                    rd_rel = extract_document_release_date(
+                        rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
+                    )
+                    rd_outlet = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
+                    rd_type_clean = str(rd.get("doc_type") or "").strip().strip("[]")
+                    rd_title_clean = str(rd.get("title") or "").strip()
+                    r1, r2, r3, r4, r5, r6, r7 = st.columns(_up_col_spec, vertical_alignment="center")
+                    r1.markdown(
+                        f"<div style='text-align:center;font-size:0.88rem;'>{row_no_u}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r2.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_rel else '#94A3B8'};'>"
+                        f"{_html_mod.escape(rd_rel) if rd_rel else '-'}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r3.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;'>"
+                        f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r4.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};'>"
+                        f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r5.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;'>{_html_mod.escape(str(rd.get('uploaded_at', ''))[:10])}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r6.markdown(
+                        f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
+                    dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
+                    r7.download_button(
+                        "다운로드",
+                        data=dl_bytes,
+                        file_name=f"{dl_stem}.txt",
+                        mime="text/plain",
+                        key=f"tab6_dl_ref_{tab_slug}_{rd['id']}_{up_cur_page}",
+                        use_container_width=True,
+                    )
+
+            if up_total_pages > 1:
+                up_p1, up_p2, up_p3 = st.columns([1.0, 2.6, 1.0], vertical_alignment="center")
+                with up_p1:
+                    if st.button("<", key=f"tab6_up_prev_{tab_slug}", disabled=(up_cur_page <= 1), use_container_width=True):
+                        st.session_state[page_state_key] = max(1, up_cur_page - 1)
+                        st.rerun()
+                with up_p2:
+                    st.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
+                        f"{up_cur_page} / {up_total_pages} 페이지 (표시 {up_start + 1}~{min(up_start + up_page_size, up_total)} / 총 {up_total}건)</div>",
+                        unsafe_allow_html=True,
+                    )
+                with up_p3:
+                    if st.button(">", key=f"tab6_up_next_{tab_slug}", disabled=(up_cur_page >= up_total_pages), use_container_width=True):
+                        st.session_state[page_state_key] = min(up_total_pages, up_cur_page + 1)
+                        st.rerun()
+
+        # 유형별 탭 구성: 전체 + 기본 유형 목록 + 기존 DB에 남아있는 기타 유형
+        _extra_existing_types = [
+            str(r.get("doc_type") or "").strip()
+            for r in ref_docs
+            if str(r.get("doc_type") or "").strip() and str(r.get("doc_type") or "").strip() not in upload_doc_types
+        ]
+        _ordered_cat_types = list(upload_doc_types)
+        for _et in _extra_existing_types:
+            if _et not in _ordered_cat_types:
+                _ordered_cat_types.append(_et)
+
+        _cat_buckets: list[tuple[str, str, list[dict[str, Any]]]] = [("all", f"전체 ({len(ref_docs)})", ref_docs)]
+        for _idx_t, _dtype in enumerate(_ordered_cat_types, start=1):
+            _sub = [r for r in ref_docs if str(r.get("doc_type") or "").strip() == _dtype]
+            _cat_buckets.append((f"t{_idx_t}", f"{_dtype} ({len(_sub)})", _sub))
+
+        _cat_tab_objs = st.tabs([lbl for _, lbl, _ in _cat_buckets])
+        for _tab_obj, (_slug, _, _subset) in zip(_cat_tab_objs, _cat_buckets):
+            with _tab_obj:
+                _render_uploaded_docs_table(_subset, _slug)
 
         with st.expander(f"업로드 자료 유형 변경·브리핑·삭제 관리 ({len(ref_docs)}건)", expanded=False):
             for rd in ref_docs:

@@ -685,8 +685,8 @@ a.otr-top-billing-btn:hover {
     .st-key-otr_sticky_dock {
         position: fixed !important;
         top: 4.85rem !important;
-        right: 1.35rem !important;
-        width: 268px !important;
+        right: 1.2rem !important;
+        width: 308px !important;
         max-height: calc(100vh - 8.2rem) !important;
         overflow-y: auto !important;
         z-index: 90 !important;
@@ -696,10 +696,10 @@ a.otr-top-billing-btn:hover {
     }
 }
 
-@media (min-width: 1180px) and (max-width: 1360px) {
+@media (min-width: 1180px) and (max-width: 1380px) {
     .st-key-otr_sticky_dock {
-        width: 228px !important;
-        right: 0.75rem !important;
+        width: 262px !important;
+        right: 0.65rem !important;
     }
 }
 
@@ -707,6 +707,19 @@ a.otr-top-billing-btn:hover {
     .st-key-otr_sticky_dock {
         margin-top: 1.1rem !important;
     }
+}
+
+/* 스티커 메모 textarea 내 'Press Ctrl+Enter to apply' 안내 문구 숨김 */
+.st-key-otr_sticky_dock [data-testid="InputInstructions"] {
+    display: none !important;
+}
+
+.otr-sticky-autosave-top {
+    text-align: right !important;
+    font-size: 0.72rem !important;
+    color: #64748B !important;
+    line-height: 1.2 !important;
+    margin: 0 0 0.2rem 0 !important;
 }
 
 /* 윈도우 스티커 메모 카드 스타일 */

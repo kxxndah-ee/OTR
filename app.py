@@ -1055,16 +1055,6 @@ def _autosave_sticky_cb(memo_id: int) -> None:
 def render_floating_sticky_notes() -> None:
     """화면 우측 빈 여백에 접기 없이 상시 노출되는 윈도우 스티커 메모 도크를 렌더링합니다."""
     with st.container(key="otr_sticky_dock"):
-        st_hdr1, st_hdr2 = st.columns([3.0, 1.0], vertical_alignment="center")
-        with st_hdr1:
-            st.markdown("<div style='font-size:0.95rem;font-weight:700;color:#0F2942;'>스티커 메모</div>", unsafe_allow_html=True)
-        with st_hdr2:
-            if st.button("", icon=":material/add:", help="새 스티커 추가", key="dock_sticky_add", use_container_width=True):
-                next_color = _STICKY_COLOR_KEYS[len(db.list_memos(crypto, is_sticky=True)) % len(_STICKY_COLOR_KEYS)]
-                db.add_memo(crypto, title="", content="", is_sticky=True, color=next_color, author_role=current_role)
-                sync_usage_to_vault_silently("add sticky memo")
-                st.rerun()
-
         sticky_notes = db.list_memos(crypto, is_sticky=True)
         if not sticky_notes:
             db.add_memo(crypto, title="", content="", is_sticky=True, color="yellow", author_role=current_role)
@@ -1074,7 +1064,11 @@ def render_floating_sticky_notes() -> None:
             sid = sn["id"]
             scolor = sn["color"] if sn["color"] in _STICKY_COLOR_LABELS else "yellow"
             with st.container(key=f"otr_sticky_card_{scolor}_{sid}"):
-                sc_top1, sc_top2, sc_top3 = st.columns([1.8, 0.85, 0.85], vertical_alignment="center")
+                st.markdown(
+                    f"<div class='otr-sticky-autosave-top'>자동 저장 · {_html_mod.escape(sn['updated_at'][5:16])}</div>",
+                    unsafe_allow_html=True,
+                )
+                sc_top1, sc_top2, sc_top3, sc_top4 = st.columns([1.65, 0.7, 0.7, 0.7], vertical_alignment="center")
                 with sc_top1:
                     picked_color = st.selectbox(
                         "색상",
@@ -1103,6 +1097,18 @@ def render_floating_sticky_notes() -> None:
                 with sc_top3:
                     if st.button(
                         "",
+                        icon=":material/add:",
+                        help="새 스티커 추가",
+                        key=f"sticky_add_btn_{sid}",
+                        use_container_width=True,
+                    ):
+                        next_color = _STICKY_COLOR_KEYS[len(sticky_notes) % len(_STICKY_COLOR_KEYS)]
+                        db.add_memo(crypto, title="", content="", is_sticky=True, color=next_color, author_role=current_role)
+                        sync_usage_to_vault_silently("add sticky memo")
+                        st.rerun()
+                with sc_top4:
+                    if st.button(
+                        "",
                         icon=":material/close:",
                         help="스티커 삭제 (마지막 1개는 내용 비우기)",
                         key=f"sticky_del_btn_{sid}",
@@ -1127,7 +1133,6 @@ def render_floating_sticky_notes() -> None:
                     on_change=_autosave_sticky_cb,
                     args=(sid,),
                 )
-                st.caption(f"자동 저장 · {sn['updated_at'][5:16]}")
 
 
 with st.sidebar:
@@ -4838,7 +4843,7 @@ with tab_memo:
             mid = mm["id"]
             pin_prefix = "[고정] " if mm["is_pinned"] else ""
             preview_line = (mm["content"].strip().splitlines()[0][:45] if mm["content"].strip() else "")
-            exp_lbl = f"{pin_prefix}{mm['title']}  ({mm['updated_at'][:16]})" + (f" — {preview_line}" if preview_line else "")
+            exp_lbl = f"{pin_prefix}[{mm['updated_at'][:10]}] {mm['title']}" + (f" — {preview_line}" if preview_line else "")
             with st.expander(exp_lbl, expanded=False):
                 em1, em2 = st.columns([3.0, 1.0], vertical_alignment="center")
                 with em1:

@@ -39,14 +39,30 @@ def main() -> None:
         assert len(at.tabs) == 0, "오입력 후에도 탭이 노출되어서는 안 됨"
         assert len(at.error) >= 1, f"오입력 경고 메시지가 표시되어야 함 (errors={at.error})"
 
-        # 3) 팀원 비밀번호 로그인 성공 → 9개 메인 업무 탭 정상 렌더링
+        # 3) 팀원 비밀번호 로그인 성공 → 9개 메인 업무 탭 + 탭 6 내부 4개 서브탭 정상 렌더링
         at.text_input[0].input("team-pass-123")
         at.button[0].click().run()
         assert not at.exception, f"로그인 후 예외 발생: {at.exception}"
-        assert len(at.tabs) == 9, (
-            f"9개 메인 탭이 렌더링되어야 함 (실제: {len(at.tabs)}, "
-            f"errors={[e.value for e in at.error]}, auth={at.session_state.get('auth_authenticated')})"
-        )
+        tab_labels = [t.label for t in at.tabs]
+        expected_main = [
+            "1. 코멘트",
+            "2. 보도자료",
+            "3. 밀어내기",
+            "4. 팩트체크",
+            "5. 데이터 검색",
+            "6. 업로드 및 Q&A",
+            "7. KGC",
+            "8. 업계",
+            "9. 메모",
+        ]
+        expected_sub6 = [
+            "데이터 업로드",
+            "코멘트 등록",
+            "Open Dart 이슈 브리핑 및 예상 Q&A",
+            "기사 스터디",
+        ]
+        for lbl in expected_main + expected_sub6:
+            assert lbl in tab_labels, f"필수 탭 누락: {lbl} (실제: {tab_labels})"
 
         # 4) 상단 [관리자] 버튼 클릭 시 관리자 설정 패널로 정상 전환
         admin_btns = [b for b in at.button if b.key == "otr_header_admin_toggle"]

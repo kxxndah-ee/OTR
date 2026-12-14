@@ -1244,7 +1244,13 @@ def _build_rss_date_filter(period_days: int = 7, start_date: str = "", end_date:
 
 def _fetch_google_rss_raw(query: str, timeout: int = 9) -> list[dict[str, Any]]:
     rss_url = f"https://news.google.com/rss/search?q={quote_plus(query)}&hl=ko&gl=KR&ceid=KR:ko"
-    headers = {"User-Agent": "OTR-PR-Monitor/1.0"}
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8",
+    }
     try:
         resp = requests.get(rss_url, headers=headers, timeout=timeout)
         if resp.status_code != 200:
@@ -1355,6 +1361,44 @@ def fetch_kgc_period_news(
             if len(collected) >= max_articles:
                 break
 
+    # 클라우드 서버 IP에서 Google News RSS가 제한되거나 기사 수가 부족할 때 네이버 뉴스 공개 검색 폴백
+    if len(collected) < min(8, max_articles):
+        browser_headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8",
+        }
+        try:
+            search_url = f"https://search.naver.com/search.naver?where=news&sm=tab_jum&sort=1&query={quote_plus(company_name)}"
+            resp = requests.get(search_url, headers=browser_headers, timeout=9)
+            if resp.status_code == 200:
+                parsed_nv = _parse_naver_news_search_html(
+                    resp.text,
+                    query_label=company_name,
+                    limit=max_articles - len(collected),
+                )
+                for item in parsed_nv:
+                    t = item["title"]
+                    if not t or t in seen_titles:
+                        continue
+                    seen_titles.add(t)
+                    collected.append(
+                        {
+                            "company": company_name,
+                            "outlet": item.get("outlet") or "네이버뉴스",
+                            "title": t,
+                            "snippet": item.get("snippet", ""),
+                            "url": item.get("url", ""),
+                            "published_at": item.get("published_at") or "-",
+                        }
+                    )
+                    if len(collected) >= max_articles:
+                        break
+        except Exception:
+            pass
+
     collected.sort(key=lambda x: x.get("published_at", ""), reverse=True)
     return collected[:max_articles]
 
@@ -1423,4 +1467,56 @@ def fetch_top20_industry_news(
         deduped.append(row)
         if len(deduped) >= max_articles:
             break
+
+    # Google RSS가 클라우드 IP에서 제한된 경우 네이버 뉴스 공개 검색으로 보완
+    if len(deduped) < 8:
+        browser_headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8",
+        }
+        fallback_queries = [
+            "삼성물산 현대건설 대우건설 수주",
+            "DL이앤씨 GS건설 현대엔지니어링 실적",
+            "포스코이앤씨 롯데건설 SK에코플랜트 건설",
+            "HDC현대산업개발 호반건설 한화 건설",
+        ]
+        for fq in fallback_queries:
+            if len(deduped) >= max_articles:
+                break
+            try:
+                resp = requests.get(
+                    f"https://search.naver.com/search.naver?where=news&sm=tab_jum&sort=1&query={quote_plus(fq)}",
+                    headers=browser_headers,
+                    timeout=8,
+                )
+                if resp.status_code == 200:
+                    for item in _parse_naver_news_search_html(resp.text, query_label=fq, limit=8):
+                        t = item["title"]
+                        if not t or t in seen_titles:
+                            continue
+                        seen_titles.add(t)
+                        blob = f"{t} {item.get('snippet', '')}".lower()
+                        matched_co = "상위 20위권"
+                        for rank, name, q in TOP20_CONSTRUCTORS_2026:
+                            if name.lower() in blob or q.split()[0].lower() in blob:
+                                matched_co = f"{rank}위 {name}"
+                                break
+                        deduped.append(
+                            {
+                                "company": matched_co,
+                                "outlet": item.get("outlet") or "네이버뉴스",
+                                "title": t,
+                                "snippet": item.get("snippet", ""),
+                                "url": item.get("url", ""),
+                                "published_at": item.get("published_at") or "-",
+                            }
+                        )
+                        if len(deduped) >= max_articles:
+                            break
+            except Exception:
+                continue
+
     return deduped

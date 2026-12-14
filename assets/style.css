@@ -400,13 +400,13 @@ a.otr-top-billing-btn:hover {
     background: #F8FAFC !important;
 }
 
-/* 1번 탭 참고자료 추가: 직접 입력칸 옆 소형 [업로드] 원클릭 파일 탐색기 버튼 */
-.st-key-tab1_ref_bar [data-testid="stFileUploader"] {
+/* 1·2·3번 탭 소형 [업로드] 원클릭 파일 탐색기 버튼 (참고자료 · 초안 · 밀어내기 기사 업로드 공용) */
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploader"] {
     margin: 0 !important;
     padding: 0 !important;
 }
 
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] {
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] {
     padding: 0 !important;
     margin: 0 !important;
     border: none !important;
@@ -420,25 +420,25 @@ a.otr-top-billing-btn:hover {
     overflow: hidden !important;
 }
 
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzoneInstructions"],
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] small,
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] > div:not(:has(button)),
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] > span:not(:has(button)),
-.st-key-tab1_ref_bar [data-testid="stFileUploaderFile"],
-.st-key-tab1_ref_bar [data-testid="stFileUploaderPagination"],
-.st-key-tab1_ref_bar [data-testid="stFileUploader"] ul,
-.st-key-tab1_ref_bar [data-testid="stFileUploader"] > div:has([data-testid="stFileUploaderFile"]) {
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzoneInstructions"],
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] small,
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > div:not(:has(button)),
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > span:not(:has(button)),
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderFile"],
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderPagination"],
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploader"] ul,
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploader"] > div:has([data-testid="stFileUploaderFile"]) {
     display: none !important;
 }
 
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] > div:has(button),
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] > span:has(button) {
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > div:has(button),
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > span:has(button) {
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
 }
 
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] button {
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button {
     width: 100% !important;
     height: 38px !important;
     min-height: 38px !important;
@@ -456,11 +456,11 @@ a.otr-top-billing-btn:hover {
     box-sizing: border-box !important;
 }
 
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] button * {
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button * {
     display: none !important;
 }
 
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] button::after {
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button::after {
     content: "업로드";
     font-size: 0.84rem !important;
     font-weight: 600 !important;
@@ -469,7 +469,7 @@ a.otr-top-billing-btn:hover {
     white-space: nowrap !important;
 }
 
-.st-key-tab1_ref_bar [data-testid="stFileUploaderDropzone"] button:hover {
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button:hover {
     border-color: #1B4F72 !important;
     background: #F8FAFC !important;
 }

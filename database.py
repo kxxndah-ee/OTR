@@ -194,7 +194,8 @@ class OTRDatabase:
                     content_enc TEXT NOT NULL,
                     char_count INTEGER NOT NULL DEFAULT 0,
                     uploaded_at TEXT NOT NULL,
-                    uploaded_by TEXT NOT NULL DEFAULT 'member'
+                    uploaded_by TEXT NOT NULL DEFAULT 'member',
+                    media_outlet TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE TABLE IF NOT EXISTS api_usage_logs (
@@ -255,6 +256,12 @@ class OTRDatabase:
                 conn.execute("ALTER TABLE disclosures ADD COLUMN watch_severity TEXT NOT NULL DEFAULT '낮음'")
             if "watch_reason" not in cols:
                 conn.execute("ALTER TABLE disclosures ADD COLUMN watch_reason TEXT NOT NULL DEFAULT ''")
+            ref_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(reference_docs)").fetchall()
+            }
+            if "media_outlet" not in ref_cols:
+                conn.execute("ALTER TABLE reference_docs ADD COLUMN media_outlet TEXT NOT NULL DEFAULT ''")
 
     def _ensure_default_settings(self) -> None:
         defaults = {
@@ -1120,14 +1127,15 @@ class OTRDatabase:
         filename: str,
         content: str,
         uploaded_by: str = "member",
+        media_outlet: str = "",
     ) -> int:
         now = now_kst_str()
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO reference_docs (
-                    title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     title.strip(),
@@ -1137,6 +1145,7 @@ class OTRDatabase:
                     len(content),
                     now,
                     uploaded_by,
+                    str(media_outlet or "").strip(),
                 ),
             )
             return int(cur.lastrowid)
@@ -1151,7 +1160,7 @@ class OTRDatabase:
             if limit is not None and int(limit) > 0:
                 rows = conn.execute(
                     """
-                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
+                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet
                     FROM reference_docs
                     ORDER BY uploaded_at DESC, id DESC
                     LIMIT ?
@@ -1161,7 +1170,7 @@ class OTRDatabase:
             else:
                 rows = conn.execute(
                     """
-                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
+                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet
                     FROM reference_docs
                     ORDER BY uploaded_at DESC, id DESC
                     """
@@ -1176,6 +1185,7 @@ class OTRDatabase:
                 "char_count": int(r["char_count"]),
                 "uploaded_at": str(r["uploaded_at"]),
                 "uploaded_by": str(r["uploaded_by"]),
+                "media_outlet": str(r["media_outlet"] or ""),
             }
             if include_content:
                 item["content"] = crypto.decrypt_str(r["content_enc"])
@@ -1203,45 +1213,32 @@ class OTRDatabase:
         doc_type: str,
         filename: Optional[str] = None,
         content: Optional[str] = None,
+        media_outlet: Optional[str] = None,
     ) -> bool:
-        """업로드된 참고자료의 제목·분류(유형)·파일명·본문 내용을 수정합니다."""
+        """업로드된 참고자료의 제목·분류(유형)·매체·파일명·본문 내용을 수정합니다."""
         clean_title = str(title or "").strip()
         clean_type = str(doc_type or "").strip()
         if not clean_title or not clean_type:
             return False
+        sets = ["title = ?", "doc_type = ?"]
+        params: list[Any] = [clean_title, clean_type]
+        if filename is not None:
+            sets.append("filename = ?")
+            params.append(str(filename).strip())
+        if media_outlet is not None:
+            sets.append("media_outlet = ?")
+            params.append(str(media_outlet).strip())
+        if content is not None:
+            sets.append("content_enc = ?")
+            sets.append("char_count = ?")
+            params.append(crypto.encrypt_str(content))
+            params.append(len(content))
+        params.append(int(doc_id))
         with self._connect() as conn:
-            if content is not None and filename is not None:
-                cur = conn.execute(
-                    """
-                    UPDATE reference_docs
-                    SET title = ?, doc_type = ?, filename = ?, content_enc = ?, char_count = ?
-                    WHERE id = ?
-                    """,
-                    (clean_title, clean_type, str(filename).strip(), crypto.encrypt_str(content), len(content), int(doc_id)),
-                )
-            elif content is not None:
-                cur = conn.execute(
-                    """
-                    UPDATE reference_docs
-                    SET title = ?, doc_type = ?, content_enc = ?, char_count = ?
-                    WHERE id = ?
-                    """,
-                    (clean_title, clean_type, crypto.encrypt_str(content), len(content), int(doc_id)),
-                )
-            elif filename is not None:
-                cur = conn.execute(
-                    """
-                    UPDATE reference_docs
-                    SET title = ?, doc_type = ?, filename = ?
-                    WHERE id = ?
-                    """,
-                    (clean_title, clean_type, str(filename).strip(), int(doc_id)),
-                )
-            else:
-                cur = conn.execute(
-                    "UPDATE reference_docs SET title = ?, doc_type = ? WHERE id = ?",
-                    (clean_title, clean_type, int(doc_id)),
-                )
+            cur = conn.execute(
+                f"UPDATE reference_docs SET {', '.join(sets)} WHERE id = ?",
+                tuple(params),
+            )
             return cur.rowcount > 0
 
     def rename_reference_doc_by_exact_title(
@@ -1782,6 +1779,7 @@ class OTRDatabase:
                     "char_count": int(r["char_count"]),
                     "uploaded_at": str(r["uploaded_at"]),
                     "uploaded_by": str(r["uploaded_by"]),
+                    "media_outlet": str(r["media_outlet"] or ""),
                 }
                 for r in doc_rows
             ],
@@ -1876,8 +1874,8 @@ class OTRDatabase:
                 conn.execute(
                     """
                     INSERT INTO reference_docs (
-                        title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(doc.get("title", "참고자료")),
@@ -1887,6 +1885,7 @@ class OTRDatabase:
                         int(doc.get("char_count", len(content))),
                         str(doc.get("uploaded_at", now_kst_str())),
                         str(doc.get("uploaded_by", "restore")),
+                        str(doc.get("media_outlet", "")),
                     ),
                 )
                 counts["reference_docs"] += 1

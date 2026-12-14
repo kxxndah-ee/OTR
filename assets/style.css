@@ -460,7 +460,7 @@ a.otr-top-billing-btn:hover {
     display: none !important;
 }
 
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button::after {
+:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar) [data-testid="stFileUploaderDropzone"] button::after {
     content: "업로드";
     font-size: 0.86rem !important;
     font-weight: 400 !important;
@@ -470,12 +470,56 @@ a.otr-top-billing-btn:hover {
 }
 
 .st-key-tab1_url_bar [data-testid="stFileUploaderDropzone"] button::after {
-    content: "기사 업로드";
+    content: "기사 파일";
     font-size: 0.86rem !important;
     font-weight: 400 !important;
     color: #0F172A !important;
     line-height: 1 !important;
     white-space: nowrap !important;
+}
+
+.st-key-tab3_url_bar [data-testid="stFileUploaderDropzone"] button::after {
+    content: "파일";
+    font-size: 0.86rem !important;
+    font-weight: 400 !important;
+    color: #0F172A !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+}
+
+/* 모든 실행·작성 버튼 진행률 표시 (실행중...(0%) / 작성중...(0%)) */
+.otr-busy-btn {
+    width: 100%;
+    height: 38.4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: #1B4F72;
+    color: #FFFFFF;
+    font-size: 0.9rem;
+    font-weight: 600;
+    opacity: 0.82;
+    cursor: wait;
+    user-select: none;
+    box-sizing: border-box;
+}
+
+.otr-busy-btn-secondary {
+    width: 100%;
+    height: 38.4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: #F1F5F9;
+    border: 1px solid #CBD5E1;
+    color: #475569;
+    font-size: 0.88rem;
+    font-weight: 500;
+    cursor: wait;
+    user-select: none;
+    box-sizing: border-box;
 }
 
 :is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button:hover {
@@ -719,8 +763,8 @@ a.otr-top-billing-btn:hover {
     }
 }
 
-/* 스티커 메모 textarea 내 'Press Ctrl+Enter to apply' 안내 문구 숨김 */
-.st-key-otr_sticky_dock [data-testid="InputInstructions"] {
+/* 모든 입력칸(text_input / text_area) 내 'Press Enter / Ctrl+Enter to apply' 안내 문구 전역 숨김 */
+[data-testid="InputInstructions"] {
     display: none !important;
 }
 
@@ -773,13 +817,17 @@ a.otr-top-billing-btn:hover {
     margin-bottom: 0.65rem !important;
 }
 
+[class*="st-key-otr_sticky_card_"]:last-child {
+    margin-bottom: 0 !important;
+}
+
 [class*="st-key-otr_sticky_card_"] textarea {
     background: rgba(255, 255, 255, 0.48) !important;
     border: 1px solid rgba(15, 23, 42, 0.10) !important;
     color: #1E293B !important;
     font-size: 0.88rem !important;
     line-height: 21px !important;
-    min-height: max(240px, calc(100vh - 16.5rem)) !important;
+    min-height: max(220px, calc(100vh - 20.5rem)) !important;
     padding: 8px 10px !important;
 }
 

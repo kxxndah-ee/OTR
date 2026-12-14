@@ -489,8 +489,9 @@ _STICKY_RICH_EDITOR_CSS = """
 }
 
 .otr-se-editor {
-    min-height: max(240px, calc(100vh - 16.5rem));
-    max-height: max(360px, calc(100vh - 14.5rem));
+    height: max(220px, calc(100vh - 20.5rem));
+    min-height: 220px;
+    max-height: max(220px, calc(100vh - 20.5rem));
     overflow-y: auto;
     padding: 8px 10px;
     font-size: 0.88rem;
@@ -1134,7 +1135,7 @@ export default function(component) {
 }
 """
 
-_STICKY_RICH_EDITOR_VERSION = 2
+_STICKY_RICH_EDITOR_VERSION = 3
 _STICKY_RICH_EDITOR_COMPONENT = None
 
 
@@ -1143,7 +1144,7 @@ def _get_sticky_rich_editor_component():
     global _STICKY_RICH_EDITOR_COMPONENT
     if _STICKY_RICH_EDITOR_COMPONENT is None and hasattr(st.components, "v2"):
         _STICKY_RICH_EDITOR_COMPONENT = st.components.v2.component(
-            "otr_sticky_rich_editor_v2",
+            "otr_sticky_rich_editor_v3",
             html=_STICKY_RICH_EDITOR_HTML,
             css=_STICKY_RICH_EDITOR_CSS,
             js=_STICKY_RICH_EDITOR_JS,

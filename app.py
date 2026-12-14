@@ -2863,9 +2863,12 @@ with tab_search:
     else:
         ds_kw = ds_raw_input.strip()
 
+    if st.session_state.get("tab5_db_scope") in ("사업보고서 본문·주석", "재무제표"):
+        st.session_state["tab5_db_scope"] = "공시"
+
     ds_scope = st.radio(
         "검색 대상",
-        ["전체 통합", "공시", "사업보고서 본문·주석", "재무제표", "업로드 자료", "아카이브"],
+        ["전체 통합", "공시", "업로드 자료", "아카이브"],
         horizontal=True,
         key="tab5_db_scope",
     )
@@ -2876,8 +2879,8 @@ with tab_search:
     all_ref_docs_search = db.list_reference_docs(crypto, include_content=True)
     cnt_arch_all = db.count_qa_archive()
     st.caption(
-        f"DB 현황: 공시 {cnt_disc_all:,}건 · 사업보고서 본문·주석 {cnt_notes_all}섹션 · "
-        f"재무 {cnt_fin_all}행 · 업로드 자료 {len(all_ref_docs_search)}건 · 아카이브 {cnt_arch_all}건"
+        f"DB 현황: 공시 {cnt_disc_all:,}건 (본문·주석 {cnt_notes_all}섹션 · 재무 {cnt_fin_all}행 포함) · "
+        f"업로드 자료 {len(all_ref_docs_search)}건 · 아카이브 {cnt_arch_all}건"
     )
 
     kw_tokens = [t.strip().lower() for t in ds_kw.split() if t.strip()]
@@ -2938,7 +2941,7 @@ with tab_search:
             up_slice = docs_subset[up_start : up_start + up_page_size]
 
             with st.container(border=True):
-                _up_col_spec = [0.40, 0.94, 0.78, 0.72, 0.94, 2.55, 0.70, 0.56]
+                _up_col_spec = [0.40, 0.94, 0.78, 0.72, 0.94, 2.71, 0.55, 0.55]
                 th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
                 th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                 th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
@@ -2985,7 +2988,9 @@ with tab_search:
                         unsafe_allow_html=True,
                     )
                     if r7.button(
-                        "열기",
+                        "",
+                        icon=":material/open_in_new:",
+                        help="열기 · 수정",
                         key=f"tab5_open_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
                         use_container_width=True,
                     ):
@@ -3157,7 +3162,11 @@ with tab_search:
                 f"재무 {len(u_fins)}항목 · 업로드 자료 {len(u_docs)}건 · 아카이브 {u_arch_tot}건"
             )
 
-        with st.expander(f"공시 ({u_disc_tot}건)", expanded=bool(ds_kw.strip() and u_disc_tot > 0)):
+        with st.expander(
+            f"공시 (목록 {u_disc_tot}건 · 본문·주석 {u_note_tot}섹션 · 재무 {len(u_fins)}항목)",
+            expanded=bool(ds_kw.strip() and (u_disc_tot > 0 or u_note_tot > 0 or len(u_fins) > 0)),
+        ):
+            st.markdown(f"**공시 목록 ({u_disc_tot}건)**")
             if not u_discs:
                 st.caption("일치하는 공시가 없습니다.")
             else:
@@ -3172,9 +3181,10 @@ with tab_search:
                     with c_r:
                         st.link_button("DART 원문", d["dart_url"], use_container_width=True)
 
-        with st.expander(f"사업보고서 주석 ({u_note_tot}섹션)", expanded=bool(ds_kw.strip() and u_note_tot > 0)):
+            st.divider()
+            st.markdown(f"**사업보고서 본문·주석 ({u_note_tot}섹션)**")
             if not u_notes:
-                st.caption("일치하는 사업보고서 주석이 없습니다.")
+                st.caption("일치하는 사업보고서 본문·주석이 없습니다.")
             else:
                 for n in u_notes:
                     dt_raw = n["rcept_dt"]
@@ -3182,7 +3192,8 @@ with tab_search:
                     st.markdown(f"**[{dt_f}] {n['report_nm']} — {n['section_title']}**")
                     st.caption(_extract_keyword_snippet(n["content"], ds_kw, radius=200))
 
-        with st.expander(f"재무제표 ({len(u_fins)}항목)", expanded=bool(ds_kw.strip() and len(u_fins) > 0)):
+            st.divider()
+            st.markdown(f"**재무제표 ({len(u_fins)}항목)**")
             if not u_fins:
                 st.caption("일치하는 재무 항목이 없습니다.")
             else:
@@ -3214,93 +3225,100 @@ with tab_search:
         st.divider()
         _render_uploaded_files_section(u_docs, "allscope")
 
-    # (2) 공시 상세 검색
+    # (2) 공시 통합 검색 (공시 목록 · 사업보고서 본문·주석 · 재무제표 통합)
     elif ds_scope == "공시":
-        ds_f1, ds_f2, ds_f3, ds_f4 = st.columns([1.2, 1.3, 1.1, 0.9])
-        with ds_f1:
-            ds_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab5s_ty")
-        with ds_f2:
-            ds_period = st.selectbox("기간", ["전체 기간", "최근 1년", "최근 3년", "최근 5년", "최근 30일"], index=0, key="tab5s_period")
-        with ds_f3:
-            ds_watch = st.checkbox("이슈 공시만 보기", value=False, key="tab5s_watch")
-        with ds_f4:
-            ds_page = st.number_input("페이지 (30건/쪽)", min_value=1, value=1, step=1, key="tab5s_page")
-
-        ds_days_map = {"전체 기간": None, "최근 30일": 30, "최근 1년": 365, "최근 3년": 1095, "최근 5년": 1825}
-        ds_days = ds_days_map[ds_period]
-        ds_start = (datetime.now(KST) - timedelta(days=ds_days)).strftime("%Y%m%d") if ds_days is not None else ""
-        disc_rows_s, disc_tot_s = db.search_disclosures(
-            stock_code,
-            keyword=ds_kw,
-            pblntf_ty=ds_ty,
-            start_date=ds_start,
-            only_watch=ds_watch,
-            page=int(ds_page),
-            page_size=MAX_PAGE_SIZE,
+        disc_sub_t1, disc_sub_t2, disc_sub_t3 = st.tabs(
+            [
+                f"공시 목록 ({cnt_disc_all:,}건)",
+                f"사업보고서 본문·주석 ({cnt_notes_all}섹션)",
+                f"재무제표 ({cnt_fin_all}행)",
+            ]
         )
-        st.caption(f"공시 검색 결과: 총 {disc_tot_s}건 (현재 페이지 {len(disc_rows_s)}건 · 최대 {MAX_PAGE_SIZE}건 제한)")
-        if not disc_rows_s:
-            st.info("조건에 일치하는 공시가 없습니다.")
-        else:
-            for d in disc_rows_s:
-                dt_raw = d["rcept_dt"]
-                dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
-                w_tag = f"[이슈·{d['watch_severity']}] " if d.get("is_issue_watch") else ""
-                with st.expander(f"{w_tag}[{dt_f}] [{d['pblntf_ty']}] {d['report_nm']}", expanded=False):
-                    st.markdown(f"**제출인:** {d['flr_nm'] or company_name} · **접수번호:** `{d['rcept_no']}`")
-                    if d.get("watch_reason"):
-                        st.warning(f"이슈 감시 사유: {d['watch_reason']}")
-                    if d.get("summary"):
-                        st.info(f"AI 1줄 요약: {d['summary']}")
-                    st.link_button("DART 원문 보기", d["dart_url"], use_container_width=True)
 
-    # (3) 사업보고서 본문·주석 원문 검색
-    elif ds_scope == "사업보고서 본문·주석":
-        dn_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab5s_note_page")
-        note_rows_s, note_tot_s = db.search_disclosure_notes(
-            stock_code,
-            keyword=ds_kw,
-            page=int(dn_page),
-            page_size=MAX_PAGE_SIZE,
-        )
-        st.caption(f"사업보고서 주석 검색 결과: 총 {note_tot_s}섹션 (현재 페이지 {len(note_rows_s)}섹션)")
-        if not note_rows_s:
-            st.info("일치하는 사업보고서 주석이 없습니다. 필요 시 [6. 데이터 업로드]에서 DART 동기화를 실행하세요.")
-        else:
-            for n in note_rows_s:
-                dt_raw = n["rcept_dt"]
-                dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
-                with st.expander(f"[{dt_f}] {n['report_nm']} — {n['section_title']}", expanded=False):
-                    if ds_kw.strip():
-                        st.info(_extract_keyword_snippet(n["content"], ds_kw, radius=240))
-                    render_comment_card(
-                        title=f"{n['report_nm']} | {n['section_title']}",
-                        subtitle=f"접수일 {dt_f}",
-                        body=n["content"][:4000],
-                        variant="basic",
-                        copy_label="주석 본문 복사",
-                        copy_key=f"ds_note_copy_{n['id']}",
-                    )
+        with disc_sub_t1:
+            ds_f1, ds_f2, ds_f3, ds_f4 = st.columns([1.2, 1.3, 1.1, 0.9])
+            with ds_f1:
+                ds_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab5s_ty")
+            with ds_f2:
+                ds_period = st.selectbox("기간", ["전체 기간", "최근 1년", "최근 3년", "최근 5년", "최근 30일"], index=0, key="tab5s_period")
+            with ds_f3:
+                ds_watch = st.checkbox("이슈 공시만 보기", value=False, key="tab5s_watch")
+            with ds_f4:
+                ds_page = st.number_input("페이지 (30건/쪽)", min_value=1, value=1, step=1, key="tab5s_page")
 
-    # (4) 재무제표 검색
-    elif ds_scope == "재무제표":
-        fin_rows_s = _filter_financials()
-        if not fin_rows_s:
-            st.info("조건에 일치하는 재무 데이터가 없습니다.")
-        else:
-            fin_df_s = pd.DataFrame(fin_rows_s)
-            piv_s = fin_df_s.pivot_table(
-                index="account_nm",
-                columns="period_label",
-                values="amount_display",
-                aggfunc="first",
-            ).fillna("-")
-            order_accts = ["매출액", "영업이익", "영업이익률(%)", "당기순이익", "자산총계", "부채총계", "자본총계", "부채비율(%)"]
-            existing_order = [a for a in order_accts if a in piv_s.index]
-            piv_s = piv_s.reindex(existing_order + [a for a in piv_s.index if a not in existing_order])
-            piv_s = piv_s[sorted(piv_s.columns, reverse=True)]
-            piv_s.index.name = "계정과목"
-            st.dataframe(piv_s, use_container_width=True)
+            ds_days_map = {"전체 기간": None, "최근 30일": 30, "최근 1년": 365, "최근 3년": 1095, "최근 5년": 1825}
+            ds_days = ds_days_map[ds_period]
+            ds_start = (datetime.now(KST) - timedelta(days=ds_days)).strftime("%Y%m%d") if ds_days is not None else ""
+            disc_rows_s, disc_tot_s = db.search_disclosures(
+                stock_code,
+                keyword=ds_kw,
+                pblntf_ty=ds_ty,
+                start_date=ds_start,
+                only_watch=ds_watch,
+                page=int(ds_page),
+                page_size=MAX_PAGE_SIZE,
+            )
+            st.caption(f"공시 검색 결과: 총 {disc_tot_s}건 (현재 페이지 {len(disc_rows_s)}건 · 최대 {MAX_PAGE_SIZE}건 제한)")
+            if not disc_rows_s:
+                st.info("조건에 일치하는 공시가 없습니다.")
+            else:
+                for d in disc_rows_s:
+                    dt_raw = d["rcept_dt"]
+                    dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                    w_tag = f"[이슈·{d['watch_severity']}] " if d.get("is_issue_watch") else ""
+                    with st.expander(f"{w_tag}[{dt_f}] [{d['pblntf_ty']}] {d['report_nm']}", expanded=False):
+                        st.markdown(f"**제출인:** {d['flr_nm'] or company_name} · **접수번호:** `{d['rcept_no']}`")
+                        if d.get("watch_reason"):
+                            st.warning(f"이슈 감시 사유: {d['watch_reason']}")
+                        if d.get("summary"):
+                            st.info(f"AI 1줄 요약: {d['summary']}")
+                        st.link_button("DART 원문 보기", d["dart_url"], use_container_width=True)
+
+        with disc_sub_t2:
+            dn_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab5s_note_page")
+            note_rows_s, note_tot_s = db.search_disclosure_notes(
+                stock_code,
+                keyword=ds_kw,
+                page=int(dn_page),
+                page_size=MAX_PAGE_SIZE,
+            )
+            st.caption(f"사업보고서 본문·주석 검색 결과: 총 {note_tot_s}섹션 (현재 페이지 {len(note_rows_s)}섹션)")
+            if not note_rows_s:
+                st.info("일치하는 사업보고서 본문·주석이 없습니다. 필요 시 [6. 데이터 업로드]에서 DART 동기화를 실행하세요.")
+            else:
+                for n in note_rows_s:
+                    dt_raw = n["rcept_dt"]
+                    dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                    with st.expander(f"[{dt_f}] {n['report_nm']} — {n['section_title']}", expanded=False):
+                        if ds_kw.strip():
+                            st.info(_extract_keyword_snippet(n["content"], ds_kw, radius=240))
+                        render_comment_card(
+                            title=f"{n['report_nm']} | {n['section_title']}",
+                            subtitle=f"접수일 {dt_f}",
+                            body=n["content"][:4000],
+                            variant="basic",
+                            copy_label="주석 본문 복사",
+                            copy_key=f"ds_note_copy_{n['id']}",
+                        )
+
+        with disc_sub_t3:
+            fin_rows_s = _filter_financials()
+            if not fin_rows_s:
+                st.info("조건에 일치하는 재무 데이터가 없습니다.")
+            else:
+                fin_df_s = pd.DataFrame(fin_rows_s)
+                piv_s = fin_df_s.pivot_table(
+                    index="account_nm",
+                    columns="period_label",
+                    values="amount_display",
+                    aggfunc="first",
+                ).fillna("-")
+                order_accts = ["매출액", "영업이익", "영업이익률(%)", "당기순이익", "자산총계", "부채총계", "자본총계", "부채비율(%)"]
+                existing_order = [a for a in order_accts if a in piv_s.index]
+                piv_s = piv_s.reindex(existing_order + [a for a in piv_s.index if a not in existing_order])
+                piv_s = piv_s[sorted(piv_s.columns, reverse=True)]
+                piv_s.index.name = "계정과목"
+                st.dataframe(piv_s, use_container_width=True)
 
     # (5) 업로드 자료 검색 (유형별 탭 + 업로드된 파일 리스트 표 · 열기/수정 팝업 · 다운로드 아이콘 · 정보 수정)
     elif ds_scope == "업로드 자료":

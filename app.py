@@ -68,8 +68,8 @@ if _fav_b64:
     )
 
 from article_fetcher import fetch_article_from_url
-from auth import logout_user, render_admin_reauth_gate, require_auth
 import ai_engine as _ai_engine_mod
+import auth as _auth_mod
 import config as _config_mod
 import cost_tracker as _cost_tracker_mod
 import dart_client as _dart_client_mod
@@ -80,6 +80,8 @@ import retriever as _retriever_mod
 import ui_components as _ui_components_mod
 
 # Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
+if not hasattr(_auth_mod, "_REAUTH_MINIMAL_UI"):
+    _auth_mod = importlib.reload(_auth_mod)
 if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
 if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon" or not hasattr(_config_mod, "DEFAULT_GUIDE_QA"):
@@ -103,6 +105,8 @@ if not hasattr(_doc_parser_mod, "_extract_hwp_text"):
     _doc_parser_mod = importlib.reload(_doc_parser_mod)
 if not hasattr(_ui_components_mod, "format_body_paragraphs"):
     _ui_components_mod = importlib.reload(_ui_components_mod)
+
+from auth import logout_user, render_admin_reauth_gate, require_auth
 
 from ai_engine import (
     PREngine,
@@ -783,8 +787,6 @@ if render_top_header_with_admin_button(company_name, stock_code, admin_open):
 # 6) 관리자 패널 (상단 [관리자] 버튼 클릭 시 표시)
 # ======================================================================
 if st.session_state.get("show_admin_panel", False):
-    st.subheader("관리자 설정 · 가이드라인 · 보안 및 비용 관리")
-
     if render_admin_reauth_gate(
         db,
         secrets,

@@ -231,16 +231,14 @@ def _parse_date_from_title_or_filename(text: str) -> str:
     return ""
 
 
-def _parse_date_from_content_header(content: str) -> str:
-    """문서 본문 상단(보도요청/배포일/작성일 등)에서 실제 배포·기준일을 추출합니다."""
+def _parse_explicit_release_date_from_content(content: str) -> str:
+    """문서 본문 상단의 명시적 배포일자(보도요청·배포일·배포일시·발표일·보도일 등)를 최우선 추출합니다."""
     if not content:
         return ""
-    head = str(content)[:900]
-
-    # 1) 배포·보도요청·기준일 키워드 인접 구간 우선 탐색
-    label_re = re.compile(r"(보도요청|배포일시|배포일|배포|발표일|작성일|기준일|보도일|일자)")
+    head = str(content)[:1000]
+    label_re = re.compile(r"(보도요청|배포일시|배포일자|배포일|배포|발표일|보도일|작성일|기준일)")
     for lm in label_re.finditer(head):
-        window = head[lm.start() : lm.start() + 80]
+        window = head[lm.start() : lm.start() + 90]
         m_kr = re.search(r"((?:199|20[0-3])\d)\s*년\s*([01]?\d)\s*월\s*([0-3]?\d)\s*일", window)
         if m_kr:
             iso = _try_valid_iso_date(int(m_kr.group(1)), int(m_kr.group(2)), int(m_kr.group(3)))
@@ -251,9 +249,14 @@ def _parse_date_from_content_header(content: str) -> str:
             iso = _try_valid_iso_date(int(m_sep.group(1)), int(m_sep.group(2)), int(m_sep.group(3)))
             if iso:
                 return iso
+    return ""
 
-    # 2) 본문 최상단 600자 내 최초 유효 날짜 폴백
-    top600 = head[:600]
+
+def _parse_fallback_date_from_content_header(content: str) -> str:
+    """명시적 배포 라벨과 파일명 날짜가 모두 없을 때 본문 최상단 600자에서 최초 유효 날짜를 추출합니다."""
+    if not content:
+        return ""
+    top600 = str(content)[:600]
     m_kr2 = re.search(r"((?:199|20[0-3])\d)\s*년\s*([01]?\d)\s*월\s*([0-3]?\d)\s*일", top600)
     if m_kr2:
         iso = _try_valid_iso_date(int(m_kr2.group(1)), int(m_kr2.group(2)), int(m_kr2.group(3)))
@@ -269,14 +272,19 @@ def _parse_date_from_content_header(content: str) -> str:
 
 def extract_document_release_date(title: str, filename: str = "", content: str = "") -> str:
     """
-    업로드 자료의 제목·파일명(1순위)과 본문 상단(2순위)에서 실제 배포·기준일(YYYY-MM-DD)을 자동 판별합니다.
-    인식되는 날짜가 없으면 빈 문자열을 반환합니다.
+    업로드 자료의 실제 배포·기준일(YYYY-MM-DD)을 아래 우선순위로 자동 판별합니다.
+    1순위: 본문 상단의 명시적 배포일자 (파일명 날짜와 상이할 경우 본문 배포일자를 최우선 채택)
+    2순위: 제목·파일명에 표기된 날짜
+    3순위: 본문 최상단 일반 날짜 폴백
     """
+    explicit_body_dt = _parse_explicit_release_date_from_content(content)
+    if explicit_body_dt:
+        return explicit_body_dt
     for cand in (title, filename):
         found = _parse_date_from_title_or_filename(cand)
         if found:
             return found
-    return _parse_date_from_content_header(content)
+    return _parse_fallback_date_from_content_header(content)
 
 
 # 국내 주요 언론사·자본시장·건설전문 매체 표준 매핑 (별칭 -> 공식 매체명)

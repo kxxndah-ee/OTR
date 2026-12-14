@@ -90,7 +90,7 @@ if not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines"):
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
     _dart_client_mod = importlib.reload(_dart_client_mod)
-if not hasattr(_retriever_mod, "extract_document_media_outlet"):
+if not hasattr(_retriever_mod, "_parse_explicit_release_date_from_content"):
     _retriever_mod = importlib.reload(_retriever_mod)
 if (
     not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE")

@@ -778,6 +778,15 @@ def run_all_tests() -> None:
             )
             == "2022-04-04"
         )
+        # 파일명 날짜(220628)와 본문 배포일자(2022년 6월 29일)가 상이할 경우 본문 배포일자를 최우선 채택
+        assert (
+            extract_document_release_date(
+                "220628_[보도자료]코오롱글로벌 - 영덕호지마을 수주 체결",
+                filename="220628_[보도자료]코오롱글로벌.hwp",
+                content="보도요청 2022년 6월 29일 배포 즉시 보도바랍니다.",
+            )
+            == "2022-06-29"
+        )
         assert extract_document_release_date("연락처 010-5439-0701") == ""
 
         assert extract_document_media_outlet("220629_한국경제_[기획자료] 코오롱글로벌 하이테크") == "한국경제"

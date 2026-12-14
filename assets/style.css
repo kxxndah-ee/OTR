@@ -14,14 +14,20 @@
 }
 
 /* 상단 Streamlit 헤더 바 내부에 OTR 타이틀 + 관리자 버튼 고정 배치
-   - stHeader 및 내부 모든 div 래퍼(stToolbar 포함)를 투명 + pointer-events:none 처리해
-     아래 고정 바의 OTR·관리자 버튼이 완전히 보이고 100% 클릭 가능하도록 보장
-   - stHeader 안의 실제 button / a / [role="button"](>>, Share, 아이콘)만 pointer-events:auto 유지 */
+   - stHeader 배경만 투명 처리 (내부 div에 background: transparent를 걸면
+     Streamlit Cloud 툴바 아이콘 div[data-testid="stToolbarActionButtonIcon"]의
+     background: url(...) 이미지가 지워져 Share 오른쪽 아이콘이 하얗게 보이지 않는 문제 방지)
+   - stHeader 및 내부 레이아웃 div는 pointer-events:none 처리해 아래 OTR·관리자 버튼 클릭 보장
+   - 실제 button / a / [role="button"](>>, Share, 별·연필·GitHub 아이콘)만 pointer-events:auto 유지 */
 header[data-testid="stHeader"],
-header[data-testid="stHeader"] div {
+header[data-testid="stHeader"] > [data-testid="stToolbar"] {
     background: transparent !important;
     background-color: transparent !important;
     border-bottom: none !important;
+}
+
+header[data-testid="stHeader"],
+header[data-testid="stHeader"] div {
     pointer-events: none !important;
 }
 

@@ -285,8 +285,8 @@ if db.get_setting("pricing_migrated_202612", "") != "1":
     if changed_any and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
 
-# 수동 수정되지 않은 기본 작성 가이드 4종(SEO·GEO·언론 교열 통합) 1회 자동 갱신
-if db.get_setting("guides_v4_migrated_202612", "") != "1":
+# 수동 수정되지 않은 기본 작성 가이드 4종(SEO·GEO·언론 교열·쉬운 단문·사족/비유 배제) 1회 자동 갱신
+if db.get_setting("guides_v5_migrated_202612", "") != "1":
     upgraded_g = db.upgrade_system_default_guidelines(
         crypto,
         {
@@ -296,9 +296,9 @@ if db.get_setting("guides_v4_migrated_202612", "") != "1":
             "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
         },
     )
-    db.set_setting("guides_v4_migrated_202612", "1")
+    db.set_setting("guides_v5_migrated_202612", "1")
     if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled("upgrade default 4 writing guides (SEO+GEO+copyediting for all)")
+        vault_sync.auto_push_if_enabled("upgrade default guides (plain short sentences, no body clichés, GEO)")
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:

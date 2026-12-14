@@ -816,6 +816,24 @@ def run_all_tests() -> None:
 
         db.add_reference_doc(
             crypto,
+            title="2020년 IR자료",
+            doc_type="보도자료",
+            filename="2020_IR_presentation.pdf",
+            content="코오롱글로벌 2020년 연간 실적 및 사업 현황 IR 자료입니다.",
+            uploaded_by="admin",
+        )
+        updated_ir_ids = db.update_reference_doc_type_by_pattern(
+            year_tokens=["2020", "20년"],
+            doc_token_regex=r"(?:^|[^a-z])ir(?:[^a-z]|$)",
+            new_doc_type="IR 자료",
+        )
+        assert len(updated_ir_ids) == 1
+        assert db.update_reference_doc_type(updated_ir_ids[0], "IR 자료")
+        refs_after_upd = db.list_reference_docs(crypto, include_content=False)
+        assert any(r["id"] == updated_ir_ids[0] and r["doc_type"] == "IR 자료" for r in refs_after_upd)
+
+        db.add_reference_doc(
+            crypto,
             title="220629_한국경제_[기획자료] 코오롱글로벌 솔라스킨",
             doc_type="기획자료",
             filename="220629_한국경제_솔라스킨.hwp",

@@ -86,7 +86,9 @@ if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
 if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon" or not hasattr(_config_mod, "DEFAULT_GUIDE_QA"):
     _config_mod = importlib.reload(_config_mod)
-if not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines"):
+if not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines") or not hasattr(
+    _database_mod.OTRDatabase, "update_reference_doc_type"
+):
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
     _dart_client_mod = importlib.reload(_dart_client_mod)
@@ -299,6 +301,24 @@ if db.get_setting("guides_v7_migrated_202612", "") != "1":
     db.set_setting("guides_v7_migrated_202612", "1")
     if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled("upgrade all 4 guides (no consecutive predicate repetition + veteran rigor)")
+
+# 2020년 IR 업로드 자료 유형을 'IR 자료'로 1회 자동 보정
+if db.get_setting("fix_2020_ir_doctype_20261214", "") != "1":
+    fixed_ir_ids = db.update_reference_doc_type_by_pattern(
+        year_tokens=["2020", "20년"],
+        doc_token_regex=r"(?:^|[^a-z])ir(?:[^a-z]|$)",
+        new_doc_type="IR 자료",
+    )
+    db.set_setting("fix_2020_ir_doctype_20261214", "1")
+    if fixed_ir_ids:
+        db.log_audit(
+            event_type="REF_DOC_TYPE_UPDATED",
+            actor_role="system",
+            success=True,
+            detail=f"2020년 IR 자료 {len(fixed_ir_ids)}건(ID: {fixed_ir_ids}) 유형을 'IR 자료'로 변경",
+        )
+        if st.session_state.get("_vault_pull_ok", True):
+            vault_sync.auto_push_if_enabled(f"update 2020 IR ref_doc type ({len(fixed_ir_ids)} docs)")
 
 
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
@@ -3262,13 +3282,24 @@ with tab_db:
 
     # 6-2) 데이터 업로드 (업로드 시 자동 이슈 브리핑 & 예상 Q&A 작동)
     st.markdown("#### 데이터 업로드")
+    upload_doc_types = [
+        "보도자료",
+        "기획자료",
+        "공시자료",
+        "IR 자료",
+        "실적·재무 자료",
+        "공시 초안",
+        "기존 Q&A",
+        "팩트시트",
+        "기타",
+    ]
 
     with st.form("direct_data_upload_form", clear_on_submit=True):
         du_c1, du_c2 = st.columns([2, 1])
         with du_c1:
             du_title = st.text_input("제목")
         with du_c2:
-            du_type = st.selectbox("유형", ["보도자료", "기획자료", "공시자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
+            du_type = st.selectbox("유형", upload_doc_types)
         du_files = st.file_uploader(
             "파일 업로드 — 여러 파일 일괄 선택 가능 (HWP, HWPX, PDF, DOCX, TXT, MD, CSV, XLSX)",
             type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
@@ -3454,18 +3485,47 @@ with tab_db:
                     st.session_state["tab6_upload_list_page"] = min(up_total_pages, up_cur_page + 1)
                     st.rerun()
 
-        with st.expander(f"업로드 자료 브리핑·삭제 관리 ({len(ref_docs)}건)", expanded=False):
+        with st.expander(f"업로드 자료 유형 변경·브리핑·삭제 관리 ({len(ref_docs)}건)", expanded=False):
             for rd in ref_docs:
                 rd_key = f"upload:{rd['id']}"
                 rd_brief = db.get_disclosure_briefing(crypto, rd_key)
                 rd_badge = "[브리핑 완료] " if rd_brief else ""
-                rc1, rc2, rc3 = st.columns([3.2, 1.4, 0.8])
+                cur_doc_type = str(rd.get("doc_type") or "기타")
+                type_choices = upload_doc_types if cur_doc_type in upload_doc_types else [cur_doc_type] + upload_doc_types
+                cur_type_idx = type_choices.index(cur_doc_type)
+
+                rc1, rc_type, rc_save, rc2, rc3 = st.columns([2.6, 1.15, 0.7, 1.15, 0.65], vertical_alignment="center")
                 with rc1:
                     st.markdown(
-                        f"**{rd_badge}[{rd['doc_type']}] {rd['title']}**  \n"
+                        f"**{rd_badge}[{cur_doc_type}] {rd['title']}**  \n"
                         f"<span style='font-size:0.78rem;color:#64748B;'>파일: {rd['filename']} · {rd['char_count']:,}자 · {rd['uploaded_at']}</span>",
                         unsafe_allow_html=True,
                     )
+                with rc_type:
+                    new_sel_type = st.selectbox(
+                        "유형",
+                        type_choices,
+                        index=cur_type_idx,
+                        key=f"ref_type_sel_{rd['id']}",
+                        label_visibility="collapsed",
+                    )
+                with rc_save:
+                    if st.button(
+                        "유형 저장",
+                        key=f"ref_type_save_{rd['id']}",
+                        use_container_width=True,
+                        disabled=(new_sel_type == cur_doc_type),
+                    ):
+                        if db.update_reference_doc_type(rd["id"], new_sel_type):
+                            db.log_audit(
+                                event_type="REF_DOC_TYPE_UPDATED",
+                                actor_role=current_role,
+                                success=True,
+                                detail=f"참고자료 #{rd['id']} ({rd['title']}) 유형 변경: {cur_doc_type} -> {new_sel_type}",
+                            )
+                            sync_vault_after_mutation(f"update ref_doc #{rd['id']} type to {new_sel_type}")
+                            st.success(f"유형이 '{new_sel_type}'(으)로 변경되었습니다.")
+                            st.rerun()
                 with rc2:
                     if st.button(
                         "브리핑 재생성" if rd_brief else "브리핑 작성",

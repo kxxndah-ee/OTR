@@ -1154,6 +1154,49 @@ class OTRDatabase:
             result.append(item)
         return result
 
+    def update_reference_doc_type(self, doc_id: int, new_doc_type: str) -> bool:
+        """업로드된 참고자료의 유형(doc_type)을 변경합니다."""
+        clean_type = str(new_doc_type or "").strip()
+        if not clean_type:
+            return False
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE reference_docs SET doc_type = ? WHERE id = ?",
+                (clean_type, int(doc_id)),
+            )
+            return cur.rowcount > 0
+
+    def update_reference_doc_type_by_pattern(
+        self,
+        *,
+        year_tokens: list[str],
+        doc_token_regex: str,
+        new_doc_type: str,
+    ) -> list[int]:
+        """제목·파일명이 지정된 연도 토큰과 문서 정규식에 일치하는 참고자료의 유형을 일괄 변경합니다."""
+        import re
+
+        clean_type = str(new_doc_type or "").strip()
+        if not clean_type:
+            return []
+        pat = re.compile(doc_token_regex, re.IGNORECASE)
+        updated_ids: list[int] = []
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, title, filename, doc_type FROM reference_docs"
+            ).fetchall()
+            for r in rows:
+                if str(r["doc_type"] or "").strip() == clean_type:
+                    continue
+                blob = f"{r['title'] or ''} {r['filename'] or ''}".lower()
+                if any(tok.lower() in blob for tok in year_tokens) and pat.search(blob):
+                    conn.execute(
+                        "UPDATE reference_docs SET doc_type = ? WHERE id = ?",
+                        (clean_type, int(r["id"])),
+                    )
+                    updated_ids.append(int(r["id"]))
+        return updated_ids
+
     def delete_reference_doc(self, doc_id: int) -> bool:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM reference_docs WHERE id = ?", (int(doc_id),))

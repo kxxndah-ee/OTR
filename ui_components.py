@@ -489,8 +489,8 @@ _STICKY_RICH_EDITOR_CSS = """
 }
 
 .otr-se-editor {
-    min-height: 124px;
-    max-height: 360px;
+    min-height: 162px;
+    max-height: 468px;
     overflow-y: auto;
     padding: 8px 10px;
     font-size: 0.88rem;

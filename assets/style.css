@@ -390,7 +390,7 @@ a.otr-top-billing-btn:hover {
 .st-key-fc_source_bar [data-testid="stFileUploaderDropzone"] button::after {
     content: "파일";
     font-size: 0.92rem !important;
-    font-weight: 600 !important;
+    font-weight: 400 !important;
     color: #0F172A !important;
     line-height: 1 !important;
 }
@@ -400,13 +400,13 @@ a.otr-top-billing-btn:hover {
     background: #F8FAFC !important;
 }
 
-/* 1·2·3번 탭 소형 [업로드] 원클릭 파일 탐색기 버튼 (참고자료 · 초안 · 밀어내기 기사 업로드 공용) */
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploader"] {
+/* 1·2·3번 탭 소형 [업로드]/[기사 업로드] 원클릭 파일 탐색기 버튼 */
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploader"] {
     margin: 0 !important;
     padding: 0 !important;
 }
 
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] {
     padding: 0 !important;
     margin: 0 !important;
     border: none !important;
@@ -420,25 +420,25 @@ a.otr-top-billing-btn:hover {
     overflow: hidden !important;
 }
 
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzoneInstructions"],
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] small,
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > div:not(:has(button)),
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > span:not(:has(button)),
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderFile"],
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderPagination"],
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploader"] ul,
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploader"] > div:has([data-testid="stFileUploaderFile"]) {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzoneInstructions"],
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] small,
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > div:not(:has(button)),
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > span:not(:has(button)),
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderFile"],
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderPagination"],
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploader"] ul,
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploader"] > div:has([data-testid="stFileUploaderFile"]) {
     display: none !important;
 }
 
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > div:has(button),
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > span:has(button) {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > div:has(button),
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] > span:has(button) {
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
 }
 
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button {
     width: 100% !important;
     height: 38px !important;
     min-height: 38px !important;
@@ -456,20 +456,29 @@ a.otr-top-billing-btn:hover {
     box-sizing: border-box !important;
 }
 
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button * {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button * {
     display: none !important;
 }
 
 :is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button::after {
     content: "업로드";
-    font-size: 0.84rem !important;
-    font-weight: 600 !important;
+    font-size: 0.86rem !important;
+    font-weight: 400 !important;
     color: #0F172A !important;
     line-height: 1 !important;
     white-space: nowrap !important;
 }
 
-:is(.st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button:hover {
+.st-key-tab1_url_bar [data-testid="stFileUploaderDropzone"] button::after {
+    content: "기사 업로드";
+    font-size: 0.86rem !important;
+    font-weight: 400 !important;
+    color: #0F172A !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+}
+
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab2_draft_bar, .st-key-tab3_url_bar) [data-testid="stFileUploaderDropzone"] button:hover {
     border-color: #1B4F72 !important;
     background: #F8FAFC !important;
 }
@@ -687,7 +696,7 @@ a.otr-top-billing-btn:hover {
         top: 4.85rem !important;
         right: 1.0rem !important;
         width: 324px !important;
-        max-height: calc(100vh - 6.8rem) !important;
+        max-height: calc(100vh - 6.0rem) !important;
         overflow-y: auto !important;
         z-index: 90 !important;
         padding: 0.25rem 0.3rem !important;
@@ -769,7 +778,7 @@ a.otr-top-billing-btn:hover {
     color: #1E293B !important;
     font-size: 0.88rem !important;
     line-height: 21px !important;
-    min-height: 124px !important;
+    min-height: 162px !important;
     padding: 8px 10px !important;
 }
 

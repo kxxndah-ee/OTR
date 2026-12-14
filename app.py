@@ -1177,15 +1177,16 @@ def render_accumulated_history_table(
 
     if mode == "comment":
         with st.container(border=True):
-            _cm_col_spec = [0.62, 0.96, 0.88, 2.94, 0.50, 0.50, 0.50]
-            ch1, ch2, ch3, ch4, ch5, ch6, ch7 = st.columns(_cm_col_spec, vertical_alignment="center")
+            _cm_col_spec = [0.56, 0.88, 0.78, 1.55, 1.85, 0.44, 0.44, 0.44]
+            ch1, ch2, ch3, ch4, ch5, ch6, ch7, ch8 = st.columns(_cm_col_spec, vertical_alignment="center")
             ch1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
             ch2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
             ch3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
             ch4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-            ch5.markdown("", unsafe_allow_html=True)
+            ch5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>내용</div>", unsafe_allow_html=True)
             ch6.markdown("", unsafe_allow_html=True)
             ch7.markdown("", unsafe_allow_html=True)
+            ch8.markdown("", unsafe_allow_html=True)
 
             for offset, it in enumerate(page_items):
                 row_no = total - (start_idx + offset)
@@ -1201,32 +1202,42 @@ def render_accumulated_history_table(
                         break
                 if not title_line:
                     title_line = raw_q.replace("\n", " ").strip()
+                if len(title_line) > 42:
+                    title_line = title_line[:42] + "..."
+                body_preview = " ".join(str(it.get("basic_comment") or "").split())
+                if len(body_preview) > 65:
+                    body_preview = body_preview[:65] + "..."
                 pin_badge = (
                     "<span style='display:inline-block;padding:0.05rem 0.34rem;margin-right:0.28rem;"
                     "border-radius:4px;background:#FEF3C7;color:#92400E;font-size:0.72rem;font-weight:700;'>고정</span>"
                     if it.get("is_pinned")
                     else ""
                 )
-                r1, r2, r3, r4, r5, r6, r7 = st.columns(_cm_col_spec, vertical_alignment="center")
+                r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_cm_col_spec, vertical_alignment="center")
                 r1.markdown(
                     f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                     unsafe_allow_html=True,
                 )
                 r2.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;'>{_html_mod.escape(dt_short or '-')}</div>",
+                    f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(dt_short or '-')}</div>",
                     unsafe_allow_html=True,
                 )
                 r3.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;'>"
+                    f"<div style='text-align:center;font-size:0.85rem;font-weight:600;color:#1B4F72;'>"
                     f"{_html_mod.escape(tag_clean)}</div>",
                     unsafe_allow_html=True,
                 )
                 r4.markdown(
-                    f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
+                    f"<div style='font-size:0.87rem;font-weight:600;color:#0F172A;line-height:1.42;word-break:keep-all;'>"
                     f"{pin_badge}{_html_mod.escape(title_line)}</div>",
                     unsafe_allow_html=True,
                 )
-                if r5.button(
+                r5.markdown(
+                    f"<div style='font-size:0.84rem;color:#475569;line-height:1.42;word-break:keep-all;'>"
+                    f"{_html_mod.escape(body_preview or '-')}</div>",
+                    unsafe_allow_html=True,
+                )
+                if r6.button(
                     "",
                     icon=":material/open_in_new:",
                     help="코멘트 열기",
@@ -1246,7 +1257,7 @@ def render_accumulated_history_table(
                     created_date=dt_short,
                 )
                 _dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", _dl_title).strip() or f"comment_{cid}"
-                r6.download_button(
+                r7.download_button(
                     "",
                     data=("\ufeff" + _dl_body).encode("utf-8"),
                     file_name=f"{_dl_stem}.txt",
@@ -1256,7 +1267,7 @@ def render_accumulated_history_table(
                     key=f"{state_prefix}_dl_{cid}_{cur_page}",
                     use_container_width=True,
                 )
-                if r7.button(
+                if r8.button(
                     "",
                     icon=":material/edit:",
                     help="코멘트 수정 / 삭제",
@@ -2012,31 +2023,58 @@ with tab_comment:
             "기존 아카이브 검색은 계속 이용 가능하며, 잠금 해제는 상단 [관리자] 버튼에서 가능합니다."
         )
 
-    c1_url_col, c1_fetch_col = st.columns([3.2, 1.2])
-    with c1_url_col:
-        tab1_article_url = st.text_input(
-            "기사 링크(URL)",
-            key="tab1_article_url_input",
-        )
-    with c1_fetch_col:
-        st.markdown("<div style='height:1.7rem;'></div>", unsafe_allow_html=True)
-        if st.button("기사 불러오기", use_container_width=True, key="tab1_fetch_article_btn"):
-            with st.spinner("기사 제목 및 본문을 불러오는 중..."):
-                c1_art = fetch_article_from_url(tab1_article_url)
-            if c1_art.ok:
-                fetched_block = f"[기사 제목] {c1_art.title}\n[기사 링크] {c1_art.url}\n\n{c1_art.body[:2500]}"
-                prev_q = str(st.session_state.get("tab1_query_input", "") or "").strip()
-                if prev_q and not prev_q.startswith("[기사 제목]"):
-                    st.session_state["tab1_query_input"] = f"{prev_q}\n\n{fetched_block}"
+    st.markdown("**기사 링크(URL)**")
+    with st.container(key="tab1_url_bar"):
+        c1_url_col, c1_up_col, c1_fetch_col = st.columns([3.0, 0.95, 1.05], vertical_alignment="center")
+        with c1_url_col:
+            tab1_article_url = st.text_input(
+                "기사 링크(URL)",
+                key="tab1_article_url_input",
+                label_visibility="collapsed",
+            )
+        with c1_up_col:
+            tab1_article_file = st.file_uploader(
+                "기사 업로드",
+                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                key="tab1_article_file",
+                label_visibility="collapsed",
+            )
+        with c1_fetch_col:
+            c1_fetch_clicked = st.button("기사 불러오기", use_container_width=True, key="tab1_fetch_article_btn")
+
+    if tab1_article_file is not None:
+        _t1_art_sig = f"{tab1_article_file.name}:{tab1_article_file.size}"
+        if _t1_art_sig != st.session_state.get("tab1_last_art_file_sig"):
+            try:
+                _t1_art_txt = extract_text_from_bytes(tab1_article_file.name, tab1_article_file.getvalue()).strip()
+                if not _t1_art_txt:
+                    st.warning("업로드된 기사 파일에서 텍스트를 추출하지 못했습니다.")
                 else:
-                    st.session_state["tab1_query_input"] = fetched_block
-                st.success(f"기사 불러오기 완료 ({c1_art.media})")
-                st.rerun()
+                    st.session_state["tab1_last_art_file_sig"] = _t1_art_sig
+                    _t1_stem = Path(tab1_article_file.name).stem
+                    st.session_state["tab1_query_input"] = f"[기사 제목] {_t1_stem}\n\n{_t1_art_txt[:3000]}"
+                    st.success(f"기사 파일 업로드 완료 ({tab1_article_file.name})")
+                    st.rerun()
+            except Exception as _t1_exc:
+                st.warning(f"기사 파일 추출 실패: {_t1_exc}")
+
+    if c1_fetch_clicked:
+        with st.spinner("기사 제목 및 본문을 불러오는 중..."):
+            c1_art = fetch_article_from_url(tab1_article_url)
+        if c1_art.ok:
+            fetched_block = f"[기사 제목] {c1_art.title}\n[기사 링크] {c1_art.url}\n\n{c1_art.body[:2500]}"
+            prev_q = str(st.session_state.get("tab1_query_input", "") or "").strip()
+            if prev_q and not prev_q.startswith("[기사 제목]"):
+                st.session_state["tab1_query_input"] = f"{prev_q}\n\n{fetched_block}"
             else:
-                if c1_art.title:
-                    fetched_partial = f"[기사 제목] {c1_art.title}\n[기사 링크] {c1_art.url}\n\n{c1_art.body}"
-                    st.session_state["tab1_query_input"] = fetched_partial
-                st.warning(c1_art.message)
+                st.session_state["tab1_query_input"] = fetched_block
+            st.success(f"기사 불러오기 완료 ({c1_art.media})")
+            st.rerun()
+        else:
+            if c1_art.title:
+                fetched_partial = f"[기사 제목] {c1_art.title}\n[기사 링크] {c1_art.url}\n\n{c1_art.body}"
+                st.session_state["tab1_query_input"] = fetched_partial
+            st.warning(c1_art.message)
 
     query_text = st.text_area(
         "이슈",
@@ -2798,11 +2836,18 @@ with tab_pushback:
 
     st.markdown("**기사 링크(URL)**")
     with st.container(key="tab3_url_bar"):
-        pb_url_col, pb_analyze_col, pb_up_col = st.columns([3.0, 1.15, 0.85], vertical_alignment="center")
+        pb_url_col, pb_up_col, pb_analyze_col = st.columns([3.0, 0.85, 1.15], vertical_alignment="center")
         with pb_url_col:
             pb_url = st.text_input(
                 "기사 링크(URL)",
                 key="pb_url_input",
+                label_visibility="collapsed",
+            )
+        with pb_up_col:
+            pb_upload_file = st.file_uploader(
+                "업로드",
+                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                key="pb_upload_file",
                 label_visibility="collapsed",
             )
         with pb_analyze_col:
@@ -2812,13 +2857,6 @@ with tab_pushback:
                 use_container_width=True,
                 disabled=budget_status.is_hard_capped,
                 key="pb_analyze_btn",
-            )
-        with pb_up_col:
-            pb_upload_file = st.file_uploader(
-                "업로드",
-                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                key="pb_upload_file",
-                label_visibility="collapsed",
             )
 
     if pb_upload_file is not None:
@@ -2948,9 +2986,9 @@ with tab_pushback:
                     with st.expander(f"아이템 {p_idx} 간략 초안 미리보기", expanded=False):
                         st.markdown(p_draft)
 
-    # 2단계: 아이템 선택 · 자료 성격 · 강조 메시지 입력 → 밀어내기 초안 작성
+    # 2단계: 아이템 선택 · 자료 성격 · 강조 메시지 입력 → 초안 작성
     st.divider()
-    st.markdown("#### 2. 아이템 선택 및 밀어내기 초안 작성")
+    st.markdown("#### 초안 작성")
     selected_prop_item: dict[str, Any] | None = None
     if pb_proposals_list:
         prop_radio_indices = list(range(len(pb_proposals_list))) + [-1]
@@ -3005,7 +3043,7 @@ with tab_pushback:
         or pb_pos.strip()
     )
     if st.button(
-        "밀어내기 초안 작성",
+        "작성",
         type="primary",
         use_container_width=True,
         disabled=budget_status.is_hard_capped or not pb_has_draft_input,

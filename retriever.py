@@ -185,6 +185,261 @@ class RetrievedContextBundle:
     compact_mode: bool = False
 
 
+def _try_valid_iso_date(year: int, month: int, day: int) -> str:
+    if not (1995 <= year <= 2035 and 1 <= month <= 12 and 1 <= day <= 31):
+        return ""
+    try:
+        return datetime(year, month, day).strftime("%Y-%m-%d")
+    except ValueError:
+        return ""
+
+
+def _parse_date_from_title_or_filename(text: str) -> str:
+    """제목·파일명에서 YYYY-MM-DD, YYYYMMDD, YYMMDD, YYYY년 M월 D일 형식의 배포·기준일을 추출합니다."""
+    if not text:
+        return ""
+    s = str(text)
+
+    # 1) YYYY[-._/]MM[-._/]DD (명시적 구분자 필수)
+    m = re.search(r"(?<!\d)((?:199|20[0-3])\d)[\-\._/]([01]?\d)[\-\._/]([0-3]?\d)(?!\d)", s)
+    if m:
+        iso = _try_valid_iso_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        if iso:
+            return iso
+
+    # 2) YYYY년 M월 D일
+    m = re.search(r"((?:199|20[0-3])\d)\s*년\s*([01]?\d)\s*월\s*([0-3]?\d)\s*일", s)
+    if m:
+        iso = _try_valid_iso_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        if iso:
+            return iso
+
+    # 3) 8자리 YYYYMMDD (예: 20221117_[보도자료])
+    for m8 in re.finditer(r"(?<!\d)((?:199|20[0-3])\d)(\d{2})(\d{2})(?!\d)", s):
+        iso = _try_valid_iso_date(int(m8.group(1)), int(m8.group(2)), int(m8.group(3)))
+        if iso:
+            return iso
+
+    # 4) 6자리 YYMMDD (예: 220629_[보도자료], 220531_...)
+    for m6 in re.finditer(r"(?<!\d)(\d{2})(\d{2})(\d{2})(?!\d)", s):
+        yy, mm, dd = int(m6.group(1)), int(m6.group(2)), int(m6.group(3))
+        year = (1900 + yy) if yy >= 95 else (2000 + yy)
+        iso = _try_valid_iso_date(year, mm, dd)
+        if iso:
+            return iso
+
+    return ""
+
+
+def _parse_date_from_content_header(content: str) -> str:
+    """문서 본문 상단(보도요청/배포일/작성일 등)에서 실제 배포·기준일을 추출합니다."""
+    if not content:
+        return ""
+    head = str(content)[:900]
+
+    # 1) 배포·보도요청·기준일 키워드 인접 구간 우선 탐색
+    label_re = re.compile(r"(보도요청|배포일시|배포일|배포|발표일|작성일|기준일|보도일|일자)")
+    for lm in label_re.finditer(head):
+        window = head[lm.start() : lm.start() + 80]
+        m_kr = re.search(r"((?:199|20[0-3])\d)\s*년\s*([01]?\d)\s*월\s*([0-3]?\d)\s*일", window)
+        if m_kr:
+            iso = _try_valid_iso_date(int(m_kr.group(1)), int(m_kr.group(2)), int(m_kr.group(3)))
+            if iso:
+                return iso
+        m_sep = re.search(r"(?<!\d)((?:199|20[0-3])\d)[\-\./]\s*([01]?\d)[\-\./]\s*([0-3]?\d)(?!\d)", window)
+        if m_sep:
+            iso = _try_valid_iso_date(int(m_sep.group(1)), int(m_sep.group(2)), int(m_sep.group(3)))
+            if iso:
+                return iso
+
+    # 2) 본문 최상단 600자 내 최초 유효 날짜 폴백
+    top600 = head[:600]
+    m_kr2 = re.search(r"((?:199|20[0-3])\d)\s*년\s*([01]?\d)\s*월\s*([0-3]?\d)\s*일", top600)
+    if m_kr2:
+        iso = _try_valid_iso_date(int(m_kr2.group(1)), int(m_kr2.group(2)), int(m_kr2.group(3)))
+        if iso:
+            return iso
+    m_sep2 = re.search(r"(?<!\d)((?:199|20[0-3])\d)[\-\./]([01]?\d)[\-\./]([0-3]?\d)(?!\d)", top600)
+    if m_sep2:
+        iso = _try_valid_iso_date(int(m_sep2.group(1)), int(m_sep2.group(2)), int(m_sep2.group(3)))
+        if iso:
+            return iso
+    return ""
+
+
+def extract_document_release_date(title: str, filename: str = "", content: str = "") -> str:
+    """
+    업로드 자료의 제목·파일명(1순위)과 본문 상단(2순위)에서 실제 배포·기준일(YYYY-MM-DD)을 자동 판별합니다.
+    인식되는 날짜가 없으면 빈 문자열을 반환합니다.
+    """
+    for cand in (title, filename):
+        found = _parse_date_from_title_or_filename(cand)
+        if found:
+            return found
+    return _parse_date_from_content_header(content)
+
+
+# 국내 주요 언론사·자본시장·건설전문 매체 표준 매핑 (별칭 -> 공식 매체명)
+_KNOWN_MEDIA_ALIASES: list[tuple[str, str]] = [
+    ("한국경제TV", "한국경제TV"),
+    ("한국경제신문", "한국경제"),
+    ("한국경제", "한국경제"),
+    ("한경닷컴", "한국경제"),
+    ("한경비즈니스", "한경비즈니스"),
+    ("한경", "한국경제"),
+    ("매일경제신문", "매일경제"),
+    ("매일경제", "매일경제"),
+    ("매경이코노미", "매경이코노미"),
+    ("매경", "매일경제"),
+    ("더벨", "더벨"),
+    ("thebell", "더벨"),
+    ("딜사이트", "딜사이트"),
+    ("dealsite", "딜사이트"),
+    ("서울경제", "서울경제"),
+    ("서경", "서울경제"),
+    ("머니투데이", "머니투데이"),
+    ("머투", "머니투데이"),
+    ("머니S", "머니S"),
+    ("이데일리", "이데일리"),
+    ("파이낸셜뉴스", "파이낸셜뉴스"),
+    ("아시아경제", "아시아경제"),
+    ("헤럴드경제", "헤럴드경제"),
+    ("조선비즈", "조선비즈"),
+    ("조선일보", "조선일보"),
+    ("중앙일보", "중앙일보"),
+    ("동아일보", "동아일보"),
+    ("한겨레", "한겨레"),
+    ("경향신문", "경향신문"),
+    ("국민일보", "국민일보"),
+    ("세계일보", "세계일보"),
+    ("문화일보", "문화일보"),
+    ("한국일보", "한국일보"),
+    ("연합인포맥스", "연합인포맥스"),
+    ("연합뉴스TV", "연합뉴스TV"),
+    ("연합뉴스", "연합뉴스"),
+    ("뉴시스", "뉴시스"),
+    ("뉴스1", "뉴스1"),
+    ("뉴스핌", "뉴스핌"),
+    ("이투데이", "이투데이"),
+    ("비즈워치", "비즈워치"),
+    ("인베스트조선", "인베스트조선"),
+    ("블로터", "블로터"),
+    ("아이뉴스24", "아이뉴스24"),
+    ("전자신문", "전자신문"),
+    ("디지털타임스", "디지털타임스"),
+    ("디지털투데이", "디지털투데이"),
+    ("대한경제", "대한경제"),
+    ("건설경제", "건설경제"),
+    ("국토일보", "국토일보"),
+    ("한스경제", "한스경제"),
+    ("매일일보", "매일일보"),
+    ("아주경제", "아주경제"),
+    ("브릿지경제", "브릿지경제"),
+    ("에너지경제", "에너지경제"),
+    ("파이낸스투데이", "파이낸스투데이"),
+    ("더팩트", "더팩트"),
+    ("시사저널", "시사저널"),
+    ("S저널", "S저널"),
+    ("마켓인", "마켓인"),
+    ("SBS Biz", "SBS Biz"),
+    ("SBS", "SBS"),
+    ("KBS", "KBS"),
+    ("MBC", "MBC"),
+    ("YTN", "YTN"),
+    ("MBN", "MBN"),
+    ("JTBC", "JTBC"),
+    ("TV조선", "TV조선"),
+    ("채널A", "채널A"),
+]
+
+_NON_MEDIA_TITLE_TOKENS = {
+    "보도자료",
+    "정정",
+    "정정보도자료",
+    "기획자료",
+    "기획",
+    "기획기사",
+    "공시",
+    "공시자료",
+    "ir",
+    "ir자료",
+    "참고자료",
+    "팩트시트",
+    "초안",
+    "최종",
+    "최종본",
+    "수정",
+    "수정본",
+    "코오롱",
+    "코오롱글로벌",
+    "하늘채",
+    "단독",
+    "엠바고",
+    "배포",
+    "배포용",
+    "보도",
+    "실적",
+    "수주",
+    "mou",
+}
+
+
+def extract_document_media_outlet(title: str, filename: str = "") -> str:
+    """
+    업로드 자료의 제목·파일명에서 날짜 옆에 표기된 배포 매체명을 자동 추출합니다.
+    예: '220629_한국경제_[기획자료] ...' -> '한국경제', '20261210_매일경제_코오롱글로벌 ...' -> '매일경제'
+    일반 전체 배포 보도자료('220629_[보도자료]코오롱글로벌 ...')처럼 매체명이 없으면 빈 문자열을 반환합니다.
+    """
+    for raw in (title, filename):
+        if not raw:
+            continue
+        stem = re.sub(r"\.(hwp|hwpx|pdf|docx|txt|md|csv|xlsx|xls)$", "", str(raw), flags=re.I).strip()
+
+        # 1) 날짜 토큰 바로 뒤(또는 앞) 영역에서 알려진 매체명 우선 매칭
+        m_dt = re.search(
+            r"(?:(?<!\d)(?:199|20[0-3])\d[\-\._/]?[01]?\d[\-\._/]?[0-3]?\d(?!\d)|(?<!\d)\d{6}(?!\d))",
+            stem,
+        )
+        search_zones: list[str] = []
+        if m_dt:
+            after_dt = stem[m_dt.end() : m_dt.end() + 45]
+            before_dt = stem[max(0, m_dt.start() - 25) : m_dt.start()]
+            search_zones.extend([after_dt, before_dt])
+        search_zones.append(stem)
+
+        for zone in search_zones:
+            z_low = zone.lower()
+            for alias, canonical in _KNOWN_MEDIA_ALIASES:
+                al_low = alias.lower()
+                if al_low in z_low:
+                    # 짧은 별칭(한경/매경/서경/머투/SBS 등)은 단어 경계로 오탐 방지
+                    if len(alias) <= 3:
+                        if re.search(r"(?:^|[\s_\-\[\(\/·,])" + re.escape(alias) + r"(?:$|[\s_\-\]\)\/·,])", zone, flags=re.I):
+                            return canonical
+                    else:
+                        return canonical
+
+        # 2) 사전에 없는 언론사라도 '날짜_매체명_[보도자료/기획자료/코오롱글로벌]' 구조이면 날짜 바로 옆 슬롯 추출
+        if m_dt:
+            tail = stem[m_dt.end() :].lstrip(" _-·/")
+            m_slot = re.match(
+                r"^(?:\[([^\[\]]{2,14})\]|\(([^\(\)]{2,14})\)|([가-힣A-Za-z0-9]{2,12}))(?:\s*[_\-\[\(])",
+                tail,
+            )
+            if m_slot:
+                cand = (m_slot.group(1) or m_slot.group(2) or m_slot.group(3) or "").strip()
+                cand_norm = re.sub(r"\s+", "", cand).lower()
+                if (
+                    cand
+                    and cand_norm not in _NON_MEDIA_TITLE_TOKENS
+                    and not any(bad in cand_norm for bad in ("보도자료", "기획자료", "코오롱", "정정", "공시", "실적", "수주"))
+                    and any(suffix in cand for suffix in ("일보", "경제", "신문", "뉴스", "타임스", "타임즈", "투데이", "저널", "헤럴드", "데일리", "미디어", "통신", "방송", "비즈"))
+                ):
+                    return cand
+
+    return ""
+
+
 def _extract_relevant_snippet(content: str, keywords: list[str], max_chars: int = 700) -> str:
     """참고자료 원문 전체 대신 키워드가 밀집된 구간 스니펫만 압축 추출합니다."""
     if not content:
@@ -759,22 +1014,38 @@ def build_selective_context(
         for m in matched_arch
     ]
 
-    # 4) 일치하는 업로드 참고자료 스니펫
+    # 4) 일치하는 업로드 참고자료 스니펫 (실제 배포·기준일 및 배포 매체 자동 판별 + 연도·최신순 우선 정렬)
     docs = db.list_reference_docs(crypto, include_content=True)
-    scored_docs: list[tuple[int, dict[str, Any]]] = []
+    scored_docs: list[tuple[float, str, dict[str, Any], str, str]] = []
+    target_years = set(analysis.years or [])
     for doc in docs:
-        text_low = (doc.get("title", "") + " " + doc.get("content", "")).lower()
+        title_str = str(doc.get("title", ""))
+        fname_str = str(doc.get("filename", ""))
+        content_str = str(doc.get("content", ""))
+        text_low = (title_str + " " + content_str).lower()
         hits = sum(1 for kw in analysis.keywords if kw and kw.lower() in text_low)
-        if hits > 0:
-            scored_docs.append((hits, doc))
-    scored_docs.sort(key=lambda pair: pair[0], reverse=True)
+        if hits <= 0:
+            continue
+        release_dt = extract_document_release_date(title_str, fname_str, content_str)
+        media_outlet = extract_document_media_outlet(title_str, fname_str)
+        score = float(hits)
+        if target_years and release_dt:
+            if release_dt[:4] in target_years:
+                score += 5.0
+            else:
+                score -= 1.5
+        sort_dt = release_dt or str(doc.get("uploaded_at", ""))[:10]
+        scored_docs.append((score, sort_dt, doc, release_dt, media_outlet))
+    scored_docs.sort(key=lambda tup: (tup[0], tup[1]), reverse=True)
 
     reference_snippets: list[dict[str, Any]] = []
-    for _, doc in scored_docs[:ref_limit]:
+    for _, _, doc, release_dt, media_outlet in scored_docs[:ref_limit]:
         reference_snippets.append(
             {
                 "title": doc["title"],
                 "doc_type": doc["doc_type"],
+                "release_date": release_dt,
+                "media_outlet": media_outlet,
                 "uploaded_at": doc["uploaded_at"][:10],
                 "snippet": _extract_relevant_snippet(
                     doc.get("content", ""), analysis.keywords, max_chars=snippet_chars
@@ -829,10 +1100,23 @@ def build_selective_context(
     else:
         lines.append("- 일치하는 기존 아카이브 없음")
 
-    lines.append("\n### [참고 자료 발췌 (IR·보도자료·기존 Q&A)]")
+    lines.append(
+        "\n### [참고 자료 발췌 (IR·보도자료·기존 Q&A)] "
+        "(주의: 자료의 시점은 반드시 '실제 배포·기준일'을 따르고, 과거 연도 보도자료를 현재 시점 팩트로 오인하지 마세요.)"
+    )
     if reference_snippets:
         for r in reference_snippets:
-            lines.append(f"- [{r['doc_type']}] {r['title']} ({r['uploaded_at']}):\n  {r['snippet']}")
+            rel_dt = str(r.get("release_date") or "").strip()
+            outlet = str(r.get("media_outlet") or "").strip()
+            meta_parts: list[str] = [str(r["doc_type"])]
+            if rel_dt:
+                meta_parts.append(f"실제 배포·기준일: {rel_dt}")
+            if outlet:
+                meta_parts.append(f"배포 매체: {outlet}")
+            meta_parts.append(
+                f"DB 업로드: {r['uploaded_at']}" + ("" if rel_dt else " (문서 내 배포일 미표기)")
+            )
+            lines.append(f"- [{' | '.join(meta_parts)}] {r['title']}:\n  {r['snippet']}")
     else:
         lines.append("- 일치하는 업로드 참고자료 없음")
 

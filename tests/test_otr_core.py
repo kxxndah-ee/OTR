@@ -765,6 +765,47 @@ def run_all_tests() -> None:
         assert "verification_and_additions" in PressReleaseSchema.model_fields
         assert "verification_and_additions" in PushbackMaterialSchema.model_fields
 
+        # 9-11. 업로드 자료 배포·기준일 및 배포 매체 자동 추출 + 연도 우선 매칭 검증
+        from retriever import extract_document_media_outlet, extract_document_release_date
+
+        assert extract_document_release_date("220629_[보도자료]코오롱글로벌 - 영덕호지마을 수주 체결") == "2022-06-29"
+        assert extract_document_release_date("20221117_[보도자료] 코오롱글로벌-올레팜-파이드 MOU") == "2022-11-17"
+        assert extract_document_release_date("2026년 KGC 조직도 (2026.12.01부)") == "2026-12-01"
+        assert (
+            extract_document_release_date(
+                "[보도자료]코오롱글로벌, 솔라스킨",
+                content="보도요청 2022년 4월 4일 배포 즉시 보도바랍니다. 자료문의 010-4151-0890",
+            )
+            == "2022-04-04"
+        )
+        assert extract_document_release_date("연락처 010-5439-0701") == ""
+
+        assert extract_document_media_outlet("220629_한국경제_[기획자료] 코오롱글로벌 하이테크") == "한국경제"
+        assert extract_document_media_outlet("20261210_매일경제_코오롱글로벌 수주 확대") == "매일경제"
+        assert extract_document_media_outlet("220811_[더벨] 코오롱글로벌 풍력 사업") == "더벨"
+        assert extract_document_media_outlet("220720_대한경제_코오롱글로벌 기획") == "대한경제"
+        assert extract_document_media_outlet("220629_[보도자료]코오롱글로벌 - 영덕호지마을 수주 체결") == ""
+
+        db.add_reference_doc(
+            crypto,
+            title="220629_한국경제_[기획자료] 코오롱글로벌 솔라스킨",
+            doc_type="기획자료",
+            filename="220629_한국경제_솔라스킨.hwp",
+            content="보도요청 2022년 6월 29일 코오롱글로벌 솔라스킨 태양광 모듈 기획자료 본문입니다.",
+            uploaded_by="admin",
+        )
+        ctx_ref_chk = build_selective_context(
+            db,
+            crypto,
+            stock_code="003070",
+            query="2022년 솔라스킨 기획자료",
+            issue_tag="비주택",
+            analysis=local_analyze_query("2022년 솔라스킨 기획자료", "비주택", "긍정"),
+            decrypted_archives=all_arch,
+        )
+        assert "실제 배포·기준일: 2022-06-29" in ctx_ref_chk.formatted_context
+        assert "배포 매체: 한국경제" in ctx_ref_chk.formatted_context
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

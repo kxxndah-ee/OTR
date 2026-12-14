@@ -90,7 +90,7 @@ if not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines"):
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
     _dart_client_mod = importlib.reload(_dart_client_mod)
-if not hasattr(_retriever_mod, "format_article_numeric_normalization_block"):
+if not hasattr(_retriever_mod, "extract_document_media_outlet"):
     _retriever_mod = importlib.reload(_retriever_mod)
 if (
     not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE")
@@ -151,6 +151,8 @@ from media_study import (
 from retriever import (
     build_selective_context,
     deduplicate_disclosures_prefer_latest,
+    extract_document_media_outlet,
+    extract_document_release_date,
     local_analyze_query,
     match_similar_archives,
 )
@@ -2731,7 +2733,15 @@ with tab_search:
                 st.caption("일치하는 업로드 자료가 없습니다.")
             else:
                 for rd in u_docs[:MAX_PAGE_SIZE]:
-                    st.markdown(f"**[{rd['doc_type']}] {rd['title']}** ({rd['filename']} · {rd['uploaded_at'][:10]})")
+                    rd_rel = extract_document_release_date(rd.get("title", ""), rd.get("filename", ""), rd.get("content", ""))
+                    rd_out = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
+                    meta_bits = []
+                    if rd_rel:
+                        meta_bits.append(f"배포·기준일 {rd_rel}")
+                    if rd_out:
+                        meta_bits.append(f"배포 매체 {rd_out}")
+                    meta_bits.append(f"업로드 {rd['uploaded_at'][:10]}")
+                    st.markdown(f"**[{rd['doc_type']}] {rd['title']}** ({' · '.join(meta_bits)})")
                     st.caption(_extract_keyword_snippet(rd.get("content", ""), ds_kw, radius=200))
 
         with st.expander(f"아카이브 ({u_arch_tot}건)", expanded=bool(ds_kw.strip() and u_arch_tot > 0)):
@@ -3192,7 +3202,7 @@ with tab_db:
         with du_c1:
             du_title = st.text_input("제목")
         with du_c2:
-            du_type = st.selectbox("유형", ["보도자료", "공시자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
+            du_type = st.selectbox("유형", ["보도자료", "기획자료", "공시자료", "IR 자료", "실적·재무 자료", "공시 초안", "기존 Q&A", "팩트시트", "기타"])
         du_files = st.file_uploader(
             "파일 업로드 — 여러 파일 일괄 선택 가능 (HWP, HWPX, PDF, DOCX, TXT, MD, CSV, XLSX)",
             type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
@@ -3331,20 +3341,28 @@ with tab_db:
         up_slice = ref_docs[up_start : up_start + up_page_size]
 
         with st.container(border=True):
-            th1, th2, th3, th4 = st.columns([0.55, 1.35, 3.0, 1.1])
+            th1, th2, th3, th4, th5, th6 = st.columns([0.45, 1.15, 0.95, 1.1, 2.5, 0.95])
             th1.markdown("**No**")
-            th2.markdown("**업로드 날짜**")
-            th3.markdown("**제목**")
-            th4.markdown("**다운로드**")
+            th2.markdown("**배포·기준일**")
+            th3.markdown("**배포 매체**")
+            th4.markdown("**업로드 날짜**")
+            th5.markdown("**제목**")
+            th6.markdown("**다운로드**")
             for idx_u, rd in enumerate(up_slice):
                 row_no_u = up_total - (up_start + idx_u)
-                r1, r2, r3, r4 = st.columns([0.55, 1.35, 3.0, 1.1], vertical_alignment="center")
+                rd_rel = extract_document_release_date(
+                    rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
+                )
+                rd_outlet = extract_document_media_outlet(rd.get("title", ""), rd.get("filename", ""))
+                r1, r2, r3, r4, r5, r6 = st.columns([0.45, 1.15, 0.95, 1.1, 2.5, 0.95], vertical_alignment="center")
                 r1.write(str(row_no_u))
-                r2.write(str(rd.get("uploaded_at", ""))[:10])
-                r3.write(f"[{rd.get('doc_type', '')}] {rd.get('title', '')}")
+                r2.write(rd_rel or "-")
+                r3.write(rd_outlet or "-")
+                r4.write(str(rd.get("uploaded_at", ""))[:10])
+                r5.write(f"[{rd.get('doc_type', '')}] {rd.get('title', '')}")
                 dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
                 dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-                r4.download_button(
+                r6.download_button(
                     "다운로드",
                     data=dl_bytes,
                     file_name=f"{dl_stem}.txt",

@@ -750,6 +750,16 @@ def run_all_tests() -> None:
         hwp_payload = "코오롱글로벌".encode("utf-16le") + (b"\x0b\x00" + b"\x00" * 14) + "솔라스킨".encode("utf-16le")
         assert _decode_hwp_para_text(hwp_payload) == "코오롱글로벌솔라스킨"
 
+        # 9-10. 본문 문단 자동 구분 및 소제목 안전 렌더링 검증
+        from ui_components import _render_paragraphs_html, format_body_paragraphs
+
+        raw_single_nl = "첫 번째 리드문입니다.\n**핵심 수주 성과**\n두 번째 문단입니다.\n세 번째 문단입니다."
+        fmt_p = format_body_paragraphs(raw_single_nl)
+        assert "\n\n" in fmt_p
+        html_p = _render_paragraphs_html(raw_single_nl)
+        assert "otr-card-subhead-line" in html_p and "otr-card-para" in html_p
+        assert "<script>" not in _render_paragraphs_html("<script>alert(1)</script>")
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

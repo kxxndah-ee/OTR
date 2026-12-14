@@ -77,6 +77,7 @@ import database as _database_mod
 import doc_parser as _doc_parser_mod
 import media_study as _media_study_mod
 import retriever as _retriever_mod
+import ui_components as _ui_components_mod
 
 # Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
 if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
@@ -99,6 +100,8 @@ if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
     _media_study_mod = importlib.reload(_media_study_mod)
 if not hasattr(_doc_parser_mod, "_extract_hwp_text"):
     _doc_parser_mod = importlib.reload(_doc_parser_mod)
+if not hasattr(_ui_components_mod, "format_body_paragraphs"):
+    _ui_components_mod = importlib.reload(_ui_components_mod)
 
 from ai_engine import (
     PREngine,
@@ -1735,24 +1738,45 @@ with tab_press:
         height="content",
         key="pr_topic",
     )
+    pr_draft_files = st.file_uploader(
+        "초안·참고 파일 첨부 (선택 · HWP, HWPX, PDF, DOCX, TXT, MD, CSV, XLSX)",
+        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+        accept_multiple_files=True,
+        key="pr_draft_files",
+    )
+    pr_file_parts: list[str] = []
+    pr_file_labels: list[str] = []
+    for _pf in list(pr_draft_files or []):
+        try:
+            _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+            if _pf_txt:
+                pr_file_parts.append(f"[첨부파일 원문: {_pf.name}]\n{_pf_txt[:9000]}")
+                pr_file_labels.append(f"{_pf.name} ({len(_pf_txt):,}자)")
+        except Exception as _pf_exc:
+            st.warning(f"첨부파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
+    pr_files_block = "\n\n".join(pr_file_parts)[:14_000]
+    if pr_file_labels:
+        st.caption(f"보도자료 작성에 반영될 첨부파일: {' · '.join(pr_file_labels)}")
+
     pr_points = st.text_area(
         "강조 메시지",
         height="content",
         key="pr_points",
     )
 
+    pr_has_input = bool(pr_topic.strip() or pr_files_block)
     if st.button(
         "작성",
         type="primary",
         use_container_width=True,
-        disabled=budget_status.is_hard_capped or not pr_topic.strip(),
+        disabled=budget_status.is_hard_capped or not pr_has_input,
         key="pr_gen_btn",
     ):
         if not secrets.gemini_api_key:
             st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
         else:
             try:
-                with st.spinner("공시·사업보고서 주석·재무·참고자료 선별 및 보도자료 작성 중..."):
+                with st.spinner("공시·사업보고서 주석·재무·첨부 초안 분석 및 보도자료 작성 중..."):
                     extra_excerpt = ""
                     if pr_selected_disc != disc_options[0]:
                         chosen_idx = disc_options.index(pr_selected_disc) - 1
@@ -1760,13 +1784,22 @@ with tab_press:
                         extra_excerpt = dart_client.fetch_disclosure_excerpt(
                             chosen_d["rcept_no"], chosen_d["report_nm"], max_chars=4500, db=db
                         )
-                    plan = local_analyze_query(f"{pr_topic} {pr_points}", "수주", "긍정")
+
+                    pr_topic_parts: list[str] = []
+                    if pr_topic.strip():
+                        pr_topic_parts.append(f"[직접 입력 초안 텍스트]\n{pr_topic.strip()}")
+                    if pr_files_block:
+                        pr_topic_parts.append(pr_files_block)
+                    combined_pr_topic = "\n\n".join(pr_topic_parts)
+                    pr_display_title = pr_topic.strip() or (", ".join(pr_file_labels) if pr_file_labels else "첨부파일 기반 보도자료")
+
+                    plan = local_analyze_query(f"{combined_pr_topic[:2500]} {pr_points}", "수주", "긍정")
                     ctx = build_selective_context(
                         db,
                         crypto,
                         stock_code=stock_code,
-                        query=f"{pr_topic}\n{pr_points}",
-                        issue_tag="수주" if "수주" in pr_topic else "기타",
+                        query=f"{combined_pr_topic[:2500]}\n{pr_points}",
+                        issue_tag="수주" if "수주" in combined_pr_topic else "기타",
                         analysis=plan,
                         decrypted_archives=get_session_decrypted_archives(),
                     )
@@ -1777,7 +1810,7 @@ with tab_press:
                     guidelines = db.get_guidelines(crypto)
                     pr_res, pr_meta = pr_engine.generate_press_release(
                         category="자동 판별",
-                        topic=pr_topic.strip(),
+                        topic=combined_pr_topic,
                         key_points=pr_points.strip(),
                         embargo_note="",
                         context_bundle=ctx,
@@ -1786,7 +1819,7 @@ with tab_press:
                     )
                 sync_usage_to_vault_silently("record press_release api usage")
                 st.session_state["last_press_release"] = {
-                    "topic": pr_topic.strip(),
+                    "topic": pr_display_title[:200],
                     "result": pr_res,
                     "meta": pr_meta,
                 }
@@ -1890,6 +1923,26 @@ with tab_pushback:
         height="content",
         key="pb_neg",
     )
+    pb_draft_files = st.file_uploader(
+        "초안·참고 파일 첨부 (선택 · HWP, HWPX, PDF, DOCX, TXT, MD, CSV, XLSX)",
+        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+        accept_multiple_files=True,
+        key="pb_draft_files",
+    )
+    pb_file_parts: list[str] = []
+    pb_file_labels: list[str] = []
+    for _pbf in list(pb_draft_files or []):
+        try:
+            _pbf_txt = extract_text_from_bytes(_pbf.name, _pbf.getvalue()).strip()
+            if _pbf_txt:
+                pb_file_parts.append(f"[첨부파일 원문: {_pbf.name}]\n{_pbf_txt[:9000]}")
+                pb_file_labels.append(f"{_pbf.name} ({len(_pbf_txt):,}자)")
+        except Exception as _pbf_exc:
+            st.warning(f"첨부파일({_pbf.name}) 텍스트 추출 실패: {_pbf_exc}")
+    pb_files_block = "\n\n".join(pb_file_parts)[:14_000]
+    if pb_file_labels:
+        st.caption(f"밀어내기 작성에 반영될 첨부파일: {' · '.join(pb_file_labels)}")
+
     pb_c1, pb_c2 = st.columns(2)
     with pb_c1:
         pb_type = st.selectbox("밀어내기 자료 성격", PUSHBACK_TYPES, key="pb_type")
@@ -1912,19 +1965,28 @@ with tab_pushback:
             help="체크 시 공시·재무·사업보고서 주석에서 긍정 강점을 자동 선별해 결합합니다.",
         )
 
+    pb_has_input = bool(pb_neg.strip() or pb_files_block)
     if st.button(
         "작성",
         type="primary",
         use_container_width=True,
-        disabled=budget_status.is_hard_capped or not pb_neg.strip(),
+        disabled=budget_status.is_hard_capped or not pb_has_input,
         key="pb_gen_btn",
     ):
         if not secrets.gemini_api_key:
             st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
         else:
             try:
-                with st.spinner("포털 상위 노출 키워드 분석 및 밀어내기 자료 작성 중..."):
-                    combined_q = f"{pb_neg}\n{pb_pos}"
+                with st.spinner("포털 상위 노출 키워드·첨부 초안 분석 및 밀어내기 자료 작성 중..."):
+                    pb_issue_parts: list[str] = []
+                    if pb_neg.strip():
+                        pb_issue_parts.append(f"[직접 입력 이슈·초안]\n{pb_neg.strip()}")
+                    if pb_files_block:
+                        pb_issue_parts.append(pb_files_block)
+                    combined_pb_issue = "\n\n".join(pb_issue_parts)
+                    pb_display_issue = pb_neg.strip() or (", ".join(pb_file_labels) if pb_file_labels else "첨부파일 기반 밀어내기")
+
+                    combined_q = f"{combined_pb_issue[:2500]}\n{pb_pos}"
                     plan = local_analyze_query(combined_q, "사건/사고/민원", "부정")
                     ctx = build_selective_context(
                         db,
@@ -1941,7 +2003,7 @@ with tab_pushback:
                     )
                     guidelines = db.get_guidelines(crypto)
                     pb_res, pb_meta = pr_engine.generate_pushback_material(
-                        negative_issue=pb_neg.strip(),
+                        negative_issue=combined_pb_issue,
                         material_type=pb_type,
                         target_media=pb_media,
                         positive_angles=pb_pos.strip(),
@@ -1955,7 +2017,7 @@ with tab_pushback:
                     )
                 sync_usage_to_vault_silently("record pushback api usage")
                 st.session_state["last_pushback"] = {
-                    "negative_issue": pb_neg.strip(),
+                    "negative_issue": pb_display_issue[:200],
                     "material_type": pb_type,
                     "target_media": pb_media,
                     "result": pb_res,

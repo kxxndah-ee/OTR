@@ -13,15 +13,34 @@
     --otr-muted: #475569;
 }
 
-/* 상단 브랜드 헤더 (좌측 OTR · 우측 반투명 pill 관리자 버튼 — 수직 정중앙 정렬) */
+/* 상단 Streamlit 헤더 바 내부에 OTR 타이틀 + 관리자 버튼 고정 배치 */
+header[data-testid="stHeader"] {
+    background: #FFFFFF !important;
+    border-bottom: 1px solid #E2E8F0 !important;
+}
+
+.block-container {
+    padding-top: 4.35rem !important;
+}
+
 .st-key-otr_top_banner {
-    background: linear-gradient(135deg, #0F2942 0%, #1B4F72 100%);
-    color: #FFFFFF;
-    padding: 0.9rem 1.25rem !important;
-    border-radius: 14px;
-    margin-bottom: 0.9rem;
-    box-shadow: 0 6px 20px rgba(15, 41, 66, 0.14);
+    position: fixed !important;
+    top: 0 !important;
+    left: 3.6rem !important;
+    right: 12.2rem !important;
+    height: 3.75rem !important;
+    z-index: 999991 !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    background: transparent !important;
+    color: #0F2942 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
     gap: 0 !important;
+    pointer-events: none !important;
 }
 
 .st-key-otr_top_banner [data-testid="stVerticalBlock"],
@@ -37,8 +56,14 @@
     min-height: 0 !important;
 }
 
+.st-key-otr_top_banner > [data-testid="stVerticalBlock"] {
+    width: 100% !important;
+}
+
 .st-key-otr_top_banner [data-testid="stHorizontalBlock"] {
+    width: 100% !important;
     align-items: center !important;
+    flex-wrap: nowrap !important;
     margin: 0 !important;
     padding: 0 !important;
 }
@@ -55,15 +80,16 @@
 .otr-brand-title {
     display: flex !important;
     align-items: center !important;
-    height: 34px !important;
-    min-height: 34px !important;
-    font-size: 1.32rem;
+    height: 32px !important;
+    min-height: 32px !important;
+    font-size: 1.08rem;
     font-weight: 800;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
     margin: 0 !important;
     padding: 0 !important;
-    color: #FFFFFF;
+    color: #0F2942 !important;
     line-height: 1 !important;
+    white-space: nowrap !important;
 }
 
 .otr-brand-title span {
@@ -73,11 +99,12 @@
     padding: 0 !important;
 }
 
-/* 반투명 pill 형태의 관리자 버튼 (우측 정렬 · OTR 타이틀과 동일 높이 34px) */
+/* 상단 바 우측(Share 왼쪽) pill 형태의 관리자 버튼 */
 .st-key-otr_header_admin_toggle {
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
+    pointer-events: auto !important;
 }
 
 .st-key-otr_header_admin_toggle [data-testid="stBaseButton-secondary"],
@@ -86,14 +113,14 @@
     align-items: center !important;
     justify-content: center !important;
     width: auto !important;
-    min-width: 82px !important;
-    height: 34px !important;
-    min-height: 34px !important;
-    max-height: 34px !important;
+    min-width: 78px !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    max-height: 32px !important;
     margin: 0 0 0 auto !important;
-    padding: 0 1rem !important;
-    background: rgba(255, 255, 255, 0.16) !important;
-    border: 1px solid rgba(255, 255, 255, 0.28) !important;
+    padding: 0 0.95rem !important;
+    background: #1B4F72 !important;
+    border: 1px solid #1B4F72 !important;
     color: #FFFFFF !important;
     font-size: 0.8rem !important;
     font-weight: 600 !important;
@@ -101,11 +128,13 @@
     line-height: 1 !important;
     box-shadow: none !important;
     box-sizing: border-box !important;
+    pointer-events: auto !important;
+    white-space: nowrap !important;
 }
 
 .st-key-otr_header_admin_toggle button:hover {
-    background: rgba(255, 255, 255, 0.28) !important;
-    border-color: rgba(255, 255, 255, 0.48) !important;
+    background: #0F2942 !important;
+    border-color: #0F2942 !important;
     color: #FFFFFF !important;
 }
 
@@ -279,11 +308,40 @@
 
 .otr-card-body {
     font-size: 0.94rem;
-    line-height: 1.68;
+    line-height: 1.78;
     color: var(--otr-text);
-    white-space: pre-wrap;
+    white-space: normal;
     word-break: keep-all;
     overflow-wrap: anywhere;
+}
+
+.otr-card-para {
+    margin: 0 0 0.92rem 0 !important;
+    padding: 0;
+    line-height: 1.78;
+}
+
+.otr-card-para:last-child {
+    margin-bottom: 0 !important;
+}
+
+.otr-card-subhead-line {
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: #0F172A;
+    margin: 1.15rem 0 0.45rem 0;
+    padding-left: 0.5rem;
+    border-left: 3px solid #1B4F72;
+    line-height: 1.5;
+}
+
+.otr-card-subhead-line:first-child {
+    margin-top: 0.1rem;
+}
+
+.otr-card-subhead {
+    font-weight: 700;
+    color: #0F172A;
 }
 
 /* 뱃지 */
@@ -402,19 +460,32 @@ div[data-testid="stTextArea"] textarea {
 /* 모바일 반응형 (스마트폰 화면 최적화) */
 @media (max-width: 768px) {
     .block-container {
-        padding-top: 1rem !important;
+        padding-top: 4.1rem !important;
         padding-left: 0.65rem !important;
         padding-right: 0.65rem !important;
         padding-bottom: 2rem !important;
     }
 
     .st-key-otr_top_banner {
-        padding: 0.8rem 0.9rem;
-        border-radius: 12px;
+        left: 3.1rem !important;
+        right: 4.2rem !important;
+        height: 3.5rem !important;
+        padding: 0 !important;
+        border-radius: 0 !important;
     }
 
     .otr-brand-title {
-        font-size: 1.12rem;
+        font-size: 0.96rem !important;
+    }
+
+    .st-key-otr_header_admin_toggle [data-testid="stBaseButton-secondary"],
+    .st-key-otr_header_admin_toggle button {
+        height: 30px !important;
+        min-height: 30px !important;
+        max-height: 30px !important;
+        min-width: 66px !important;
+        padding: 0 0.7rem !important;
+        font-size: 0.76rem !important;
     }
 
     .otr-brand-sub {

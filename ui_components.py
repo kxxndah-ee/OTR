@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import io
 import json
+import re
 from typing import Any
 
 import pandas as pd
@@ -183,6 +184,130 @@ def render_copy_button(text: str, label: str = "원터치 복사", key: str = "c
     components.html(widget_html, height=44)
 
 
+_LIST_LINE_RE = re.compile(r"^(?:[-·•*]|\d+[\.\)]|부제\s*\d+\s*:|\[.+?\])$")
+_SUBHEAD_LINE_RE = re.compile(r"^\*\*([^*\n]{2,60})\*\*$")
+_INLINE_BOLD_RE = re.compile(r"\*\*([^*\n]+)\*\*")
+
+
+def _is_list_or_label_line(line: str) -> bool:
+    s = line.strip()
+    if not s:
+        return False
+    return bool(
+        re.match(r"^(?:[-·•]\s|\d+[\.\)]\s|부제\s*\d+\s*:|\[(?:메인 제목|헤드라인|부제|기획 각도|팩트 근거|추천 배포))", s)
+    )
+
+
+def format_body_paragraphs(text: str) -> str:
+    """
+    생성된 보도자료·밀어내기·코멘트 텍스트가 한 덩어리로 붙어 보이지 않도록
+    문단과 소제목 사이를 빈 줄(\\n\\n)로 깔끔하게 정리합니다.
+    """
+    if not text:
+        return ""
+    norm = str(text).replace("\r\n", "\n").replace("\r", "\n")
+    # JSON 직렬화 과정에서 이스케이프된 리터럴 \n이 남아 있으면 실제 줄바꿈으로 복원
+    if "\\n" in norm and "\n" not in norm:
+        norm = norm.replace("\\n", "\n")
+    norm = norm.strip()
+    if not norm:
+        return ""
+
+    # 1) 이미 빈 줄(\n\n) 구분이 있는 경우 과도한 공백만 정리
+    if "\n\n" in norm:
+        blocks = [re.sub(r"[ \t]+\n", "\n", b).strip() for b in re.split(r"\n{2,}", norm) if b.strip()]
+        # 한 블록 안에 단일 줄바꿈으로 소제목이나 긴 문단이 붙어 있는 경우도 분리
+        refined: list[str] = []
+        for blk in blocks:
+            sub_lines = [ln.strip() for ln in blk.splitlines() if ln.strip()]
+            if len(sub_lines) <= 1:
+                refined.append(blk)
+                continue
+            if all(_is_list_or_label_line(ln) for ln in sub_lines):
+                refined.append("\n".join(sub_lines))
+                continue
+            buf: list[str] = []
+            for ln in sub_lines:
+                is_subhead = bool(_SUBHEAD_LINE_RE.match(ln))
+                if is_subhead:
+                    if buf:
+                        refined.append("\n".join(buf))
+                        buf = []
+                    refined.append(ln)
+                elif _is_list_or_label_line(ln):
+                    buf.append(ln)
+                else:
+                    if buf and all(_is_list_or_label_line(b) for b in buf):
+                        refined.append("\n".join(buf))
+                        buf = []
+                        refined.append(ln)
+                    elif buf:
+                        refined.append("\n".join(buf))
+                        buf = []
+                        refined.append(ln)
+                    else:
+                        refined.append(ln)
+            if buf:
+                refined.append("\n".join(buf))
+        return "\n\n".join(refined)
+
+    # 2) 단일 줄바꿈(\n)만 있는 경우: 리스트/라벨 그룹은 유지하고 일반 문단·소제목은 \n\n로 구분
+    lines = [ln.strip() for ln in norm.splitlines() if ln.strip()]
+    if len(lines) > 1:
+        blocks: list[str] = []
+        list_buf: list[str] = []
+        for ln in lines:
+            if _is_list_or_label_line(ln):
+                list_buf.append(ln)
+            else:
+                if list_buf:
+                    blocks.append("\n".join(list_buf))
+                    list_buf = []
+                blocks.append(ln)
+        if list_buf:
+            blocks.append("\n".join(list_buf))
+        return "\n\n".join(blocks)
+
+    # 3) 줄바꿈이 전혀 없는 긴 한 덩어리 텍스트(>= 260자)인 경우 2~3문장 단위로 자동 문단 분리
+    if len(norm) >= 260:
+        sentences = [s.strip() for s in re.split(r'(?<=[다요죠][\."”])\s+|(?<=[다요죠]\.)\s+', norm) if s.strip()]
+        if len(sentences) >= 4:
+            paras: list[str] = []
+            # 첫 문장은 리드문으로 1~2문장 배치, 이후 2~3문장씩 묶어 가독성 확보
+            paras.append(" ".join(sentences[:2]))
+            idx = 2
+            while idx < len(sentences):
+                chunk = sentences[idx : idx + 2]
+                paras.append(" ".join(chunk))
+                idx += 2
+            return "\n\n".join(paras)
+
+    return norm
+
+
+def _render_paragraphs_html(body: str) -> str:
+    """문단별 <p> 태그와 굵은 소제목 스타일로 안전하게 HTML을 렌더링합니다 (XSS 차단)."""
+    formatted = format_body_paragraphs(body)
+    if not formatted:
+        return '<p class="otr-card-para">(내용 없음)</p>'
+
+    html_parts: list[str] = []
+    for block in re.split(r"\n{2,}", formatted):
+        blk = block.strip()
+        if not blk:
+            continue
+        m_sub = _SUBHEAD_LINE_RE.match(blk)
+        if m_sub:
+            html_parts.append(f'<div class="otr-card-subhead-line">{html.escape(m_sub.group(1).strip())}</div>')
+            continue
+        escaped = html.escape(blk)
+        # **굵은 강조** 안전 변환 (이미 html.escape 처리된 문자열에만 적용)
+        escaped = _INLINE_BOLD_RE.sub(r'<strong class="otr-card-subhead">\1</strong>', escaped)
+        escaped = escaped.replace("\n", "<br>")
+        html_parts.append(f'<p class="otr-card-para">{escaped}</p>')
+    return "".join(html_parts)
+
+
 def render_comment_card(
     *,
     title: str,
@@ -199,6 +324,9 @@ def render_comment_card(
         "match": "otr-card-match",
     }.get(variant, "otr-card-basic")
 
+    formatted_copy = _INLINE_BOLD_RE.sub(r"\1", format_body_paragraphs(body or ""))
+    body_html = _render_paragraphs_html(body or "")
+
     st.markdown(
         f"""
         <div class="otr-card {variant_cls}">
@@ -206,13 +334,13 @@ def render_comment_card(
                 <span class="otr-card-title">{html.escape(title)}</span>
                 <span class="otr-card-sub">{html.escape(subtitle)}</span>
             </div>
-            <div class="otr-card-body">{html.escape(body or '(내용 없음)')}</div>
+            <div class="otr-card-body">{body_html}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    if body:
-        render_copy_button(body, label=copy_label, key=copy_key)
+    if formatted_copy:
+        render_copy_button(formatted_copy, label=copy_label, key=copy_key)
 
 
 def render_budget_gauge(status: BudgetStatus, compact: bool = True) -> None:

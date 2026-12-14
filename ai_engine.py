@@ -156,6 +156,44 @@ class PressReleaseSchema(BaseModel):
     citations: list[CitationItemSchema] = Field(description="본문에 인용한 공시·재무·참고자료 출처")
 
 
+class PushbackProposalItemSchema(BaseModel):
+    item_title: str = Field(
+        description="포털 SEO 키워드 전진 배치(첫 15자 이내 기업명+중립·긍정 키워드)를 반영한 밀어내기 추천 기사 제목 (26~38자)"
+    )
+    recommended_type: Literal[
+        "긍정 성과 확산형 (포지티브 기획기사·보도자료)",
+        "팩트 중심 오해 해소형 (설명·반론 자료)",
+        "기자 백그라운드 브리핑 노트형",
+    ] = Field(description="이 아이템에 가장 적합한 밀어내기 자료 성격")
+    pushback_rationale: str = Field(
+        description="이 아이템이 부정 기사보다 상단에 노출되거나 프레임을 전환하는 데 효과적인 이유 (1~2문장)"
+    )
+    db_evidence_facts: list[str] = Field(
+        description="당사 DB(최신 공시·수주·재무·주석·업로드 자료)에서 실제 확인된 핵심 근거 팩트 2~3개 (DB 외 수치 창작 금지)"
+    )
+    draft_preview: str = Field(
+        description=(
+            "홍보팀이 선택 전 바로 검토할 수 있는 간략 기사 초안 (리드문 1문장 + 핵심 본문 2~3문단, 260~420자, "
+            "문단 간 빈 줄(\\n\\n) 구분, 베테랑 기자 기준·쉬운 단문·비유/사족 금지)"
+        )
+    )
+
+
+class PushbackProposalResultSchema(BaseModel):
+    article_risk_assessment: str = Field(
+        description=(
+            "입력된 부정 기사의 핵심 쟁점 및 위기 유형 안전가드 진단 (2~3문장). "
+            "인명사고·중대재해·수사·행정처분 등 긍정 홍보성 밀어내기가 역효과를 낼 수 있는 사안이면 반드시 경고를 명시."
+        )
+    )
+    neutral_target_keywords: list[str] = Field(
+        description="부정 기사에서 추출한 중립 검색 키워드 및 대체 긍정 앵커 키워드 4~6개 (부정 자극어 제외)"
+    )
+    proposals: list[PushbackProposalItemSchema] = Field(
+        description="당사 DB 팩트에 기반해 부정 기사를 상쇄·밀어낼 수 있는 추천 홍보 아이템 및 간략 초안 3~4건"
+    )
+
+
 class PushbackMaterialSchema(BaseModel):
     strategy_summary: str = Field(description="부정 이슈 상쇄 및 포털 SEO·GEO 검색 상위 노출(밀어내기) 프레임 전환 전략 요약 (2~4문장)")
     target_keywords: list[str] = Field(description="부정 기사보다 상단에 노출하기 위해 제목·리드문에 배치할 핵심 중립 검색·대체 긍정 키워드 5~8개 (부정 자극어 제외)")
@@ -752,6 +790,90 @@ class PREngine:
             model_tier="pro",
             model_id=resp.model_id,
             task_type="press_release",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return parsed.model_dump(), {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    # ------------------------------------------------------------------
+    # Flash 계층: 부정 기사 분석 → 밀어내기 추천 아이템 및 간략 초안 선제안
+    # ------------------------------------------------------------------
+    def propose_pushback_items(
+        self,
+        *,
+        negative_issue: str,
+        target_media: str,
+        positive_angles: str,
+        context_bundle: RetrievedContextBundle,
+        guidelines: dict[str, str],
+        negative_article_url: str = "",
+        negative_article_title: str = "",
+        actor_role: str = "member",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """부정 기사 링크·파일을 분석해 당사 DB 팩트 기반 밀어내기 추천 아이템 3~4건과 간략 초안을 먼저 제안합니다."""
+        self.cost_tracker.assert_within_budget()
+        flash_model, _ = self.get_models()
+        company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
+        stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
+
+        system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
+
+당신은 {company_name}(종목코드 {stock_code}) 홍보실의 수석 위기관리·포털 SEO·GEO 전략가입니다.
+전달받은 [부정 기사 원문/파일]과 [당사 DB(최신 공시·수주·재무·주석·업로드 자료)]를 교차 분석하여,
+본격적인 완성본 작성 전에 홍보 담당자가 선택할 수 있도록 **밀어내기 추천 아이템 3~4건과 각 아이템의 간략 기사 초안**을 JSON으로 먼저 제안하세요.
+출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+
+{VETERAN_JOURNALIST_STYLE_RULE}
+
+[아이템·초안 제안 필수 원칙]
+1. 위기 유형 안전가드: 인명사고·중대재해·대규모 피해·수사 중인 사안이라면 `article_risk_assessment`에 긍정 홍보성 밀어내기 역효과 위험을 경고하고, 팩트 설명·재발방지 중심 아이템을 우선 제시하세요.
+2. 부정 기사의 자극어(적자·부실·위기·논란 등)는 반복하지 말고, 중립 검색 키워드(기업명+사업/부문명)와 대체 긍정 키워드(하이테크 수주, 비주택 확대, 포트폴리오 다각화, 수익성 개선, 기술·디자인 수상 등)를 결합하세요.
+3. 모든 추천 아이템의 `db_evidence_facts`와 `draft_preview`는 반드시 제공된 당사 DB 컨텍스트에 실제로 존재하는 수치·공시·자료만 근거로 삼으세요(DB에 없는 수치는 `[내부 확인 필요]` 표기, 허위 수치 창작 금지).
+4. {LATEST_CORRECTION_RULE}
+5. 3~4건의 아이템은 서로 겹치지 않는 다양한 각도(예: ① 수주·신사업 성과 전환형, ② 재무·포트폴리오 건전성 전환형, ③ 공시·주석 기반 팩트 오해 해소형, ④ 기술·ESG·수상 긍정 확산형)로 구성하세요.
+6. 각 아이템의 `draft_preview`는 바로 검토 가능한 수준으로 리드문과 본문 2~3문단을 빈 줄(\\n\\n)로 구분해 작성하세요.
+
+[회사 홍보 가이드라인]
+- 금지 표현:
+{guidelines.get('forbidden_expressions', '')}
+- 핵심 메시지:
+{guidelines.get('core_messages', '')}
+"""
+        article_meta_block = ""
+        if negative_article_url or negative_article_title:
+            article_meta_block = (
+                f"- 부정 기사 제목: {negative_article_title or '(미지정)'}\n"
+                f"- 부정 기사 URL: {negative_article_url or '(미지정)'}\n"
+            )
+
+        user_prompt = (
+            f"[밀어내기 아이템·초안 선제안 요청]\n"
+            f"{article_meta_block}"
+            f"- 타깃 매체: {target_media}\n"
+            f"- 대응 대상 부정 기사 원문/이슈:\n\"\"\"\n{negative_issue[:8000]}\n\"\"\"\n"
+            f"- 홍보팀 추가 강조 방향(선택):\n\"\"\"\n{positive_angles or '(없음 — DB에서 가장 효과적인 긍정 강점 자동 선별)'}\n\"\"\"\n\n"
+            f"[당사 DB 컨텍스트 (최신 공시·수주·재무·주석·업로드 자료)]\n{context_bundle.formatted_context}"
+        )
+
+        provider = self._get_provider()
+        resp = provider.generate_json(
+            model=flash_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            json_schema=PushbackProposalResultSchema.model_json_schema(),
+        )
+        parsed = PushbackProposalResultSchema.model_validate(resp.parsed_json)
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="flash",
+            model_id=resp.model_id,
+            task_type="pushback_proposals",
             input_tokens=resp.input_tokens,
             output_tokens=resp.output_tokens,
             actor_role=actor_role,

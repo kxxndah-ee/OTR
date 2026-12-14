@@ -41,7 +41,7 @@ st.set_page_config(
     page_title="OTR",
     page_icon=_fav_icon,
     layout="centered",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 # 크롬 탭 고정 및 브라우저·모바일 홈 화면 파비콘 강제 동기화 (원형 O 아이콘)
@@ -104,6 +104,7 @@ if (
     or "naver_issue_analysis" not in _ai_engine_mod.DisclosureBriefingSchema.model_fields
     or "verification_and_additions" not in _ai_engine_mod.PressReleaseSchema.model_fields
     or "reporter_reporting_gaps" not in _ai_engine_mod.PressReleaseSchema.model_fields
+    or not hasattr(_ai_engine_mod.PREngine, "propose_pushback_items")
 ):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
 if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
@@ -1036,7 +1037,7 @@ def render_accumulated_history_table(
 
 
 # ======================================================================
-# 4) 좌측 사이드바 — 윈도우 스티커 메모 (영구 암호화 저장) · 모델 · 로그아웃
+# 4) 간결한 사이드바 (로고 · 모델 · 권한 · 로그아웃)
 # ======================================================================
 budget_status = cost_tracker.get_budget_status()
 flash_model_id, pro_model_id = pr_engine.get_models()
@@ -1051,82 +1052,88 @@ def _autosave_sticky_cb(memo_id: int) -> None:
     sync_usage_to_vault_silently(f"autosave sticky memo #{memo_id}")
 
 
-with st.sidebar:
-    st_hdr1, st_hdr2 = st.columns([3.0, 1.0], vertical_alignment="center")
-    with st_hdr1:
-        st.markdown("#### 스티커 메모")
-    with st_hdr2:
-        if st.button("", icon=":material/add:", help="새 스티커 추가", key="sb_sticky_add", use_container_width=True):
-            next_color = _STICKY_COLOR_KEYS[len(db.list_memos(crypto, is_sticky=True)) % len(_STICKY_COLOR_KEYS)]
-            db.add_memo(crypto, title="", content="", is_sticky=True, color=next_color, author_role=current_role)
-            sync_usage_to_vault_silently("add sticky memo")
-            st.rerun()
+def render_floating_sticky_notes() -> None:
+    """화면 우측 빈 여백에 접기 없이 상시 노출되는 윈도우 스티커 메모 도크를 렌더링합니다."""
+    with st.container(key="otr_sticky_dock"):
+        st_hdr1, st_hdr2 = st.columns([3.0, 1.0], vertical_alignment="center")
+        with st_hdr1:
+            st.markdown("<div style='font-size:0.95rem;font-weight:700;color:#0F2942;'>스티커 메모</div>", unsafe_allow_html=True)
+        with st_hdr2:
+            if st.button("", icon=":material/add:", help="새 스티커 추가", key="dock_sticky_add", use_container_width=True):
+                next_color = _STICKY_COLOR_KEYS[len(db.list_memos(crypto, is_sticky=True)) % len(_STICKY_COLOR_KEYS)]
+                db.add_memo(crypto, title="", content="", is_sticky=True, color=next_color, author_role=current_role)
+                sync_usage_to_vault_silently("add sticky memo")
+                st.rerun()
 
-    sticky_notes = db.list_memos(crypto, is_sticky=True)
-    if not sticky_notes:
-        db.add_memo(crypto, title="", content="", is_sticky=True, color="yellow", author_role=current_role)
         sticky_notes = db.list_memos(crypto, is_sticky=True)
+        if not sticky_notes:
+            db.add_memo(crypto, title="", content="", is_sticky=True, color="yellow", author_role=current_role)
+            sticky_notes = db.list_memos(crypto, is_sticky=True)
 
-    for s_idx, sn in enumerate(sticky_notes):
-        sid = sn["id"]
-        scolor = sn["color"] if sn["color"] in _STICKY_COLOR_LABELS else "yellow"
-        with st.container(key=f"otr_sticky_card_{scolor}_{sid}"):
-            sc_top1, sc_top2, sc_top3 = st.columns([1.8, 0.85, 0.85], vertical_alignment="center")
-            with sc_top1:
-                picked_color = st.selectbox(
-                    "색상",
-                    _STICKY_COLOR_KEYS,
-                    index=_STICKY_COLOR_KEYS.index(scolor),
-                    format_func=lambda k: _STICKY_COLOR_LABELS[k],
-                    key=f"sticky_color_{sid}",
+        for sn in sticky_notes:
+            sid = sn["id"]
+            scolor = sn["color"] if sn["color"] in _STICKY_COLOR_LABELS else "yellow"
+            with st.container(key=f"otr_sticky_card_{scolor}_{sid}"):
+                sc_top1, sc_top2, sc_top3 = st.columns([1.8, 0.85, 0.85], vertical_alignment="center")
+                with sc_top1:
+                    picked_color = st.selectbox(
+                        "색상",
+                        _STICKY_COLOR_KEYS,
+                        index=_STICKY_COLOR_KEYS.index(scolor),
+                        format_func=lambda k: _STICKY_COLOR_LABELS[k],
+                        key=f"sticky_color_{sid}",
+                        label_visibility="collapsed",
+                    )
+                    if picked_color != scolor:
+                        db.update_memo(crypto, sid, color=picked_color)
+                        sync_usage_to_vault_silently(f"update sticky color #{sid}")
+                        st.rerun()
+                with sc_top2:
+                    if st.button(
+                        "",
+                        icon=":material/save:",
+                        help="즉시 저장 (바깥 클릭 시 자동 저장)",
+                        key=f"sticky_save_btn_{sid}",
+                        use_container_width=True,
+                    ):
+                        cur_txt = str(st.session_state.get(f"sticky_body_{sid}", sn["content"]))
+                        db.update_memo(crypto, sid, content=cur_txt)
+                        sync_usage_to_vault_silently(f"save sticky memo #{sid}")
+                        st.toast("스티커 메모가 저장되었습니다.")
+                with sc_top3:
+                    if st.button(
+                        "",
+                        icon=":material/close:",
+                        help="스티커 삭제 (마지막 1개는 내용 비우기)",
+                        key=f"sticky_del_btn_{sid}",
+                        use_container_width=True,
+                    ):
+                        if len(sticky_notes) > 1:
+                            db.delete_memo(sid)
+                            st.session_state.pop(f"sticky_body_{sid}", None)
+                        else:
+                            db.update_memo(crypto, sid, content="")
+                            st.session_state[f"sticky_body_{sid}"] = ""
+                        sync_usage_to_vault_silently(f"delete/clear sticky memo #{sid}")
+                        st.rerun()
+
+                if f"sticky_body_{sid}" not in st.session_state:
+                    st.session_state[f"sticky_body_{sid}"] = sn["content"]
+                st.text_area(
+                    "스티커 메모 내용",
+                    height="content",
+                    key=f"sticky_body_{sid}",
                     label_visibility="collapsed",
+                    on_change=_autosave_sticky_cb,
+                    args=(sid,),
                 )
-                if picked_color != scolor:
-                    db.update_memo(crypto, sid, color=picked_color)
-                    sync_usage_to_vault_silently(f"update sticky color #{sid}")
-                    st.rerun()
-            with sc_top2:
-                if st.button(
-                    "",
-                    icon=":material/save:",
-                    help="즉시 저장 (입력 후 바깥을 클릭해도 자동 저장됩니다)",
-                    key=f"sticky_save_btn_{sid}",
-                    use_container_width=True,
-                ):
-                    cur_txt = str(st.session_state.get(f"sticky_body_{sid}", sn["content"]))
-                    db.update_memo(crypto, sid, content=cur_txt)
-                    sync_usage_to_vault_silently(f"save sticky memo #{sid}")
-                    st.toast("스티커 메모가 저장되었습니다.")
-            with sc_top3:
-                if st.button(
-                    "",
-                    icon=":material/close:",
-                    help="스티커 삭제 (마지막 1개는 내용 비우기)",
-                    key=f"sticky_del_btn_{sid}",
-                    use_container_width=True,
-                ):
-                    if len(sticky_notes) > 1:
-                        db.delete_memo(sid)
-                        st.session_state.pop(f"sticky_body_{sid}", None)
-                    else:
-                        db.update_memo(crypto, sid, content="")
-                        st.session_state[f"sticky_body_{sid}"] = ""
-                    sync_usage_to_vault_silently(f"delete/clear sticky memo #{sid}")
-                    st.rerun()
+                st.caption(f"자동 저장 · {sn['updated_at'][5:16]}")
 
-            if f"sticky_body_{sid}" not in st.session_state:
-                st.session_state[f"sticky_body_{sid}"] = sn["content"]
-            st.text_area(
-                "스티커 메모 내용",
-                height="content",
-                key=f"sticky_body_{sid}",
-                label_visibility="collapsed",
-                on_change=_autosave_sticky_cb,
-                args=(sid,),
-            )
-            st.caption(f"자동 저장 · {sn['updated_at'][5:16]}")
 
-    st.divider()
+with st.sidebar:
+    st.markdown(f"### {APP_NAME}")
+    st.caption(f"{company_name} ({stock_code})")
+
     st.markdown("**현재 AI 모델 구성**")
     st.caption(f"- Flash: `{flash_model_id}`\n- Pro: `{pro_model_id}`")
 
@@ -1618,6 +1625,8 @@ if st.session_state.get("show_admin_panel", False):
 # ======================================================================
 # 7) 메인 홍보 업무 9개 탭 (순서 번호 표기 · 이모지 전면 미사용)
 # ======================================================================
+render_floating_sticky_notes()
+
 tab_comment, tab_press, tab_pushback, tab_factcheck, tab_search, tab_db, tab_kgc, tab_industry, tab_memo = st.tabs(
     [
         "1. 코멘트",
@@ -2395,7 +2404,7 @@ with tab_pushback:
         key="pb_neg",
     )
     pb_draft_files = st.file_uploader(
-        "초안·참고 파일 첨부 (선택 · HWP, HWPX, PDF, DOCX, TXT, MD, CSV, XLSX)",
+        "기사 파일 첨부",
         type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
         accept_multiple_files=True,
         key="pb_draft_files",
@@ -2406,13 +2415,13 @@ with tab_pushback:
         try:
             _pbf_txt = extract_text_from_bytes(_pbf.name, _pbf.getvalue()).strip()
             if _pbf_txt:
-                pb_file_parts.append(f"[첨부파일 원문: {_pbf.name}]\n{_pbf_txt[:9000]}")
+                pb_file_parts.append(f"[첨부 기사·자료 원문: {_pbf.name}]\n{_pbf_txt[:9000]}")
                 pb_file_labels.append(f"{_pbf.name} ({len(_pbf_txt):,}자)")
         except Exception as _pbf_exc:
             st.warning(f"첨부파일({_pbf.name}) 텍스트 추출 실패: {_pbf_exc}")
     pb_files_block = "\n\n".join(pb_file_parts)[:14_000]
     if pb_file_labels:
-        st.caption(f"밀어내기 작성에 반영될 첨부파일: {' · '.join(pb_file_labels)}")
+        st.caption(f"밀어내기 분석에 반영될 첨부파일: {' · '.join(pb_file_labels)}")
 
     pb_c1, pb_c2 = st.columns(2)
     with pb_c1:
@@ -2436,69 +2445,213 @@ with tab_pushback:
             help="체크 시 공시·재무·사업보고서 주석에서 긍정 강점을 자동 선별해 결합합니다.",
         )
 
-    pb_has_input = bool(pb_neg.strip() or pb_files_block)
-    if st.button(
-        "작성",
-        type="primary",
-        use_container_width=True,
-        disabled=budget_status.is_hard_capped or not pb_has_input,
-        key="pb_gen_btn",
-    ):
+    def _run_pb_full_generation(
+        *,
+        chosen_type: str,
+        extra_angle_note: str = "",
+    ) -> None:
+        pb_issue_parts: list[str] = []
+        if pb_neg.strip():
+            pb_issue_parts.append(f"[대응 대상 부정 기사·이슈]\n{pb_neg.strip()}")
+        if pb_files_block:
+            pb_issue_parts.append(pb_files_block)
+        combined_pb_issue = "\n\n".join(pb_issue_parts)
+        if not combined_pb_issue and pb_url.strip():
+            _auto_pb = fetch_article_from_url(pb_url.strip())
+            if _auto_pb.ok:
+                st.session_state["pb_neg_title"] = _auto_pb.title
+                st.session_state["pb_neg_url"] = _auto_pb.url
+                combined_pb_issue = f"[기사 제목] {_auto_pb.title}\n\n{_auto_pb.body[:3000]}"
+            else:
+                combined_pb_issue = f"[기사 링크] {pb_url.strip()}"
+        pb_display_issue = pb_neg.strip() or (", ".join(pb_file_labels) if pb_file_labels else pb_url.strip() or "첨부파일 기반 밀어내기")
+        merged_angles = "\n\n".join(x for x in [extra_angle_note.strip(), pb_pos.strip()] if x)
+
+        combined_q = f"{combined_pb_issue[:2500]}\n{merged_angles}"
+        plan = local_analyze_query(combined_q, "사건/사고/민원", "부정")
+        ctx = build_selective_context(
+            db,
+            crypto,
+            stock_code=stock_code,
+            query=combined_q,
+            issue_tag="사건/사고/민원",
+            analysis=plan,
+            decrypted_archives=get_session_decrypted_archives(),
+        )
+        media_ctx = build_media_study_context(
+            db.list_media_articles(stock_code, limit=16),
+            db.get_media_study_summary(crypto),
+        )
+        guidelines = db.get_guidelines(crypto)
+        pb_res, pb_meta = pr_engine.generate_pushback_material(
+            negative_issue=combined_pb_issue,
+            material_type=chosen_type,
+            target_media=pb_media,
+            positive_angles=merged_angles,
+            context_bundle=ctx,
+            media_study_context=media_ctx,
+            guidelines=guidelines,
+            negative_article_url=pb_url.strip() or st.session_state.get("pb_neg_url", ""),
+            negative_article_title=st.session_state.get("pb_neg_title", ""),
+            auto_select_strengths=pb_auto_strength,
+            actor_role=current_role,
+        )
+        sync_usage_to_vault_silently("record pushback api usage")
+        st.session_state["last_pushback"] = {
+            "negative_issue": pb_display_issue[:200],
+            "material_type": chosen_type,
+            "target_media": pb_media,
+            "result": pb_res,
+            "meta": pb_meta,
+        }
+        st.rerun()
+
+    pb_has_input = bool(pb_neg.strip() or pb_files_block or pb_url.strip())
+    pb_act1, pb_act2 = st.columns([1.4, 1.0])
+    with pb_act1:
+        pb_propose_clicked = st.button(
+            "밀어내기 아이템·초안 먼저 추천",
+            type="primary",
+            use_container_width=True,
+            disabled=budget_status.is_hard_capped or not pb_has_input,
+            key="pb_propose_btn",
+        )
+    with pb_act2:
+        pb_direct_clicked = st.button(
+            "바로 완성본 작성",
+            use_container_width=True,
+            disabled=budget_status.is_hard_capped or not pb_has_input,
+            key="pb_gen_btn",
+        )
+
+    if pb_propose_clicked:
         if not secrets.gemini_api_key:
             st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
         else:
             try:
-                with st.spinner("포털 상위 노출 키워드·첨부 초안 분석 및 밀어내기 자료 작성 중..."):
+                with st.spinner("부정 기사 분석 및 DB 긍정 팩트 기반 밀어내기 아이템·간략 초안 도출 중..."):
                     pb_issue_parts: list[str] = []
                     if pb_neg.strip():
-                        pb_issue_parts.append(f"[직접 입력 이슈·초안]\n{pb_neg.strip()}")
+                        pb_issue_parts.append(f"[대응 대상 부정 기사·이슈]\n{pb_neg.strip()}")
                     if pb_files_block:
                         pb_issue_parts.append(pb_files_block)
                     combined_pb_issue = "\n\n".join(pb_issue_parts)
-                    pb_display_issue = pb_neg.strip() or (", ".join(pb_file_labels) if pb_file_labels else "첨부파일 기반 밀어내기")
+                    if not combined_pb_issue and pb_url.strip():
+                        _auto_pb = fetch_article_from_url(pb_url.strip())
+                        if _auto_pb.ok:
+                            st.session_state["pb_neg_title"] = _auto_pb.title
+                            st.session_state["pb_neg_url"] = _auto_pb.url
+                            st.session_state["pb_neg_text"] = f"[기사 제목] {_auto_pb.title}\n\n{_auto_pb.body[:2500]}"
+                            combined_pb_issue = st.session_state["pb_neg_text"]
+                        else:
+                            combined_pb_issue = f"[기사 링크] {pb_url.strip()}"
 
-                    combined_q = f"{combined_pb_issue[:2500]}\n{pb_pos}"
-                    plan = local_analyze_query(combined_q, "사건/사고/민원", "부정")
+                    plan = local_analyze_query(f"{combined_pb_issue[:2500]}\n수주 하이테크 실적 비주택 수상 ESG {pb_pos}", "수주", "긍정")
                     ctx = build_selective_context(
                         db,
                         crypto,
                         stock_code=stock_code,
-                        query=combined_q,
-                        issue_tag="사건/사고/민원",
+                        query=f"{combined_pb_issue[:2000]} 수주 하이테크 비주택 실적 재무 성과 {pb_pos}",
+                        issue_tag="수주",
                         analysis=plan,
                         decrypted_archives=get_session_decrypted_archives(),
                     )
-                    media_ctx = build_media_study_context(
-                        db.list_media_articles(stock_code, limit=16),
-                        db.get_media_study_summary(crypto),
-                    )
                     guidelines = db.get_guidelines(crypto)
-                    pb_res, pb_meta = pr_engine.generate_pushback_material(
+                    prop_res, prop_meta = pr_engine.propose_pushback_items(
                         negative_issue=combined_pb_issue,
-                        material_type=pb_type,
                         target_media=pb_media,
                         positive_angles=pb_pos.strip(),
                         context_bundle=ctx,
-                        media_study_context=media_ctx,
                         guidelines=guidelines,
                         negative_article_url=pb_url.strip() or st.session_state.get("pb_neg_url", ""),
                         negative_article_title=st.session_state.get("pb_neg_title", ""),
-                        auto_select_strengths=pb_auto_strength,
                         actor_role=current_role,
                     )
-                sync_usage_to_vault_silently("record pushback api usage")
-                st.session_state["last_pushback"] = {
-                    "negative_issue": pb_display_issue[:200],
-                    "material_type": pb_type,
-                    "target_media": pb_media,
-                    "result": pb_res,
-                    "meta": pb_meta,
+                sync_usage_to_vault_silently("record pushback_proposals api usage")
+                st.session_state["last_pushback_proposals"] = {
+                    "result": prop_res,
+                    "meta": prop_meta,
                 }
                 st.rerun()
             except BudgetHardCapError as exc:
                 st.error(str(exc))
             except Exception as exc:
+                st.error(f"밀어내기 아이템 추천 오류: {exc}")
+
+    if pb_direct_clicked:
+        if not secrets.gemini_api_key:
+            st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+        else:
+            try:
+                with st.spinner("포털 상위 노출 키워드 분석 및 밀어내기 자료 완성본 작성 중..."):
+                    _run_pb_full_generation(chosen_type=pb_type)
+            except BudgetHardCapError as exc:
+                st.error(str(exc))
+            except Exception as exc:
                 st.error(f"밀어내기 자료 생성 오류: {exc}")
+
+    # 1단계 추천 결과 (밀어내기 아이템 + 간략 초안 미리보기 + 원클릭 완성본 작성)
+    last_pb_props = st.session_state.get("last_pushback_proposals")
+    if last_pb_props:
+        p_res = last_pb_props["result"]
+        p_meta = last_pb_props["meta"]
+        st.divider()
+        st.markdown("### 1단계: 추천 밀어내기 아이템 및 초안 미리보기")
+        st.caption(
+            f"모델: `{p_meta.get('model_id')}` · 추정 비용 ${p_meta.get('cost_usd', 0.0):.4f} · "
+            "원하시는 아이템을 골라 [아이템으로 밀어내기 완성본 작성]을 누르세요."
+        )
+        if p_res.get("article_risk_assessment"):
+            st.warning(f"[부정 기사 리스크 · 위기 안전가드 진단] {p_res['article_risk_assessment']}")
+        if p_res.get("neutral_target_keywords"):
+            st.info("추천 중립·전환 키워드: " + ", ".join(p_res["neutral_target_keywords"]))
+
+        for p_idx, p_item in enumerate(p_res.get("proposals", []), start=1):
+            p_title = str(p_item.get("item_title", "")).strip()
+            p_type = str(p_item.get("recommended_type", pb_type)).strip()
+            p_why = str(p_item.get("pushback_rationale", "")).strip()
+            p_facts = p_item.get("db_evidence_facts") or []
+            p_draft = str(p_item.get("draft_preview", "")).strip()
+
+            with st.container(border=True):
+                st.markdown(f"**아이템 {p_idx}. {p_title}**")
+                st.caption(f"추천 성격: {p_type}")
+                if p_why:
+                    st.markdown(f"- **상단 노출·전환 포인트:** {p_why}")
+                if p_facts:
+                    st.markdown("- **DB 확인 근거 팩트:**\n" + "\n".join(f"  - {f}" for f in p_facts))
+                render_comment_card(
+                    title=f"아이템 {p_idx} 간략 초안 미리보기",
+                    subtitle=p_type,
+                    body=p_draft,
+                    variant="match",
+                    copy_label=f"아이템 {p_idx} 초안 복사",
+                    copy_key=f"pb_prop_draft_{p_idx}",
+                )
+                if st.button(
+                    f"아이템 {p_idx}로 밀어내기 완성본 작성 (Pro)",
+                    type="primary",
+                    use_container_width=True,
+                    disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                    key=f"pb_pick_prop_{p_idx}",
+                ):
+                    try:
+                        picked_note = (
+                            f"[선택된 밀어내기 아이템]\n"
+                            f"- 제목 방향: {p_title}\n"
+                            f"- 전환 전략: {p_why}\n"
+                            f"- 핵심 DB 근거: {' / '.join(p_facts)}\n"
+                            f"- 승인된 간략 초안:\n{p_draft}"
+                        )
+                        with st.spinner(f"아이템 {p_idx} 기반으로 밀어내기 완성본 작성 중..."):
+                            _run_pb_full_generation(
+                                chosen_type=p_type if p_type in PUSHBACK_TYPES else pb_type,
+                                extra_angle_note=picked_note,
+                            )
+                    except BudgetHardCapError as exc:
+                        st.error(str(exc))
+                    except Exception as exc:
+                        st.error(f"밀어내기 완성본 작성 오류: {exc}")
 
     last_pb = st.session_state.get("last_pushback")
     if last_pb:
@@ -4709,7 +4862,7 @@ with tab_memo:
                         st.success("메모가 수정 저장되었습니다.")
                         st.rerun()
                 with mb2:
-                    if st.button("좌측 스티커로 보내기", key=f"tab9_to_sticky_{mid}", use_container_width=True):
+                    if st.button("스티커 메모로 보내기", key=f"tab9_to_sticky_{mid}", use_container_width=True):
                         sticky_txt = f"[{ed_m_title.strip()}]\n{ed_m_body}".strip() if ed_m_title.strip() else ed_m_body
                         db.add_memo(
                             crypto,
@@ -4720,7 +4873,7 @@ with tab_memo:
                             author_role=current_role,
                         )
                         sync_vault_after_mutation(f"copy memo #{mid} to sticky")
-                        st.success("좌측 스티커 메모에 추가되었습니다.")
+                        st.success("우측 스티커 메모에 추가되었습니다.")
                         st.rerun()
                 with mb3:
                     if st.button("삭제", key=f"tab9_del_{mid}", use_container_width=True):

@@ -763,6 +763,7 @@ def run_all_tests() -> None:
         from ai_engine import (
             PressReleaseSchema,
             PushbackMaterialSchema,
+            PushbackProposalResultSchema,
             format_reporter_gaps_text,
         )
 
@@ -770,6 +771,7 @@ def run_all_tests() -> None:
         assert "verification_and_additions" in PushbackMaterialSchema.model_fields
         assert "reporter_reporting_gaps" in PressReleaseSchema.model_fields
         assert "reporter_reporting_gaps" in PushbackMaterialSchema.model_fields
+        assert "proposals" in PushbackProposalResultSchema.model_fields
         gaps_txt = format_reporter_gaps_text(
             [
                 {

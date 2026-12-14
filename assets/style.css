@@ -680,14 +680,36 @@ a.otr-top-billing-btn:hover {
     margin-bottom: 0.55rem;
 }
 
-/* 좌측 사이드바(스티커 메모) 펼침 시 상단 헤더 OTR 타이틀이 가리지 않도록 자동 여백 보정 */
-@media (min-width: 769px) {
-    .stApp:has(section[data-testid="stSidebar"][aria-expanded="true"]) .st-key-otr_top_banner {
-        padding-left: 22rem !important;
+/* 우측 빈 여백 상시 노출 윈도우 스티커 메모 도크 (접기/펼치기 없이 화면 우측에 상시 배치) */
+@media (min-width: 1180px) {
+    .st-key-otr_sticky_dock {
+        position: fixed !important;
+        top: 4.85rem !important;
+        right: 1.35rem !important;
+        width: 268px !important;
+        max-height: calc(100vh - 8.2rem) !important;
+        overflow-y: auto !important;
+        z-index: 90 !important;
+        padding: 0.25rem 0.3rem !important;
+        box-sizing: border-box !important;
+        background: transparent !important;
     }
 }
 
-/* 좌측 윈도우 스티커 메모 카드 스타일 */
+@media (min-width: 1180px) and (max-width: 1360px) {
+    .st-key-otr_sticky_dock {
+        width: 228px !important;
+        right: 0.75rem !important;
+    }
+}
+
+@media (max-width: 1179px) {
+    .st-key-otr_sticky_dock {
+        margin-top: 1.1rem !important;
+    }
+}
+
+/* 윈도우 스티커 메모 카드 스타일 */
 [class*="st-key-otr_sticky_card_yellow_"] {
     background: #FEF9C3 !important;
     border: 1px solid #FDE047 !important;

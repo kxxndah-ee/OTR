@@ -111,7 +111,11 @@ if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
     _media_study_mod = importlib.reload(_media_study_mod)
 if not hasattr(_doc_parser_mod, "_extract_hwp_text"):
     _doc_parser_mod = importlib.reload(_doc_parser_mod)
-if not hasattr(_ui_components_mod, "format_body_paragraphs") or not hasattr(_ui_components_mod, "_TOP_HEADER_BUDGET_ENABLED"):
+if (
+    not hasattr(_ui_components_mod, "format_body_paragraphs")
+    or not hasattr(_ui_components_mod, "_TOP_HEADER_BUDGET_ENABLED")
+    or not hasattr(_ui_components_mod, "render_sticky_rich_editor")
+):
     _ui_components_mod = importlib.reload(_ui_components_mod)
 
 from auth import logout_user, render_admin_reauth_gate, require_auth
@@ -174,6 +178,7 @@ from ui_components import (
     render_comment_card,
     render_copy_button,
     render_fact_check_redline,
+    render_sticky_rich_editor,
     render_top_header_with_admin_button,
 )
 
@@ -1046,9 +1051,26 @@ _STICKY_COLOR_LABELS = {"yellow": "노랑", "mint": "민트", "sky": "하늘", "
 _STICKY_COLOR_KEYS = list(_STICKY_COLOR_LABELS.keys())
 
 
+def _get_sticky_state_text(memo_id: int, fallback: str = "") -> str:
+    raw = st.session_state.get(f"sticky_rich_{memo_id}")
+    if isinstance(raw, dict) and isinstance(raw.get("value"), str):
+        return raw["value"]
+    if raw is not None and hasattr(raw, "get"):
+        val = raw.get("value")
+        if isinstance(val, str):
+            return val
+    if isinstance(raw, str):
+        return raw
+    return fallback
+
+
 def _autosave_sticky_cb(memo_id: int) -> None:
-    new_val = str(st.session_state.get(f"sticky_body_{memo_id}", ""))
+    new_val = _get_sticky_state_text(memo_id, fallback=str(st.session_state.get(f"_sticky_saved_val_{memo_id}", "")))
+    prev_saved = st.session_state.get(f"_sticky_saved_val_{memo_id}")
+    if prev_saved is not None and new_val == prev_saved:
+        return
     db.update_memo(crypto, memo_id, content=new_val)
+    st.session_state[f"_sticky_saved_val_{memo_id}"] = new_val
     sync_usage_to_vault_silently(f"autosave sticky memo #{memo_id}")
 
 
@@ -1063,6 +1085,8 @@ def render_floating_sticky_notes() -> None:
         for sn in sticky_notes:
             sid = sn["id"]
             scolor = sn["color"] if sn["color"] in _STICKY_COLOR_LABELS else "yellow"
+            if f"_sticky_saved_val_{sid}" not in st.session_state:
+                st.session_state[f"_sticky_saved_val_{sid}"] = sn["content"]
             with st.container(key=f"otr_sticky_card_{scolor}_{sid}"):
                 st.markdown(
                     f"<div class='otr-sticky-autosave-top'>{_html_mod.escape(sn['updated_at'][5:16])}</div>",
@@ -1090,8 +1114,9 @@ def render_floating_sticky_notes() -> None:
                         key=f"sticky_save_btn_{sid}",
                         use_container_width=True,
                     ):
-                        cur_txt = str(st.session_state.get(f"sticky_body_{sid}", sn["content"]))
+                        cur_txt = _get_sticky_state_text(sid, fallback=sn["content"])
                         db.update_memo(crypto, sid, content=cur_txt)
+                        st.session_state[f"_sticky_saved_val_{sid}"] = cur_txt
                         sync_usage_to_vault_silently(f"save sticky memo #{sid}")
                         st.toast("스티커 메모가 저장되었습니다.")
                 with sc_top3:
@@ -1116,22 +1141,22 @@ def render_floating_sticky_notes() -> None:
                     ):
                         if len(sticky_notes) > 1:
                             db.delete_memo(sid)
-                            st.session_state.pop(f"sticky_body_{sid}", None)
+                            st.session_state.pop(f"sticky_rich_{sid}", None)
+                            st.session_state.pop(f"_sticky_saved_val_{sid}", None)
+                            st.session_state.pop(f"sticky_rev_{sid}", None)
                         else:
                             db.update_memo(crypto, sid, content="")
-                            st.session_state[f"sticky_body_{sid}"] = ""
+                            st.session_state[f"_sticky_saved_val_{sid}"] = ""
+                            st.session_state[f"sticky_rev_{sid}"] = int(st.session_state.get(f"sticky_rev_{sid}", 0)) + 1
+                            st.session_state.pop(f"sticky_rich_{sid}", None)
                         sync_usage_to_vault_silently(f"delete/clear sticky memo #{sid}")
                         st.rerun()
 
-                if f"sticky_body_{sid}" not in st.session_state:
-                    st.session_state[f"sticky_body_{sid}"] = sn["content"]
-                st.text_area(
-                    "스티커 메모 내용",
-                    height="content",
-                    key=f"sticky_body_{sid}",
-                    label_visibility="collapsed",
-                    on_change=_autosave_sticky_cb,
-                    args=(sid,),
+                render_sticky_rich_editor(
+                    value=_get_sticky_state_text(sid, fallback=sn["content"]),
+                    key=f"sticky_rich_{sid}",
+                    rev=int(st.session_state.get(f"sticky_rev_{sid}", 0)),
+                    on_change=lambda _sid=sid: _autosave_sticky_cb(_sid),
                 )
 
 

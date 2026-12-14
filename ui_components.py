@@ -450,3 +450,554 @@ def build_excel_bytes(sheets: dict[str, list[dict[str, Any]]]) -> bytes:
             df.to_excel(writer, index=False, sheet_name=safe_sheet)
     buf.seek(0)
     return buf.getvalue()
+
+
+_STICKY_RICH_EDITOR_HTML = """
+<div class="otr-se-wrap">
+  <div class="otr-se-editor" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="스티커 메모 내용"></div>
+  <div class="otr-se-toolbar" role="toolbar" aria-label="서식 도구">
+    <button type="button" class="otr-se-btn otr-se-btn-bold" data-cmd="bold" title="굵게 (Ctrl+B)">B</button>
+    <button type="button" class="otr-se-btn otr-se-btn-strike" data-cmd="strikeThrough" title="취소선 (Ctrl+Shift+X)">S</button>
+    <button type="button" class="otr-se-btn otr-se-btn-bullet" data-cmd="insertUnorderedList" title="글머리기호 (Ctrl+Shift+8)">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="2.5" cy="4" r="1.35" fill="currentColor"></circle>
+        <circle cx="2.5" cy="8" r="1.35" fill="currentColor"></circle>
+        <circle cx="2.5" cy="12" r="1.35" fill="currentColor"></circle>
+        <rect x="5.5" y="3.2" width="8.5" height="1.6" rx="0.8" fill="currentColor"></rect>
+        <rect x="5.5" y="7.2" width="8.5" height="1.6" rx="0.8" fill="currentColor"></rect>
+        <rect x="5.5" y="11.2" width="8.5" height="1.6" rx="0.8" fill="currentColor"></rect>
+      </svg>
+    </button>
+  </div>
+</div>
+"""
+
+_STICKY_RICH_EDITOR_CSS = """
+.otr-se-wrap {
+    background: rgba(255, 255, 255, 0.52);
+    border: 1px solid rgba(15, 23, 42, 0.11);
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.otr-se-wrap:focus-within {
+    border-color: rgba(27, 79, 114, 0.45);
+    box-shadow: 0 0 0 1px rgba(27, 79, 114, 0.14);
+}
+
+.otr-se-editor {
+    min-height: 124px;
+    max-height: 360px;
+    overflow-y: auto;
+    padding: 8px 10px;
+    font-size: 0.88rem;
+    line-height: 1.55;
+    color: #1E293B;
+    outline: none;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    font-family: inherit;
+    box-sizing: border-box;
+}
+
+.otr-se-editor div,
+.otr-se-editor p {
+    margin: 0;
+    padding: 0;
+}
+
+.otr-se-editor b,
+.otr-se-editor strong {
+    font-weight: 700;
+    color: #0F172A;
+}
+
+.otr-se-editor s,
+.otr-se-editor strike,
+.otr-se-editor del {
+    text-decoration: line-through;
+    color: #64748B;
+}
+
+.otr-se-editor ul {
+    margin: 0.15rem 0 0.15rem 1.15rem;
+    padding: 0;
+    list-style-type: disc;
+}
+
+.otr-se-editor li {
+    margin: 0.08rem 0;
+    padding: 0;
+}
+
+.otr-se-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    border-top: 1px solid rgba(15, 23, 42, 0.08);
+    background: rgba(255, 255, 255, 0.36);
+}
+
+.otr-se-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: #334155;
+    font-size: 0.8rem;
+    line-height: 1;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.otr-se-btn:hover {
+    background: rgba(15, 23, 42, 0.08);
+    color: #0F172A;
+}
+
+.otr-se-btn.is-active {
+    background: rgba(27, 79, 114, 0.15);
+    color: #1B4F72;
+    border-color: rgba(27, 79, 114, 0.32);
+}
+
+.otr-se-btn-bold {
+    font-weight: 800;
+}
+
+.otr-se-btn-strike {
+    font-weight: 700;
+    text-decoration: line-through;
+}
+"""
+
+_STICKY_RICH_EDITOR_JS = """
+export default function(component) {
+    const { parentElement, data, setStateValue } = component;
+    const editor = parentElement.querySelector('.otr-se-editor');
+    const buttons = parentElement.querySelectorAll('.otr-se-btn');
+    if (!editor) return;
+
+    function escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function formatInlineMd(escapedLine) {
+        let s = escapedLine;
+        s = s.replace(/\\*\\*(.+?)\\*\\*/g, '<b>$1</b>');
+        s = s.replace(/~~(.+?)~~/g, '<s>$1</s>');
+        return s;
+    }
+
+    function mdToHtml(md) {
+        const norm = String(md || '').replace(/\\r\\n/g, '\\n').replace(/\\r/g, '\\n');
+        if (!norm) return '';
+        const lines = norm.split('\\n');
+        const out = [];
+        let inList = false;
+
+        for (let i = 0; i < lines.length; i++) {
+            const raw = lines[i];
+            const mBullet = raw.match(/^\\s*[-*]\\s+(.*)$/);
+            const mEmptyBullet = !mBullet && raw.match(/^\\s*[-*]\\s*$/);
+            if (mBullet || mEmptyBullet) {
+                if (!inList) {
+                    out.push('<ul>');
+                    inList = true;
+                }
+                const itemTxt = mBullet ? mBullet[1] : '';
+                out.push('<li>' + (itemTxt ? formatInlineMd(escapeHtml(itemTxt)) : '<br>') + '</li>');
+            } else {
+                if (inList) {
+                    out.push('</ul>');
+                    inList = false;
+                }
+                if (raw === '') {
+                    out.push('<div><br></div>');
+                } else {
+                    out.push('<div>' + formatInlineMd(escapeHtml(raw)) + '</div>');
+                }
+            }
+        }
+        if (inList) out.push('</ul>');
+        return out.join('');
+    }
+
+    function wrapInline(text, marker) {
+        if (!text || !text.trim()) return text;
+        return text.split('\\n').map((part) => {
+            if (!part.trim()) return part;
+            const m = part.match(/^(\\s*)([\\s\\S]*?)(\\s*)$/);
+            if (!m || !m[2]) return part;
+            return m[1] + marker + m[2] + marker + m[3];
+        }).join('\\n');
+    }
+
+    function inlineToMd(node) {
+        if (!node) return '';
+        if (node.nodeType === 3) {
+            return (node.nodeValue || '').replace(/\\u200B/g, '');
+        }
+        if (node.nodeType !== 1) return '';
+        const tag = node.tagName.toUpperCase();
+        if (tag === 'BR') return '\\n';
+        if (tag === 'UL' || tag === 'OL') return '';
+
+        let inner = '';
+        for (const child of node.childNodes) {
+            inner += inlineToMd(child);
+        }
+
+        const style = node.style || {};
+        const fw = String(style.fontWeight || '').toLowerCase();
+        const td = String(style.textDecoration || style.textDecorationLine || '').toLowerCase();
+        const isBold = tag === 'B' || tag === 'STRONG' || fw === 'bold' || (parseInt(fw, 10) >= 600);
+        const isStrike = tag === 'S' || tag === 'STRIKE' || tag === 'DEL' || td.includes('line-through');
+
+        if (isStrike) inner = wrapInline(inner, '~~');
+        if (isBold) inner = wrapInline(inner, '**');
+        return inner;
+    }
+
+    function extractLiLines(liEl) {
+        const lines = [];
+        let buf = '';
+        const children = Array.from(liEl.childNodes);
+        for (let i = 0; i < children.length; i++) {
+            const ch = children[i];
+            if (ch.nodeType === 1) {
+                const t = ch.tagName.toUpperCase();
+                if (t === 'UL' || t === 'OL') {
+                    if (buf !== '' || lines.length === 0) {
+                        lines.push('- ' + buf.replace(/\\n+$/, ''));
+                        buf = '';
+                    }
+                    lines.push(...extractListLines(ch));
+                    continue;
+                }
+                if (t === 'BR' && i === children.length - 1) {
+                    continue;
+                }
+            }
+            buf += inlineToMd(ch);
+        }
+        if (buf !== '' || lines.length === 0) {
+            lines.push('- ' + buf.replace(/\\n+$/, ''));
+        }
+        return lines;
+    }
+
+    function extractListLines(listEl) {
+        const lines = [];
+        for (const ch of listEl.childNodes) {
+            if (ch.nodeType !== 1) continue;
+            const t = ch.tagName.toUpperCase();
+            if (t === 'LI') {
+                lines.push(...extractLiLines(ch));
+            } else if (t === 'UL' || t === 'OL') {
+                lines.push(...extractListLines(ch));
+            }
+        }
+        return lines;
+    }
+
+    function domToMd(root) {
+        const rawText = (root.innerText || '').replace(/\\u200B/g, '');
+        if (!rawText.trim() && !root.querySelector('li')) {
+            return '';
+        }
+        const lines = [];
+        let inlineBuf = '';
+
+        function flushInlineBuf() {
+            if (inlineBuf !== '') {
+                lines.push(inlineBuf);
+                inlineBuf = '';
+            }
+        }
+
+        function walkContainer(container) {
+            const children = Array.from(container.childNodes);
+            for (let i = 0; i < children.length; i++) {
+                const ch = children[i];
+                if (ch.nodeType === 3) {
+                    inlineBuf += (ch.nodeValue || '').replace(/\\u200B/g, '');
+                    continue;
+                }
+                if (ch.nodeType !== 1) continue;
+                const tag = ch.tagName.toUpperCase();
+                if (tag === 'UL' || tag === 'OL') {
+                    flushInlineBuf();
+                    lines.push(...extractListLines(ch));
+                } else if (tag === 'DIV' || tag === 'P') {
+                    flushInlineBuf();
+                    const hasBlockChild = Array.from(ch.childNodes).some(
+                        (n) => n.nodeType === 1 && ['DIV', 'P', 'UL', 'OL'].includes(n.tagName.toUpperCase())
+                    );
+                    if (hasBlockChild) {
+                        walkContainer(ch);
+                        flushInlineBuf();
+                    } else {
+                        const isPlaceholderEmpty =
+                            ch.childNodes.length === 1 &&
+                            ch.childNodes[0].nodeType === 1 &&
+                            ch.childNodes[0].tagName.toUpperCase() === 'BR';
+                        if (isPlaceholderEmpty) {
+                            lines.push('');
+                        } else {
+                            let divTxt = '';
+                            const sub = Array.from(ch.childNodes);
+                            for (let j = 0; j < sub.length; j++) {
+                                if (
+                                    j === sub.length - 1 &&
+                                    sub[j].nodeType === 1 &&
+                                    sub[j].tagName.toUpperCase() === 'BR'
+                                ) {
+                                    continue;
+                                }
+                                divTxt += inlineToMd(sub[j]);
+                            }
+                            lines.push(divTxt);
+                        }
+                    }
+                } else if (tag === 'BR') {
+                    const isTrailingBr = i === children.length - 1;
+                    if (isTrailingBr && inlineBuf === '' && lines.length > 0) {
+                        continue;
+                    }
+                    lines.push(inlineBuf);
+                    inlineBuf = '';
+                } else {
+                    inlineBuf += inlineToMd(ch);
+                }
+            }
+        }
+
+        walkContainer(root);
+        flushInlineBuf();
+        return lines.join('\\n');
+    }
+
+    const incomingMd = data && typeof data.value === 'string' ? data.value : '';
+    const incomingRev = String((data && data.rev) || '0');
+
+    if (!editor.dataset.inited || editor.dataset.rev !== incomingRev) {
+        editor.innerHTML = mdToHtml(incomingMd);
+        editor.dataset.lastMd = incomingMd;
+        editor.dataset.rev = incomingRev;
+        editor.dataset.inited = '1';
+    } else if (document.activeElement !== editor && incomingMd !== editor.dataset.lastMd) {
+        editor.innerHTML = mdToHtml(incomingMd);
+        editor.dataset.lastMd = incomingMd;
+    }
+
+    let isComposing = false;
+    let saveTimer = null;
+
+    function updateToolbarState() {
+        const focused = editor.contains(document.activeElement) || document.activeElement === editor;
+        buttons.forEach((btn) => {
+            const cmd = btn.getAttribute('data-cmd');
+            let active = false;
+            if (focused && cmd) {
+                try {
+                    active = document.queryCommandState(cmd);
+                } catch (_err) {
+                    active = false;
+                }
+            }
+            btn.classList.toggle('is-active', Boolean(active));
+        });
+    }
+
+    function commitValue() {
+        if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+        }
+        const md = domToMd(editor);
+        if (md !== editor.dataset.lastMd) {
+            editor.dataset.lastMd = md;
+            setStateValue('value', md);
+        }
+    }
+
+    function scheduleSave(delayMs) {
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+            saveTimer = null;
+            if (!isComposing) {
+                commitValue();
+            }
+        }, delayMs);
+    }
+
+    function maybeConvertDashToBullet() {
+        if (isComposing) return;
+        const sel = window.getSelection();
+        if (!sel || !sel.isCollapsed || !sel.anchorNode) return;
+        const node = sel.anchorNode;
+        if (node.nodeType !== 3) return;
+        const txt = node.nodeValue || '';
+        if (sel.anchorOffset !== 2 || txt.slice(0, 2) !== '- ') return;
+
+        let cur = node.parentElement;
+        while (cur && cur !== editor) {
+            if (cur.tagName && cur.tagName.toUpperCase() === 'LI') return;
+            cur = cur.parentElement;
+        }
+        if (node.previousSibling) return;
+
+        const range = document.createRange();
+        range.setStart(node, 0);
+        range.setEnd(node, 2);
+        range.deleteContents();
+        document.execCommand('insertUnorderedList', false, null);
+        updateToolbarState();
+    }
+
+    function execFormat(cmd) {
+        if (!editor.contains(document.activeElement) && document.activeElement !== editor) {
+            editor.focus();
+        }
+        document.execCommand(cmd, false, null);
+        updateToolbarState();
+        scheduleSave(500);
+    }
+
+    buttons.forEach((btn) => {
+        btn.onmousedown = (e) => {
+            e.preventDefault();
+        };
+        btn.onclick = (e) => {
+            e.preventDefault();
+            const cmd = btn.getAttribute('data-cmd');
+            if (cmd) execFormat(cmd);
+        };
+    });
+
+    editor.oncompositionstart = () => {
+        isComposing = true;
+    };
+
+    editor.oncompositionend = () => {
+        isComposing = false;
+        scheduleSave(1100);
+    };
+
+    editor.oninput = () => {
+        maybeConvertDashToBullet();
+        updateToolbarState();
+        if (!isComposing) {
+            scheduleSave(1100);
+        }
+    };
+
+    editor.onkeydown = (e) => {
+        const mod = e.ctrlKey || e.metaKey;
+        const keyLower = (e.key || '').toLowerCase();
+        if (mod && !e.shiftKey && keyLower === 'b') {
+            e.preventDefault();
+            execFormat('bold');
+        } else if ((mod && e.shiftKey && keyLower === 'x') || (e.altKey && e.shiftKey && e.key === '5')) {
+            e.preventDefault();
+            execFormat('strikeThrough');
+        } else if (mod && e.shiftKey && (e.key === '8' || e.code === 'Digit8')) {
+            e.preventDefault();
+            execFormat('insertUnorderedList');
+        }
+    };
+
+    editor.onpaste = (e) => {
+        e.preventDefault();
+        const plain = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
+        document.execCommand('insertText', false, plain);
+        scheduleSave(600);
+    };
+
+    editor.onkeyup = updateToolbarState;
+    editor.onmouseup = updateToolbarState;
+    editor.onfocus = updateToolbarState;
+    editor.onblur = () => {
+        updateToolbarState();
+        commitValue();
+    };
+
+    const onSelectionChange = () => {
+        if (document.activeElement === editor || editor.contains(document.activeElement)) {
+            updateToolbarState();
+        }
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+
+    return () => {
+        if (saveTimer) clearTimeout(saveTimer);
+        document.removeEventListener('selectionchange', onSelectionChange);
+    };
+}
+"""
+
+_STICKY_RICH_EDITOR_COMPONENT = None
+
+
+def _get_sticky_rich_editor_component():
+    """Streamlit components.v2 기반 리치 스티커 메모 에디터를 앱당 1회만 등록합니다."""
+    global _STICKY_RICH_EDITOR_COMPONENT
+    if _STICKY_RICH_EDITOR_COMPONENT is None and hasattr(st.components, "v2"):
+        _STICKY_RICH_EDITOR_COMPONENT = st.components.v2.component(
+            "otr_sticky_rich_editor",
+            html=_STICKY_RICH_EDITOR_HTML,
+            css=_STICKY_RICH_EDITOR_CSS,
+            js=_STICKY_RICH_EDITOR_JS,
+            isolate_styles=False,
+        )
+    return _STICKY_RICH_EDITOR_COMPONENT
+
+
+def render_sticky_rich_editor(
+    *,
+    value: str,
+    key: str,
+    rev: int = 0,
+    on_change: Any = None,
+) -> str:
+    """볼드·취소선·글머리기호를 지원하는 윈도우 스티커 메모 리치 에디터를 렌더링합니다."""
+    comp = _get_sticky_rich_editor_component()
+    if comp is None:
+        return st.text_area(
+            "스티커 메모 내용",
+            value=value,
+            height="content",
+            key=key,
+            label_visibility="collapsed",
+            on_change=on_change,
+        )
+
+    res = comp(
+        key=key,
+        data={"value": value, "rev": rev},
+        default={"value": value},
+        width="stretch",
+        height="content",
+        on_value_change=on_change if on_change is not None else (lambda: None),
+    )
+    if res is not None and hasattr(res, "value") and isinstance(res.value, str):
+        return res.value
+    if isinstance(res, dict) and isinstance(res.get("value"), str):
+        return res["value"]
+    return value

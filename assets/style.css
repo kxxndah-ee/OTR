@@ -1298,11 +1298,6 @@ div[data-testid="stTextArea"] textarea {
     background: #F4F7FA !important;
     border-radius: 6px !important;
     padding: 0.32rem 0.35rem !important;
-    transition: background-color 0.12s ease;
-}
-
-:is([class*="st-key-otr_ext_row_"], [class*="st-key-otr_file_row_"]):hover {
-    background: #EBF1F6 !important;
 }
 
 :is([class*="st-key-otr_ext_tbl_"], [class*="st-key-otr_file_tbl_"]) [data-testid="stHorizontalBlock"] {
@@ -1364,8 +1359,13 @@ div[data-testid="stTextArea"] textarea {
 [class*="st-key-otr_st_hdr_"] {
     background: transparent !important;
     border: none !important;
-    margin: 0 0 0.1rem 0 !important;
-    padding: 0.15rem 0.35rem 0.35rem 0.35rem !important;
+    margin: 0 0 0.25rem 0 !important;
+    padding: 0.1rem 0.35rem 0 0.35rem !important;
+}
+
+[class*="st-key-otr_st_hdr_"] [data-testid="stHorizontalBlock"] {
+    border-bottom: 1px solid #CBD5E1 !important;
+    padding-bottom: 0.45rem !important;
 }
 
 [class*="st-key-otr_st_row_even_"] {
@@ -1375,7 +1375,6 @@ div[data-testid="stTextArea"] textarea {
     margin: 0 !important;
     padding: 0.24rem 0.35rem !important;
     min-height: 36px !important;
-    transition: background-color 0.12s ease;
 }
 
 [class*="st-key-otr_st_row_odd_"] {
@@ -1385,11 +1384,6 @@ div[data-testid="stTextArea"] textarea {
     margin: 0 !important;
     padding: 0.24rem 0.35rem !important;
     min-height: 36px !important;
-    transition: background-color 0.12s ease;
-}
-
-[class*="st-key-otr_st_row_"]:hover {
-    background: #EBF1F6 !important;
 }
 
 [class*="st-key-otr_st_tbl_"] [data-testid="stButton"] {

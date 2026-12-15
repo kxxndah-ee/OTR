@@ -302,8 +302,8 @@ if db.get_setting("pricing_migrated_202612", "") != "1":
     if changed_any and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
 
-# 수동 수정되지 않은 기본 작성 가이드 4종(리드문 1문장 + '코오롱글로벌은 OO일 ~했다/밝혔다' 2단 도입 구조 반영) 1회 자동 갱신
-if db.get_setting("guides_v8_migrated_202612", "") != "1":
+# 수동 수정되지 않은 기본 작성 가이드 4종(리드문 '코오롱글로벌(사장 정항기)' 1줄 요약 + 2문단 중복 금지) 1회 자동 갱신
+if db.get_setting("guides_v9_migrated_202612", "") != "1":
     upgraded_g = db.upgrade_system_default_guidelines(
         crypto,
         {
@@ -313,9 +313,9 @@ if db.get_setting("guides_v8_migrated_202612", "") != "1":
             "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
         },
     )
-    db.set_setting("guides_v8_migrated_202612", "1")
+    db.set_setting("guides_v9_migrated_202612", "1")
     if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled("upgrade press/pushback guides (1-sentence lead + Kolon Global straight opener)")
+        vault_sync.auto_push_if_enabled("upgrade press/pushback guides (lead CEO notation + no lead/body repetition)")
 
 # 2020년 IR 업로드 자료 유형을 'IR 자료'로 1회 자동 보정
 if db.get_setting("fix_2020_ir_doctype_20261214", "") != "1":

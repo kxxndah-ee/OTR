@@ -4473,9 +4473,9 @@ with tab_factcheck:
     fc_t1, fc_t2 = st.columns([2.5, 1.2])
     with fc_t1:
         fc_title = st.text_input(
-            "기사 제목",
+            "제목",
             value=st.session_state.get("fc_article_title", ""),
-            placeholder="기사 제목",
+            placeholder="제목",
             key="fc_title_edit",
             label_visibility="collapsed",
         )
@@ -5805,7 +5805,7 @@ with tab_db:
                     key="m_status",
                     label_visibility="collapsed",
                 )
-            m_basic = st.text_area("기본형 코멘트 *", height="content")
+            m_basic = st.text_area("기본형 *", height="content")
             m_short = st.text_area("축약형 (단신·인용용)", height="content")
             m_risk = st.text_area("리스크 방어형", height="content")
             m_check = st.text_area("리스크 관리 체크포인트", height="content")
@@ -5816,7 +5816,7 @@ with tab_db:
 
         if m_submit:
             if not m_query.strip() or not m_basic.strip():
-                st.error("질의와 기본형 코멘트는 필수 입력 항목입니다.")
+                st.error("질의와 기본형은 필수 입력 항목입니다.")
             else:
                 aid = db.add_qa_archive(
                     crypto,
@@ -5976,17 +5976,33 @@ with tab_db:
                     with st.expander(f"[위험도:{br['risk_level']}] [{bdt_fmt}] {br['report_nm']}", expanded=False):
                         render_briefing_block(br, source_url=src_url, key_prefix=f"allbr_{br['rcept_no']}")
 
-        d_kw = st.text_input("공시명 · 요약 키워드 검색", key="tab5_kw")
+        dk1, dk2 = st.columns([4.4, 0.8], vertical_alignment="center")
+        with dk1:
+            d_kw = st.text_input(
+                "공시명 요약·키워드 검색",
+                placeholder="공시명 요약·키워드 검색",
+                key="tab5_kw",
+                label_visibility="collapsed",
+            )
+        with dk2:
+            if st.button("검색", key="tab5_kw_search_btn", use_container_width=True):
+                st.session_state["tab6_dart_page"] = 1
 
         df1, df2, df3 = st.columns([1.4, 1.2, 1.2], vertical_alignment="center")
         with df1:
-            d_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab5_ty")
+            d_ty = st.selectbox(
+                "공시유형",
+                ["공시유형", "전체"] + list(PBLNTF_TYPE_LABELS.values()),
+                index=0,
+                key="tab5_ty",
+                label_visibility="collapsed",
+            )
         with df2:
-            st.markdown("<div style='height:1.5rem;'></div>", unsafe_allow_html=True)
             d_only_watch = st.checkbox("이슈·고관심 공시만", value=False, key="tab5_only_watch")
         with df3:
-            st.markdown("<div style='height:1.5rem;'></div>", unsafe_allow_html=True)
             d_use_dt = st.checkbox("접수일 기간 필터", value=False, key="tab5_use_dt")
+
+        d_ty_query = "전체" if d_ty == "공시유형" else d_ty
 
         d_start = ""
         d_end = ""
@@ -5997,7 +6013,7 @@ with tab_db:
             with ddc2:
                 d_end = st.date_input("종료일", value=date.today(), key="tab5_e").strftime("%Y%m%d")
 
-        dart_filter_sig = f"{d_kw}|{d_ty}|{d_only_watch}|{d_start}|{d_end}"
+        dart_filter_sig = f"{d_kw}|{d_ty_query}|{d_only_watch}|{d_start}|{d_end}"
         if st.session_state.get("tab6_dart_filter_sig") != dart_filter_sig:
             st.session_state["tab6_dart_filter_sig"] = dart_filter_sig
             st.session_state["tab6_dart_page"] = 1
@@ -6007,7 +6023,7 @@ with tab_db:
         disclosures, disc_total = db.search_disclosures(
             stock_code=stock_code,
             keyword=d_kw,
-            pblntf_ty=d_ty,
+            pblntf_ty=d_ty_query,
             start_date=d_start,
             end_date=d_end,
             only_watch=d_only_watch,
@@ -6021,7 +6037,7 @@ with tab_db:
             disclosures, disc_total = db.search_disclosures(
                 stock_code=stock_code,
                 keyword=d_kw,
-                pblntf_ty=d_ty,
+                pblntf_ty=d_ty_query,
                 start_date=d_start,
                 end_date=d_end,
                 only_watch=d_only_watch,

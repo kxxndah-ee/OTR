@@ -1065,6 +1065,52 @@ def open_memo_view_dialog(mm: dict[str, Any]) -> None:
     )
 
 
+@st.dialog("해당 기사 목록", width="large")
+def open_stats_articles_dialog(filter_title: str, articles: list[dict[str, Any]]) -> None:
+    """9번 탭(통계) 4개 요약 표에서 건수 클릭 시 해당 조건의 기사 목록과 원문 링크를 표시합니다."""
+    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
+    st.markdown(f"### {filter_title} ({len(articles)}건)")
+    if not articles:
+        st.info("표시할 기사가 없습니다.")
+        return
+
+    for idx_a, art in enumerate(articles, start=1):
+        a_dt = str(art.get("published_at") or "-")
+        a_ol = str(art.get("outlet") or "-")
+        a_tone = str(art.get("tone") or "중립")
+        a_cat = str(art.get("category") or "기타")
+        a_title = str(art.get("title") or "(제목 없음)")
+        a_snip = str(art.get("snippet") or "").strip()
+        a_url = str(art.get("url") or "").strip()
+        tone_bg = {"긍정": "#ECFDF5", "부정": "#FEF2F2", "중립": "#F1F5F9"}.get(a_tone, "#F1F5F9")
+        tone_fg = {"긍정": "#047857", "부정": "#B91C1C", "중립": "#475569"}.get(a_tone, "#475569")
+
+        with st.container(border=True):
+            c_info, c_link = st.columns([4.4, 0.9], vertical_alignment="center")
+            with c_info:
+                st.markdown(
+                    f"<div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;'>"
+                    f"<span style='font-size:0.78rem;color:#64748B;font-weight:600;'>#{idx_a}</span>"
+                    f"<span style='font-size:0.78rem;color:#475569;'>{_html_mod.escape(a_dt)}</span>"
+                    f"<span style='font-size:0.78rem;color:#0F172A;font-weight:600;'>{_html_mod.escape(a_ol)}</span>"
+                    f"<span style='font-size:0.74rem;font-weight:700;padding:1px 6px;border-radius:4px;background:{tone_bg};color:{tone_fg};'>{_html_mod.escape(a_tone)}</span>"
+                    f"<span style='font-size:0.74rem;font-weight:600;padding:1px 6px;border-radius:4px;background:#EBF5FB;color:#1B4F72;'>{_html_mod.escape(a_cat)}</span>"
+                    f"</div>"
+                    f"<div style='font-size:0.93rem;font-weight:700;color:#0F172A;line-height:1.45;'>{_html_mod.escape(a_title)}</div>"
+                    + (
+                        f"<div style='font-size:0.83rem;color:#475569;line-height:1.5;margin-top:4px;'>{_html_mod.escape(a_snip)}</div>"
+                        if a_snip
+                        else ""
+                    ),
+                    unsafe_allow_html=True,
+                )
+            with c_link:
+                if a_url:
+                    st.link_button("원문 보기", a_url, icon=":material/open_in_new:", use_container_width=True)
+                else:
+                    st.caption("링크 없음")
+
+
 @st.dialog("메모 수정", width="large")
 def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
     """8번 탭(메모) 표에서 [수정] 아이콘 클릭 시 제목·내용·고정 수정, 스티커 보내기, 삭제를 제공합니다."""
@@ -7340,11 +7386,11 @@ with tab_stats:
                     sum(int(daily_rows[d_iso].get(tk, 0)) for tk in ("긍정", "중립", "부정"))
                     for d_iso in sorted_dts
                 )
-                y_max = max(5, int(max_daily_tot * 1.18) + 1)
+                y_max = max(5, int(max_daily_tot * 1.26) + 2)
                 st.vega_lite_chart(
                     chart_records,
                     {
-                        "height": 285,
+                        "height": 290,
                         "layer": [
                             {
                                 "mark": {
@@ -7376,8 +7422,8 @@ with tab_stats:
                                             "titleAngle": 0,
                                             "titleAlign": "left",
                                             "titleAnchor": "end",
-                                            "titleX": -28,
-                                            "titleY": -12,
+                                            "titleX": -24,
+                                            "titleY": -4,
                                             "titleFontSize": 12,
                                             "titleFontWeight": 600,
                                             "titleColor": "#475569",
@@ -7397,8 +7443,12 @@ with tab_stats:
                                         },
                                         "legend": {
                                             "title": None,
-                                            "orient": "top",
+                                            "orient": "top-right",
                                             "direction": "horizontal",
+                                            "offset": 4,
+                                            "padding": 4,
+                                            "fillColor": "rgba(255,255,255,0.88)",
+                                            "cornerRadius": 6,
                                             "labelFontSize": 12,
                                             "labelColor": "#334155",
                                         },
@@ -7432,49 +7482,15 @@ with tab_stats:
             else:
                 st.caption("일자 정보가 포함된 기사가 없어 일별 추이 차트를 생략합니다.")
 
-            def _render_clean_stats_table(
-                headers: list[tuple[str, str, str]],
-                rows_data: list[list[tuple[str, str]]],
-            ) -> None:
-                """가로·세로 스크롤이나 잘림 없는 반응형 통계 HTML 표를 렌더링합니다.
-                headers: [(라벨, 너비%, 정렬), ...]
-                rows_data: [[(텍스트, 스타일), ...], ...]
-                """
-                th_html = "".join(
-                    f"<th style='width:{w};text-align:{al};padding:8px 8px;font-size:0.81rem;"
-                    f"font-weight:700;color:#475569;background:#F8FAFC;border-bottom:1px solid #E2E8F0;"
-                    f"white-space:nowrap;'>{_html_mod.escape(lbl)}</th>"
-                    for lbl, w, al in headers
-                )
-                tr_list: list[str] = []
-                for r_idx, row_cells in enumerate(rows_data):
-                    bg = "#FFFFFF" if r_idx % 2 == 0 else "#F4F7FA"
-                    tds = []
-                    for (txt, extra_css), (_, _, al) in zip(row_cells, headers):
-                        tds.append(
-                            f"<td style='text-align:{al};padding:7px 8px;font-size:0.83rem;"
-                            f"border-bottom:1px solid #F1F5F9;overflow:hidden;text-overflow:ellipsis;"
-                            f"white-space:nowrap;{extra_css}' title='{_html_mod.escape(txt)}'>"
-                            f"{_html_mod.escape(txt)}</td>"
-                        )
-                    tr_list.append(f"<tr style='background:{bg};'>{''.join(tds)}</tr>")
-                tbl_html = (
-                    "<div style='border:1px solid #E2E8F0;border-radius:8px;overflow:hidden;background:#FFFFFF;'>"
-                    "<table style='width:100%;border-collapse:collapse;table-layout:fixed;'>"
-                    f"<thead><tr>{th_html}</tr></thead>"
-                    f"<tbody>{''.join(tr_list)}</tbody>"
-                    "</table></div>"
-                )
-                st.markdown(tbl_html, unsafe_allow_html=True)
+            def _match_articles_by_kw(keyword_tok: str) -> list[dict[str, Any]]:
+                matched_kw_arts: list[dict[str, Any]] = []
+                for _art_k in s_arts:
+                    _toks = set(_re_mod.findall(r"[가-힣]{2,}|[A-Za-z]{2,}", f"{_art_k.get('title', '')} {_art_k.get('snippet', '')}"))
+                    if keyword_tok in _toks:
+                        matched_kw_arts.append(_art_k)
+                return matched_kw_arts
 
-            # 3) 논조 분포 & 주제(카테고리) 분포 (2열 · 잘림/스크롤 없는 깔끔한 표)
-            tone_df = pd.DataFrame(
-                [
-                    {"논조": "긍정", "건수": pos_cnt, "비중(%)": round(pos_pct, 1)},
-                    {"논조": "중립", "건수": neu_cnt, "비중(%)": round(neu_pct, 1)},
-                    {"논조": "부정", "건수": neg_cnt, "비중(%)": round(neg_pct, 1)},
-                ]
-            )
+            # 3) 논조 분포 & 주제(카테고리) 분포 (2열 · 헤더/논조 가운데 정렬 · 건수 클릭 시 해당 기사 보기)
             cat_counts: dict[str, int] = {}
             for a in s_arts:
                 ck = str(a.get("category") or "기타")
@@ -7489,25 +7505,61 @@ with tab_stats:
             st_col_l, st_col_r = st.columns([1.0, 1.2])
             with st_col_l:
                 st.markdown("**논조별 분포**")
-                _render_clean_stats_table(
-                    [("논조", "40%", "left"), ("건수", "28%", "right"), ("비중(%)", "32%", "right")],
-                    [
-                        [("긍정", "font-weight:700;color:#0F766E;"), (f"{pos_cnt}", "color:#0F172A;"), (f"{pos_pct:.1f}%", "color:#475569;")],
-                        [("중립", "font-weight:700;color:#475569;"), (f"{neu_cnt}", "color:#0F172A;"), (f"{neu_pct:.1f}%", "color:#475569;")],
-                        [("부정", "font-weight:700;color:#DC2626;"), (f"{neg_cnt}", "color:#0F172A;"), (f"{neg_pct:.1f}%", "color:#475569;")],
-                    ],
-                )
+                with st.container(border=True, key="otr_st_tbl_tone"):
+                    _t_spec = [1.2, 0.9, 1.0]
+                    with st.container(key="otr_st_hdr_tone"):
+                        th1, th2, th3 = st.columns(_t_spec, vertical_alignment="center")
+                        th1.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>논조</div>", unsafe_allow_html=True)
+                        th2.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>건수</div>", unsafe_allow_html=True)
+                        th3.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>비중(%)</div>", unsafe_allow_html=True)
+                    _tone_rows_meta = [
+                        ("긍정", pos_cnt, pos_pct, "#0F766E"),
+                        ("중립", neu_cnt, neu_pct, "#475569"),
+                        ("부정", neg_cnt, neg_pct, "#DC2626"),
+                    ]
+                    for _ti, (_t_nm, _t_cnt, _t_pct, _t_clr) in enumerate(_tone_rows_meta):
+                        _st_sp = "even" if _ti % 2 == 0 else "odd"
+                        with st.container(key=f"otr_st_row_{_st_sp}_tone_{_ti}"):
+                            tr1, tr2, tr3 = st.columns(_t_spec, vertical_alignment="center")
+                            tr1.markdown(
+                                f"<div style='text-align:center;font-size:0.83rem;font-weight:700;color:{_t_clr};white-space:nowrap;'>{_t_nm}</div>",
+                                unsafe_allow_html=True,
+                            )
+                            if _t_cnt > 0:
+                                if tr2.button(f"{_t_cnt}", key=f"st_btn_tone_{_ti}", type="tertiary", help=f"{_t_nm} 기사 보기"):
+                                    open_stats_articles_dialog(f"논조: {_t_nm}", [a for a in s_arts if a.get("tone") == _t_nm])
+                            else:
+                                tr2.markdown("<div style='text-align:center;font-size:0.83rem;color:#94A3B8;'>0</div>", unsafe_allow_html=True)
+                            tr3.markdown(
+                                f"<div style='text-align:center;font-size:0.83rem;color:#475569;white-space:nowrap;'>{_t_pct:.1f}%</div>",
+                                unsafe_allow_html=True,
+                            )
+
             with st_col_r:
                 st.markdown("**주제별 분포**")
-                _render_clean_stats_table(
-                    [("주제", "50%", "left"), ("건수", "24%", "right"), ("비중(%)", "26%", "right")],
-                    [
-                        [(k, "font-weight:600;color:#0F172A;"), (f"{v}", "color:#0F172A;"), (f"{(v / tot_cnt) * 100.0:.1f}%", "color:#475569;")]
-                        for k, v in cat_sorted
-                    ],
-                )
+                with st.container(border=True, key="otr_st_tbl_cat"):
+                    _c_spec = [1.8, 0.85, 0.95]
+                    with st.container(key="otr_st_hdr_cat"):
+                        ch1, ch2, ch3 = st.columns(_c_spec, vertical_alignment="center")
+                        ch1.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>주제</div>", unsafe_allow_html=True)
+                        ch2.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>건수</div>", unsafe_allow_html=True)
+                        ch3.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>비중(%)</div>", unsafe_allow_html=True)
+                    for _ci, (_c_nm, _c_cnt) in enumerate(cat_sorted):
+                        _st_sp = "even" if _ci % 2 == 0 else "odd"
+                        with st.container(key=f"otr_st_row_{_st_sp}_cat_{_ci}"):
+                            cr1, cr2, cr3 = st.columns(_c_spec, vertical_alignment="center")
+                            cr1.markdown(
+                                f"<div style='text-align:left;font-size:0.83rem;font-weight:600;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' title='{_html_mod.escape(_c_nm)}'>{_html_mod.escape(_c_nm)}</div>",
+                                unsafe_allow_html=True,
+                            )
+                            if cr2.button(f"{_c_cnt}", key=f"st_btn_cat_{_ci}", type="tertiary", help=f"{_c_nm} 기사 보기"):
+                                open_stats_articles_dialog(f"주제: {_c_nm}", [a for a in s_arts if str(a.get("category") or "기타") == _c_nm])
+                            cr3.markdown(
+                                f"<div style='text-align:center;font-size:0.83rem;color:#475569;white-space:nowrap;'>{(_c_cnt / tot_cnt) * 100.0:.1f}%</div>",
+                                unsafe_allow_html=True,
+                            )
 
-            # 4) 매체별 TOP 15 & 핵심 키워드 TOP 15 (잘림·스크롤 완전 제거)
+            # 4) 매체별 TOP 15 & 핵심 키워드 TOP 15 (헤더 가운데 정렬 · 건수 클릭 시 해당 기사 보기)
             outlet_rows = []
             for ol_nm, ol_cnt in top_outlets[:15]:
                 ol_pos = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "긍정")
@@ -7523,38 +7575,75 @@ with tab_stats:
                 )
             top_kws = _extract_stats_keywords(s_arts, top_n=15)
             st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
-            st_m_l, st_m_r = st.columns([1.45, 0.95])
+            st_m_l, st_m_r = st.columns([1.50, 0.90])
             with st_m_l:
                 st.markdown("**매체별 보도 건수 (상위 15)**")
-                _render_clean_stats_table(
-                    [
-                        ("매체명", "42%", "left"),
-                        ("건수", "13%", "right"),
-                        ("비중", "19%", "right"),
-                        ("긍정", "13%", "right"),
-                        ("부정", "13%", "right"),
-                    ],
-                    [
-                        [
-                            (str(r["매체명"]), "color:#0F172A;"),
-                            (str(r["건수"]), "font-weight:600;color:#0F172A;"),
-                            (f"{r['비중(%)']:.1f}%", "color:#475569;"),
-                            (str(r["긍정"]), "color:#0F766E;font-weight:600;"),
-                            (str(r["부정"]), "color:#DC2626;font-weight:600;"),
-                        ]
-                        for r in outlet_rows
-                    ],
-                )
+                with st.container(border=True, key="otr_st_tbl_outlet"):
+                    _o_spec = [1.85, 0.58, 0.82, 0.58, 0.58]
+                    with st.container(key="otr_st_hdr_outlet"):
+                        oh1, oh2, oh3, oh4, oh5 = st.columns(_o_spec, vertical_alignment="center")
+                        oh1.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>매체명</div>", unsafe_allow_html=True)
+                        oh2.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>건수</div>", unsafe_allow_html=True)
+                        oh3.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>비중</div>", unsafe_allow_html=True)
+                        oh4.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>긍정</div>", unsafe_allow_html=True)
+                        oh5.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>부정</div>", unsafe_allow_html=True)
+                    for _oi, _orow in enumerate(outlet_rows):
+                        _ol_nm = str(_orow["매체명"])
+                        _ol_cnt = int(_orow["건수"])
+                        _ol_pos = int(_orow["긍정"])
+                        _ol_neg = int(_orow["부정"])
+                        _st_sp = "even" if _oi % 2 == 0 else "odd"
+                        with st.container(key=f"otr_st_row_{_st_sp}_outlet_{_oi}"):
+                            or1, or2, or3, or4, or5 = st.columns(_o_spec, vertical_alignment="center")
+                            or1.markdown(
+                                f"<div style='text-align:left;font-size:0.83rem;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' title='{_html_mod.escape(_ol_nm)}'>{_html_mod.escape(_ol_nm)}</div>",
+                                unsafe_allow_html=True,
+                            )
+                            if or2.button(f"{_ol_cnt}", key=f"st_btn_ol_all_{_oi}", type="tertiary", help=f"{_ol_nm} 전체 기사 보기"):
+                                open_stats_articles_dialog(
+                                    f"매체: {_ol_nm}",
+                                    [a for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == _ol_nm],
+                                )
+                            or3.markdown(
+                                f"<div style='text-align:center;font-size:0.82rem;color:#475569;white-space:nowrap;'>{_orow['비중(%)']:.1f}%</div>",
+                                unsafe_allow_html=True,
+                            )
+                            if _ol_pos > 0:
+                                if or4.button(f"{_ol_pos}", key=f"st_btn_ol_pos_{_oi}", type="tertiary", help=f"{_ol_nm} 긍정 기사 보기"):
+                                    open_stats_articles_dialog(
+                                        f"매체: {_ol_nm} · 긍정",
+                                        [a for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == _ol_nm and a.get("tone") == "긍정"],
+                                    )
+                            else:
+                                or4.markdown("<div style='text-align:center;font-size:0.82rem;color:#94A3B8;'>0</div>", unsafe_allow_html=True)
+                            if _ol_neg > 0:
+                                if or5.button(f"{_ol_neg}", key=f"st_btn_ol_neg_{_oi}", type="tertiary", help=f"{_ol_nm} 부정 기사 보기"):
+                                    open_stats_articles_dialog(
+                                        f"매체: {_ol_nm} · 부정",
+                                        [a for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == _ol_nm and a.get("tone") == "부정"],
+                                    )
+                            else:
+                                or5.markdown("<div style='text-align:center;font-size:0.82rem;color:#94A3B8;'>0</div>", unsafe_allow_html=True)
+
             with st_m_r:
                 st.markdown("**핵심 키워드 빈도 (상위 15)**")
                 if top_kws:
-                    _render_clean_stats_table(
-                        [("키워드", "62%", "left"), ("출현 기사", "38%", "right")],
-                        [
-                            [(kw, "font-weight:600;color:#0F172A;"), (f"{cnt}건", "font-weight:600;color:#1B4F72;")]
-                            for kw, cnt in top_kws
-                        ],
-                    )
+                    with st.container(border=True, key="otr_st_tbl_kw"):
+                        _k_spec = [1.55, 0.85]
+                        with st.container(key="otr_st_hdr_kw"):
+                            kh1, kh2 = st.columns(_k_spec, vertical_alignment="center")
+                            kh1.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>키워드</div>", unsafe_allow_html=True)
+                            kh2.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>건수</div>", unsafe_allow_html=True)
+                        for _ki, (_kw_txt, _kw_cnt) in enumerate(top_kws):
+                            _st_sp = "even" if _ki % 2 == 0 else "odd"
+                            with st.container(key=f"otr_st_row_{_st_sp}_kw_{_ki}"):
+                                kr1, kr2 = st.columns(_k_spec, vertical_alignment="center")
+                                kr1.markdown(
+                                    f"<div style='text-align:left;font-size:0.83rem;font-weight:600;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' title='{_html_mod.escape(_kw_txt)}'>{_html_mod.escape(_kw_txt)}</div>",
+                                    unsafe_allow_html=True,
+                                )
+                                if kr2.button(f"{_kw_cnt}", key=f"st_btn_kw_{_ki}", type="tertiary", help=f"'{_kw_txt}' 포함 기사 보기"):
+                                    open_stats_articles_dialog(f"키워드: {_kw_txt}", _match_articles_by_kw(_kw_txt))
                 else:
                     st.caption("추출된 키워드가 없습니다.")
 

@@ -1239,6 +1239,105 @@ div[data-testid="stTextArea"] textarea {
     padding: 0 !important;
 }
 
+/* 9. 통계 요약 4개 표 (컴팩트 교차 배경 · 클릭 가능한 건수 링크 버튼 · 스크롤/잘림 방지) */
+[class*="st-key-otr_st_tbl_"] {
+    padding: 0 !important;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 8px !important;
+    overflow: hidden !important;
+    background: #FFFFFF !important;
+}
+
+[class*="st-key-otr_st_tbl_"] [data-testid="stVerticalBlock"] {
+    gap: 0 !important;
+}
+
+[class*="st-key-otr_st_tbl_"] [data-testid="stElementContainer"],
+[class*="st-key-otr_st_tbl_"] [data-testid="stMarkdown"],
+[class*="st-key-otr_st_tbl_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-otr_st_tbl_"] [data-testid="stMarkdownContainer"] p {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+[class*="st-key-otr_st_tbl_"] [data-testid="stHorizontalBlock"] {
+    gap: 0 !important;
+    align-items: center !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+[class*="st-key-otr_st_tbl_"] [data-testid="stColumn"] {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    min-width: 0 !important;
+    padding: 5px 6px !important;
+}
+
+[class*="st-key-otr_st_hdr_"] {
+    background: #F8FAFC !important;
+    border-bottom: 1px solid #E2E8F0 !important;
+    margin: 0 !important;
+    padding: 2px 2px !important;
+}
+
+[class*="st-key-otr_st_row_even_"] {
+    background: #FFFFFF !important;
+    border-bottom: 1px solid #F1F5F9 !important;
+    margin: 0 !important;
+    padding: 0 2px !important;
+    transition: background-color 0.12s ease;
+}
+
+[class*="st-key-otr_st_row_odd_"] {
+    background: #F4F7FA !important;
+    border-bottom: 1px solid #F1F5F9 !important;
+    margin: 0 !important;
+    padding: 0 2px !important;
+    transition: background-color 0.12s ease;
+}
+
+[class*="st-key-otr_st_row_"]:hover {
+    background: #EBF1F6 !important;
+}
+
+[class*="st-key-otr_st_tbl_"] [data-testid="stButton"] {
+    display: flex !important;
+    justify-content: center !important;
+    width: 100% !important;
+    margin: 0 !important;
+}
+
+[class*="st-key-otr_st_tbl_"] [data-testid="stButton"] button {
+    min-height: 22px !important;
+    height: 22px !important;
+    padding: 0 4px !important;
+    margin: 0 !important;
+    border: none !important;
+    background: transparent !important;
+    color: #1B4F72 !important;
+    font-size: 0.83rem !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    text-decoration: underline !important;
+    text-underline-offset: 2px !important;
+    box-shadow: none !important;
+}
+
+[class*="st-key-otr_st_tbl_"] [data-testid="stButton"] button:hover {
+    color: #0D9488 !important;
+    background: rgba(27, 79, 114, 0.08) !important;
+    border-radius: 4px !important;
+}
+
+[class*="st-key-otr_st_tbl_"] [data-testid="stButton"] button p {
+    font-size: 0.83rem !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+}
+
 /* 모바일 반응형 (스마트폰 화면 최적화) */
 @media (max-width: 768px) {
     .block-container {

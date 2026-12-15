@@ -243,8 +243,6 @@ def run_initial_bootstrap_once() -> None:
         with st.spinner("비공개 저장소에서 암호화된 아카이브·사용량·설정을 동기화하는 중..."):
             res = vault_sync.pull_from_github(replace_existing=True)
             st.session_state["_vault_pull_ok"] = bool(res.ok)
-            if res.ok and res.counts:
-                st.toast(res.message)
     else:
         st.session_state.setdefault("_vault_pull_ok", True)
 
@@ -265,9 +263,7 @@ def run_initial_bootstrap_once() -> None:
     if db.count_disclosures(sc) == 0 or db.count_financials(sc) == 0:
         with st.spinner(f"{cn}({sc}) 초기 공시·재무 데이터를 불러오는 중..."):
             report = dart_client.bootstrap_if_empty(db, sc, cn)
-            if report.ok and (report.inserted_disclosures or report.updated_financial_rows):
-                st.toast(report.message)
-            elif not report.ok and secrets.dart_api_key:
+            if not report.ok and secrets.dart_api_key:
                 st.warning(report.message)
 
     st.session_state["_otr_bootstrapped"] = True

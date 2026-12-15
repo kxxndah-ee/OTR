@@ -1441,9 +1441,10 @@ div[data-testid="stTextArea"] textarea {
     margin: 0 !important;
 }
 
-/* PC 전용: 모바일용 10. 스티커 탭 숨김 (PC 화면은 기존 우측 스티커 도크 그대로 유지) */
+/* PC 전용: 모바일용 10. 스티커 탭 및 사이드바 모바일 컨트롤 숨김 (PC 화면은 기존 레이아웃 그대로 유지) */
 @media (min-width: 769px) {
-    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"]:nth-of-type(10) {
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"]:nth-of-type(10),
+    .st-key-otr_mob_sidebar_controls {
         display: none !important;
     }
 }
@@ -1451,7 +1452,7 @@ div[data-testid="stTextArea"] textarea {
 /* 모바일 반응형 (스마트폰 화면 전용 최적화 — PC 레이아웃에 영향 없음) */
 @media (max-width: 768px) {
     .block-container {
-        padding-top: 4.1rem !important;
+        padding-top: 3.9rem !important;
         padding-left: 0.65rem !important;
         padding-right: 0.65rem !important;
         padding-bottom: 2rem !important;
@@ -1462,26 +1463,32 @@ div[data-testid="stTextArea"] textarea {
         display: none !important;
     }
 
+    /* 모바일 상단 바: Share·별·수정·배포·메뉴·사람아이콘 모두 숨김 (좌측 사이드바 열기 버튼만 유지) */
+    header[data-testid="stHeader"] [data-testid="stToolbarActions"],
+    header[data-testid="stHeader"] [data-testid="stAppDeployButton"],
+    header[data-testid="stHeader"] [data-testid="stMainMenu"],
+    header[data-testid="stHeader"] [data-testid="stStatusWidget"],
+    header[data-testid="stHeader"] [data-testid="stDecoration"] {
+        display: none !important;
+    }
+
+    /* 모바일 상단 헤더: 브랜드명만 깔끔하게 노출하고 예산·크레딧·관리자는 사이드바로 이동 */
     .st-key-otr_top_banner {
         left: 0 !important;
         right: 0 !important;
-        height: 3.5rem !important;
-        padding: 0 4.5rem 0 3.2rem !important;
+        height: 3.4rem !important;
+        padding: 0 1rem 0 3.2rem !important;
         border-radius: 0 !important;
     }
 
-    .otr-brand-title {
-        font-size: 0.96rem !important;
+    .st-key-otr_top_banner [data-testid="stColumn"]:not(:first-child),
+    .st-key-otr_top_banner .otr-top-budget-wrap,
+    .st-key-otr_top_banner .st-key-otr_header_admin_toggle {
+        display: none !important;
     }
 
-    .st-key-otr_header_admin_toggle [data-testid="stBaseButton-secondary"],
-    .st-key-otr_header_admin_toggle button {
-        height: 30px !important;
-        min-height: 30px !important;
-        max-height: 30px !important;
-        min-width: 66px !important;
-        padding: 0 0.7rem !important;
-        font-size: 0.76rem !important;
+    .otr-brand-title {
+        font-size: 0.98rem !important;
     }
 
     .otr-brand-sub {
@@ -1697,6 +1704,298 @@ div[data-testid="stTextArea"] textarea {
         background: #F4F7FA !important;
         border-radius: 5px !important;
         padding: 0.24rem 0.18rem !important;
+    }
+
+    /* 모바일 기사작성 > 밀어내기 실행 버튼: URL 입력칸과 동일한 높이·너비로 정렬 */
+    .st-key-tab3_pb_run_wrap [data-testid="stButton"] button,
+    .st-key-tab3_pb_run_wrap .otr-busy-btn {
+        width: 100% !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        max-height: 40px !important;
+        border-radius: 8px !important;
+        padding: 0 12px !important;
+    }
+
+    /* 모바일 파일 업로드 바(데이터 업로드 포함): 팩트체크처럼 '파일' 버튼 왼쪽 정렬 고정 */
+    :is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full, .st-key-tab1_ov_dropzone, .st-key-tab2_fc_dropzone, .st-key-tab3_pb_dropzone) [data-testid="stFileUploaderDropzone"] {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        gap: 10px !important;
+        height: 44px !important;
+        min-height: 44px !important;
+        padding: 4px 10px !important;
+        border-radius: 8px !important;
+        text-align: left !important;
+    }
+
+    :is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploaderDropzone"]::before {
+        height: 30px !important;
+        min-width: 62px !important;
+        padding: 0 12px !important;
+        border-radius: 6px !important;
+        font-size: 0.85rem !important;
+        margin: 0 !important;
+    }
+
+    :is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploaderDropzone"]::after {
+        font-size: 0.82rem !important;
+        text-align: left !important;
+    }
+
+    :is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar, .st-key-tab3_final_file_bar) [data-testid="stHorizontalBlock"] {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 6px !important;
+    }
+
+    /* 모바일 파일 리스트 표(4번 데이터 검색): No · 날짜 · 분류 · 매체 · 제목 · 원문 · 저장 · 수정 1줄 고정 + 색 교차 줄 구분 */
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) {
+        padding: 0.45rem 0.25rem !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"] [data-testid="stVerticalBlock"] {
+        gap: 0.12rem !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"] [data-testid="stHorizontalBlock"] {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 2px !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"] [data-testid="stColumn"] {
+        min-width: 0 !important;
+        padding: 0 1px !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(1) {
+        flex: 0 0 22px !important;
+        width: 22px !important;
+        overflow: hidden !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(2) {
+        flex: 0 0 56px !important;
+        width: 56px !important;
+        overflow: hidden !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(3) {
+        flex: 0 0 38px !important;
+        width: 38px !important;
+        overflow: hidden !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(4) {
+        flex: 0 0 36px !important;
+        width: 36px !important;
+        overflow: hidden !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(5) {
+        flex: 1 1 auto !important;
+        width: auto !important;
+        overflow: hidden !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(6),
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(7),
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(8) {
+        flex: 0 0 22px !important;
+        width: 22px !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stMarkdownContainer"] div {
+        font-size: 0.65rem !important;
+        line-height: 1.22 !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(2) [data-testid="stMarkdownContainer"] div {
+        font-size: 0.61rem !important;
+        letter-spacing: -0.04em !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(3) [data-testid="stMarkdownContainer"] div,
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(4) [data-testid="stMarkdownContainer"] div {
+        font-size: 0.63rem !important;
+        letter-spacing: -0.03em !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stColumn"]:nth-child(5) [data-testid="stMarkdownContainer"] div {
+        font-size: 0.70rem !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stButton"] button,
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) [data-testid="stDownloadButton"] button {
+        min-height: 22px !important;
+        height: 22px !important;
+        width: 22px !important;
+        min-width: 22px !important;
+        padding: 0 !important;
+        gap: 0 !important;
+        border-radius: 5px !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"]:not(.st-key-otr_file_tbl_stats) button [data-testid="stIconMaterial"] {
+        font-size: 0.76rem !important;
+        line-height: 1 !important;
+    }
+
+    [class*="st-key-otr_file_tbl_"] button [data-testid="stMarkdownContainer"] {
+        display: none !important;
+    }
+
+    /* 모바일 통계 > 수집 뉴스 리스트: No · 날짜 · 매체 · 논조 · 주제 · 제목 · 원문 1줄 고정 + 색 교차 줄 구분 */
+    .st-key-otr_file_tbl_stats {
+        padding: 0.45rem 0.25rem !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(1) {
+        flex: 0 0 22px !important;
+        width: 22px !important;
+        overflow: hidden !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(2) {
+        flex: 0 0 56px !important;
+        width: 56px !important;
+        overflow: hidden !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(3) {
+        flex: 0 0 42px !important;
+        width: 42px !important;
+        overflow: hidden !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(4) {
+        flex: 0 0 24px !important;
+        width: 24px !important;
+        overflow: hidden !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(5) {
+        flex: 0 0 42px !important;
+        width: 42px !important;
+        overflow: hidden !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(6) {
+        flex: 1 1 auto !important;
+        width: auto !important;
+        overflow: hidden !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(7) {
+        flex: 0 0 24px !important;
+        width: 24px !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stMarkdownContainer"] div {
+        font-size: 0.65rem !important;
+        line-height: 1.22 !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(2) [data-testid="stMarkdownContainer"] div {
+        font-size: 0.61rem !important;
+        letter-spacing: -0.04em !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(3) [data-testid="stMarkdownContainer"] div,
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(4) [data-testid="stMarkdownContainer"] div,
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(5) [data-testid="stMarkdownContainer"] div {
+        font-size: 0.63rem !important;
+        letter-spacing: -0.03em !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stColumn"]:nth-child(6) [data-testid="stMarkdownContainer"] div {
+        font-size: 0.70rem !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stLinkButton"] a {
+        min-height: 24px !important;
+        height: 24px !important;
+        width: 24px !important;
+        min-width: 24px !important;
+        padding: 0 !important;
+        gap: 0 !important;
+        border-radius: 5px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stLinkButton"] a [data-testid="stIconMaterial"] {
+        font-size: 0.80rem !important;
+        line-height: 1 !important;
+    }
+
+    .st-key-otr_file_tbl_stats [data-testid="stLinkButton"] a [data-testid="stMarkdownContainer"] {
+        display: none !important;
+    }
+
+    [class*="st-key-otr_file_hdr_"] {
+        padding: 0.2rem 0.16rem 0.3rem 0.16rem !important;
+    }
+
+    [class*="st-key-otr_file_row_even_"] {
+        background: #FFFFFF !important;
+        border-radius: 5px !important;
+        padding: 0.24rem 0.16rem !important;
+    }
+
+    [class*="st-key-otr_file_row_odd_"] {
+        background: #F4F7FA !important;
+        border-radius: 5px !important;
+        padding: 0.24rem 0.16rem !important;
+    }
+
+    /* 모바일 통계 KPI 카드 4개: 2x2 격자로 넉넉하게 배치해 가독성 확보 */
+    .otr-stats-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
+        margin: 6px 0 14px 0 !important;
+    }
+
+    .otr-stats-kpi-card {
+        padding: 12px 10px !important;
+        min-height: 86px !important;
+    }
+
+    .otr-stats-kpi-label {
+        font-size: 0.78rem !important;
+        white-space: nowrap !important;
+    }
+
+    .otr-stats-kpi-val {
+        font-size: 1.18rem !important;
+        line-height: 1.25 !important;
+        word-break: keep-all !important;
+    }
+
+    .otr-stats-kpi-sub {
+        font-size: 0.74rem !important;
+        white-space: nowrap !important;
     }
 
     /* 모바일 표 페이지네이션: 가로 1줄 유지 + 5페이지씩 표시 */

@@ -1965,9 +1965,25 @@ def render_floating_sticky_notes() -> None:
         _render_sticky_cards_body(key_prefix="", mobile_mode=False)
 
 
+admin_open = bool(st.session_state.get("show_admin_panel", False))
+
 with st.sidebar:
     st.markdown(f"### {APP_NAME}")
     st.caption(f"{company_name} ({stock_code})")
+
+    # 모바일 전용: 상단 헤더 대신 사이드바에 월 API 예산 · 크레딧 확인 · 관리자 버튼 배치 (PC에서는 CSS로 숨김)
+    with st.container(key="otr_mob_sidebar_controls"):
+        render_budget_gauge(budget_status, compact=True)
+        st.link_button(
+            "AI Studio 결제·크레딧 확인",
+            "https://aistudio.google.com/billing",
+            use_container_width=True,
+        )
+        _mob_admin_lbl = "업무 화면" if admin_open else "관리자"
+        if st.button(_mob_admin_lbl, key="otr_mob_sidebar_admin_toggle", use_container_width=True):
+            st.session_state["show_admin_panel"] = not admin_open
+            st.rerun()
+        st.divider()
 
     st.markdown("**현재 AI 모델 구성**")
     st.caption(f"- Flash: `{flash_model_id}`\n- Pro: `{pro_model_id}`")
@@ -1987,7 +2003,6 @@ with st.sidebar:
 # ======================================================================
 # 5) 상단 고정 헤더 (OTR 브랜드 · 월 API 예산 · AI Studio 결제/크레딧 · [관리자] 버튼)
 # ======================================================================
-admin_open = bool(st.session_state.get("show_admin_panel", False))
 if render_top_header_with_admin_button(
     company_name,
     stock_code,
@@ -7356,30 +7371,30 @@ with tab_stats:
 
             # 1) 핵심 KPI 카드 4열 (동일 높이 · 말줄임 방지 · 가운데 정렬 3단 구조)
             kpi_html = f"""
-            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:6px 0 18px 0;">
-                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
-                    <div style="font-size:0.80rem;font-weight:600;color:#64748B;">총 보도 건수</div>
-                    <div style="font-size:1.38rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;">{tot_cnt:,}건</div>
-                    <div style="font-size:0.78rem;color:#64748B;">분석 기간 {s_period_days}일</div>
+            <div class="otr-stats-kpi-grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:6px 0 18px 0;">
+                <div class="otr-stats-kpi-card" style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
+                    <div class="otr-stats-kpi-label" style="font-size:0.80rem;font-weight:600;color:#64748B;">총 보도 건수</div>
+                    <div class="otr-stats-kpi-val" style="font-size:1.38rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;">{tot_cnt:,}건</div>
+                    <div class="otr-stats-kpi-sub" style="font-size:0.78rem;color:#64748B;">분석 기간 {s_period_days}일</div>
                 </div>
-                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
-                    <div style="font-size:0.80rem;font-weight:600;color:#64748B;">일평균 보도량</div>
-                    <div style="font-size:1.38rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;">{daily_avg:.1f}건/일</div>
-                    <div style="font-size:0.78rem;color:#64748B;">보도 매체 {len(outlet_counts):,}곳</div>
+                <div class="otr-stats-kpi-card" style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
+                    <div class="otr-stats-kpi-label" style="font-size:0.80rem;font-weight:600;color:#64748B;">일평균 보도량</div>
+                    <div class="otr-stats-kpi-val" style="font-size:1.38rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;">{daily_avg:.1f}건/일</div>
+                    <div class="otr-stats-kpi-sub" style="font-size:0.78rem;color:#64748B;">보도 매체 {len(outlet_counts):,}곳</div>
                 </div>
-                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
-                    <div style="font-size:0.80rem;font-weight:600;color:#64748B;">긍정 / 부정 비중</div>
-                    <div style="font-size:1.32rem;font-weight:700;line-height:1.25;margin:4px 0;white-space:nowrap;">
+                <div class="otr-stats-kpi-card" style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
+                    <div class="otr-stats-kpi-label" style="font-size:0.80rem;font-weight:600;color:#64748B;">긍정 / 부정 비중</div>
+                    <div class="otr-stats-kpi-val" style="font-size:1.32rem;font-weight:700;line-height:1.25;margin:4px 0;white-space:nowrap;">
                         <span style="color:#0F766E;">{pos_pct:.0f}%</span>
                         <span style="color:#CBD5E1;font-weight:400;margin:0 3px;">/</span>
                         <span style="color:#DC2626;">{neg_pct:.0f}%</span>
                     </div>
-                    <div style="font-size:0.78rem;color:#64748B;">중립 {neu_pct:.0f}% ({neu_cnt}건)</div>
+                    <div class="otr-stats-kpi-sub" style="font-size:0.78rem;color:#64748B;">중립 {neu_pct:.0f}% ({neu_cnt}건)</div>
                 </div>
-                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
-                    <div style="font-size:0.80rem;font-weight:600;color:#64748B;">최다 보도 매체</div>
-                    <div style="font-size:1.22rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;word-break:keep-all;">{_html_mod.escape(top_ol_name)}</div>
-                    <div style="font-size:0.78rem;color:#64748B;">{top_ol_cnt}건 ({top_ol_pct:.1f}%)</div>
+                <div class="otr-stats-kpi-card" style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
+                    <div class="otr-stats-kpi-label" style="font-size:0.80rem;font-weight:600;color:#64748B;">최다 보도 매체</div>
+                    <div class="otr-stats-kpi-val" style="font-size:1.22rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;word-break:keep-all;">{_html_mod.escape(top_ol_name)}</div>
+                    <div class="otr-stats-kpi-sub" style="font-size:0.78rem;color:#64748B;">{top_ol_cnt}건 ({top_ol_pct:.1f}%)</div>
                 </div>
             </div>
             """

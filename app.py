@@ -7268,22 +7268,40 @@ with tab_stats:
                 ol = str(a.get("outlet") or "미상").strip() or "미상"
                 outlet_counts[ol] = outlet_counts.get(ol, 0) + 1
             top_outlets = sorted(outlet_counts.items(), key=lambda x: (-x[1], x[0]))
-            top_outlet_str = f"{top_outlets[0][0]} ({top_outlets[0][1]}건)" if top_outlets else "-"
+            top_ol_name = top_outlets[0][0] if top_outlets else "-"
+            top_ol_cnt = top_outlets[0][1] if top_outlets else 0
+            top_ol_pct = (top_ol_cnt / tot_cnt) * 100.0 if tot_cnt else 0.0
 
-            # 1) 핵심 KPI 카드 4열
-            k1, k2, k3, k4 = st.columns(4)
-            with k1:
-                with st.container(border=True):
-                    st.metric("총 보도 건수", f"{tot_cnt:,}건")
-            with k2:
-                with st.container(border=True):
-                    st.metric("일평균 보도량", f"{daily_avg:.1f}건/일")
-            with k3:
-                with st.container(border=True):
-                    st.metric("긍정 / 부정 비중", f"{pos_pct:.0f}% / {neg_pct:.0f}%", delta=f"중립 {neu_pct:.0f}%", delta_color="off")
-            with k4:
-                with st.container(border=True):
-                    st.metric("최다 보도 매체", top_outlet_str)
+            # 1) 핵심 KPI 카드 4열 (동일 높이 · 말줄임 방지 · 일관된 3단 구조)
+            kpi_html = f"""
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:6px 0 18px 0;">
+                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;box-sizing:border-box;">
+                    <div style="font-size:0.80rem;font-weight:600;color:#64748B;">총 보도 건수</div>
+                    <div style="font-size:1.38rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;">{tot_cnt:,}건</div>
+                    <div style="font-size:0.78rem;color:#64748B;">분석 기간 {s_period_days}일</div>
+                </div>
+                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;box-sizing:border-box;">
+                    <div style="font-size:0.80rem;font-weight:600;color:#64748B;">일평균 보도량</div>
+                    <div style="font-size:1.38rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;">{daily_avg:.1f}건/일</div>
+                    <div style="font-size:0.78rem;color:#64748B;">보도 매체 {len(outlet_counts):,}곳</div>
+                </div>
+                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;box-sizing:border-box;">
+                    <div style="font-size:0.80rem;font-weight:600;color:#64748B;">긍정 / 부정 비중</div>
+                    <div style="font-size:1.32rem;font-weight:700;line-height:1.25;margin:4px 0;white-space:nowrap;">
+                        <span style="color:#0F766E;">{pos_pct:.0f}%</span>
+                        <span style="color:#CBD5E1;font-weight:400;margin:0 3px;">/</span>
+                        <span style="color:#DC2626;">{neg_pct:.0f}%</span>
+                    </div>
+                    <div style="font-size:0.78rem;color:#64748B;">중립 {neu_pct:.0f}% ({neu_cnt}건)</div>
+                </div>
+                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;box-sizing:border-box;">
+                    <div style="font-size:0.80rem;font-weight:600;color:#64748B;">최다 보도 매체</div>
+                    <div style="font-size:1.22rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;word-break:keep-all;">{_html_mod.escape(top_ol_name)}</div>
+                    <div style="font-size:0.78rem;color:#64748B;">{top_ol_cnt}건 ({top_ol_pct:.1f}%)</div>
+                </div>
+            </div>
+            """
+            st.markdown(kpi_html, unsafe_allow_html=True)
 
             # 2) 일자별 보도량 추이 (가로 날짜 라벨 · 논조별 스택 막대 차트)
             st.markdown("**일자별 보도량 추이**")

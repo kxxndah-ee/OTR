@@ -7285,7 +7285,7 @@ with tab_stats:
                 with st.container(border=True):
                     st.metric("최다 보도 매체", top_outlet_str)
 
-            # 2) 일자별 보도량 추이 (논조별 스택 막대 차트)
+            # 2) 일자별 보도량 추이 (가로 날짜 라벨 · 논조별 스택 막대 차트)
             st.markdown("**일자별 보도량 추이**")
             daily_rows: dict[str, dict[str, int]] = {}
             for a in s_arts:
@@ -7298,64 +7298,160 @@ with tab_stats:
                     t_k = "중립"
                 bucket[t_k] += 1
             if daily_rows:
-                df_daily = pd.DataFrame.from_dict(daily_rows, orient="index").sort_index()
-                st.bar_chart(df_daily, color=["#0D9488", "#94A3B8", "#DC2626"], use_container_width=True)
+                sorted_dts = sorted(daily_rows.keys())
+                multi_year = len({d[:4] for d in sorted_dts}) > 1
+                chart_records: list[dict[str, Any]] = []
+                ordered_labels: list[str] = []
+                for d_iso in sorted_dts:
+                    d_lbl = f"{d_iso[2:4]}.{d_iso[5:7]}.{d_iso[8:10]}" if multi_year else f"{d_iso[5:7]}.{d_iso[8:10]}"
+                    ordered_labels.append(d_lbl)
+                    for tone_k in ("긍정", "중립", "부정"):
+                        cnt_val = int(daily_rows[d_iso].get(tone_k, 0))
+                        if cnt_val > 0:
+                            chart_records.append(
+                                {
+                                    "일자": d_lbl,
+                                    "전체날짜": d_iso,
+                                    "논조": tone_k,
+                                    "건수": cnt_val,
+                                }
+                            )
+                label_angle = 0 if len(ordered_labels) <= 14 else -35
+                st.vega_lite_chart(
+                    chart_records,
+                    {
+                        "height": 270,
+                        "mark": {"type": "bar", "cornerRadiusTopLeft": 3, "cornerRadiusTopRight": 3, "size": 24 if len(ordered_labels) <= 12 else 14},
+                        "encoding": {
+                            "x": {
+                                "field": "일자",
+                                "type": "ordinal",
+                                "sort": ordered_labels,
+                                "axis": {
+                                    "title": None,
+                                    "labelAngle": label_angle,
+                                    "labelFontSize": 12,
+                                    "labelColor": "#334155",
+                                    "labelPadding": 8,
+                                    "labelOverlap": "parity",
+                                },
+                            },
+                            "y": {
+                                "field": "건수",
+                                "type": "quantitative",
+                                "axis": {
+                                    "title": "기사 수",
+                                    "titleColor": "#475569",
+                                    "labelColor": "#475569",
+                                    "tickMinStep": 1,
+                                    "format": "d",
+                                    "gridColor": "#E2E8F0",
+                                },
+                            },
+                            "color": {
+                                "field": "논조",
+                                "type": "nominal",
+                                "scale": {
+                                    "domain": ["긍정", "중립", "부정"],
+                                    "range": ["#0D9488", "#94A3B8", "#DC2626"],
+                                },
+                                "legend": {
+                                    "title": None,
+                                    "orient": "top",
+                                    "direction": "horizontal",
+                                    "labelFontSize": 12,
+                                    "labelColor": "#334155",
+                                },
+                            },
+                            "tooltip": [
+                                {"field": "전체날짜", "type": "nominal", "title": "날짜"},
+                                {"field": "논조", "type": "nominal", "title": "논조"},
+                                {"field": "건수", "type": "quantitative", "title": "건수"},
+                            ],
+                        },
+                        "config": {"view": {"stroke": "transparent"}},
+                    },
+                    use_container_width=True,
+                )
             else:
                 st.caption("일자 정보가 포함된 기사가 없어 일별 추이 차트를 생략합니다.")
 
-            # 3) 논조 분포 & 주제(카테고리) 분포 (2열)
-            st_col_l, st_col_r = st.columns(2)
+            # 3) 논조 분포 & 주제(카테고리) 분포 (2열 · 스크롤 없는 전체 높이)
+            tone_df = pd.DataFrame(
+                [
+                    {"논조": "긍정", "건수": pos_cnt, "비중(%)": round(pos_pct, 1)},
+                    {"논조": "중립", "건수": neu_cnt, "비중(%)": round(neu_pct, 1)},
+                    {"논조": "부정", "건수": neg_cnt, "비중(%)": round(neg_pct, 1)},
+                ]
+            )
+            cat_counts: dict[str, int] = {}
+            for a in s_arts:
+                ck = str(a.get("category") or "기타")
+                cat_counts[ck] = cat_counts.get(ck, 0) + 1
+            cat_sorted = sorted(cat_counts.items(), key=lambda x: (-x[1], x[0]))
+            cat_df = pd.DataFrame(
+                [
+                    {"주제": k, "건수": v, "비중(%)": round((v / tot_cnt) * 100.0, 1)}
+                    for k, v in cat_sorted
+                ]
+            )
+            _dist_tbl_h = 35 * max(len(tone_df), len(cat_df), 1) + 38
+            st_col_l, st_col_r = st.columns([1.0, 1.15])
             with st_col_l:
                 st.markdown("**논조별 분포**")
-                tone_df = pd.DataFrame(
-                    [
-                        {"논조": "긍정", "건수": pos_cnt, "비중(%)": round(pos_pct, 1)},
-                        {"논조": "중립", "건수": neu_cnt, "비중(%)": round(neu_pct, 1)},
-                        {"논조": "부정", "건수": neg_cnt, "비중(%)": round(neg_pct, 1)},
-                    ]
-                )
-                st.dataframe(tone_df, hide_index=True, use_container_width=True)
+                st.dataframe(tone_df, hide_index=True, use_container_width=True, height=_dist_tbl_h)
             with st_col_r:
                 st.markdown("**주제별 분포**")
-                cat_counts: dict[str, int] = {}
-                for a in s_arts:
-                    ck = str(a.get("category") or "기타")
-                    cat_counts[ck] = cat_counts.get(ck, 0) + 1
-                cat_sorted = sorted(cat_counts.items(), key=lambda x: (-x[1], x[0]))
-                cat_df = pd.DataFrame(
-                    [
-                        {"주제": k, "건수": v, "비중(%)": round((v / tot_cnt) * 100.0, 1)}
-                        for k, v in cat_sorted
-                    ]
-                )
-                st.dataframe(cat_df, hide_index=True, use_container_width=True)
+                st.dataframe(cat_df, hide_index=True, use_container_width=True, height=_dist_tbl_h)
 
-            # 4) 매체별 TOP 15 & 핵심 키워드 TOP 15 (2열)
-            st_m_l, st_m_r = st.columns(2)
+            # 4) 매체별 TOP 15 & 핵심 키워드 TOP 15 (가로·세로 스크롤 없도록 비율·전체 높이 조정)
+            outlet_rows = []
+            for ol_nm, ol_cnt in top_outlets[:15]:
+                ol_pos = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "긍정")
+                ol_neg = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "부정")
+                outlet_rows.append(
+                    {
+                        "매체명": ol_nm,
+                        "건수": ol_cnt,
+                        "비중(%)": round((ol_cnt / tot_cnt) * 100.0, 1),
+                        "긍정": ol_pos,
+                        "부정": ol_neg,
+                    }
+                )
+            top_kws = _extract_stats_keywords(s_arts, top_n=15)
+            _top_tbl_h = 35 * max(len(outlet_rows), len(top_kws), 1) + 38
+            st_m_l, st_m_r = st.columns([1.48, 0.92])
             with st_m_l:
                 st.markdown("**매체별 보도 건수 (상위 15)**")
-                outlet_rows = []
-                for ol_nm, ol_cnt in top_outlets[:15]:
-                    ol_pos = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "긍정")
-                    ol_neg = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "부정")
-                    outlet_rows.append(
-                        {
-                            "매체명": ol_nm,
-                            "건수": ol_cnt,
-                            "비중(%)": round((ol_cnt / tot_cnt) * 100.0, 1),
-                            "긍정": ol_pos,
-                            "부정": ol_neg,
-                        }
-                    )
-                st.dataframe(pd.DataFrame(outlet_rows), hide_index=True, use_container_width=True)
+                st.dataframe(
+                    pd.DataFrame(outlet_rows),
+                    hide_index=True,
+                    use_container_width=True,
+                    height=_top_tbl_h,
+                    column_config={
+                        "매체명": st.column_config.TextColumn("매체명", width="medium"),
+                        "건수": st.column_config.NumberColumn("건수", width="small"),
+                        "비중(%)": st.column_config.NumberColumn("비중(%)", format="%.1f", width="small"),
+                        "긍정": st.column_config.NumberColumn("긍정", width="small"),
+                        "부정": st.column_config.NumberColumn("부정", width="small"),
+                    },
+                )
             with st_m_r:
                 st.markdown("**핵심 키워드 빈도 (상위 15)**")
-                top_kws = _extract_stats_keywords(s_arts, top_n=15)
                 if top_kws:
                     kw_df = pd.DataFrame(
                         [{"키워드": kw, "출현 기사 수": cnt} for kw, cnt in top_kws]
                     )
-                    st.dataframe(kw_df, hide_index=True, use_container_width=True)
+                    st.dataframe(
+                        kw_df,
+                        hide_index=True,
+                        use_container_width=True,
+                        height=_top_tbl_h,
+                        column_config={
+                            "키워드": st.column_config.TextColumn("키워드", width="medium"),
+                            "출현 기사 수": st.column_config.NumberColumn("출현 기사 수", width="small"),
+                        },
+                    )
                 else:
                     st.caption("추출된 키워드가 없습니다.")
 

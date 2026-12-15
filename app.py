@@ -3311,6 +3311,114 @@ with tab_pushback:
     with pb_c2:
         pb_media = st.selectbox("타깃 매체", TARGET_MEDIA_TYPES, index=0, key="pb_media")
 
+    _pb_up_nonce = int(st.session_state.get("pb_ref_uploader_nonce", 0))
+    _pb_rep_nonce = int(st.session_state.get("pb_ref_replace_nonce", 0))
+    _pb_ref_list = list(st.session_state.get("pb_ref_files") or [])
+
+    with st.container(key="tab3_ref_file_bar"):
+        if _pb_ref_list:
+            pfb_up, pfb_name, pfb_chg, pfb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+            with pfb_up:
+                with st.container(key="tab3_ref_file_btn"):
+                    pb_ref_uploaded = st.file_uploader(
+                        "파일",
+                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
+                        key=f"pb_ref_files_{_pb_up_nonce}",
+                        label_visibility="collapsed",
+                    )
+            with pfb_name:
+                _pb_name_html_items = [
+                    f"{_html_mod.escape(str(_pf.get('name') or '첨부파일'))}"
+                    f" <span class='otr-fb-len'>({len(str(_pf.get('text') or '').strip()):,}자)</span>"
+                    for _pf in _pb_ref_list
+                ]
+                st.markdown(
+                    f'<div class="otr-fb-filename"><span>{" · ".join(_pb_name_html_items)}</span></div>',
+                    unsafe_allow_html=True,
+                )
+            with pfb_chg:
+                with st.container(key="tab3_ref_change_btn"):
+                    pb_ref_replaced = st.file_uploader(
+                        "변경",
+                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
+                        key=f"pb_ref_replace_{_pb_rep_nonce}",
+                        label_visibility="collapsed",
+                    )
+            with pfb_del:
+                if st.button("삭제", key="pb_rf_del_all", use_container_width=True):
+                    st.session_state["pb_ref_files"] = []
+                    st.rerun()
+        else:
+            pb_ref_replaced = None
+            pfb_up, _pfb_empty = st.columns([0.68, 4.98], vertical_alignment="center")
+            with pfb_up:
+                with st.container(key="tab3_ref_file_btn"):
+                    pb_ref_uploaded = st.file_uploader(
+                        "파일",
+                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
+                        key=f"pb_ref_files_{_pb_up_nonce}",
+                        label_visibility="collapsed",
+                    )
+
+    if pb_ref_uploaded:
+        _cur_pb_refs = list(st.session_state.get("pb_ref_files") or [])
+        _pb_ref_warns: list[str] = []
+        for _pf in list(pb_ref_uploaded):
+            try:
+                _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                if _pf_txt:
+                    _existing_idx = next(
+                        (idx for idx, item in enumerate(_cur_pb_refs) if item.get("name") == _pf.name),
+                        None,
+                    )
+                    _new_entry = {"name": _pf.name, "text": _pf_txt}
+                    if _existing_idx is not None:
+                        _cur_pb_refs[_existing_idx] = _new_entry
+                    else:
+                        _cur_pb_refs.append(_new_entry)
+                else:
+                    _pb_ref_warns.append(f"참고 파일({_pf.name})에서 추출할 텍스트가 없습니다.")
+            except Exception as _pf_exc:
+                _pb_ref_warns.append(f"참고 파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
+        st.session_state["pb_ref_files"] = _cur_pb_refs
+        st.session_state["pb_ref_uploader_nonce"] = _pb_up_nonce + 1
+        if _pb_ref_warns:
+            st.session_state["pb_ref_warnings"] = _pb_ref_warns
+        st.rerun()
+
+    if pb_ref_replaced:
+        _new_pb_refs: list[dict[str, Any]] = []
+        _pb_rep_warns: list[str] = []
+        for _pf in list(pb_ref_replaced):
+            try:
+                _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                if _pf_txt:
+                    _new_pb_refs.append({"name": _pf.name, "text": _pf_txt})
+                else:
+                    _pb_rep_warns.append(f"참고 파일({_pf.name})에서 추출할 텍스트가 없습니다.")
+            except Exception as _pf_exc:
+                _pb_rep_warns.append(f"참고 파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
+        if _new_pb_refs:
+            st.session_state["pb_ref_files"] = _new_pb_refs
+        st.session_state["pb_ref_replace_nonce"] = _pb_rep_nonce + 1
+        if _pb_rep_warns:
+            st.session_state["pb_ref_warnings"] = _pb_rep_warns
+        st.rerun()
+
+    for _pw in st.session_state.pop("pb_ref_warnings", []) or []:
+        st.warning(_pw)
+
+    pb_ref_parts: list[str] = []
+    for _pf in _pb_ref_list:
+        _pf_name = str(_pf.get("name") or "참고파일")
+        _pf_txt = str(_pf.get("text") or "").strip()
+        if _pf_txt:
+            pb_ref_parts.append(f"[첨부파일 원문: {_pf_name}]\n{_pf_txt[:9000]}")
+    pb_ref_files_block = "\n\n".join(pb_ref_parts)[:14_000]
+
     pb_msg_col, pb_auto_col = st.columns([3.0, 1.1])
     with pb_msg_col:
         pb_pos = st.text_area(
@@ -3332,6 +3440,7 @@ with tab_pushback:
         or pb_url.strip()
         or (last_pb_props and last_pb_props.get("source_issue"))
         or pb_pos.strip()
+        or pb_ref_files_block
     )
     pb_gen_btn_slot = st.empty()
     pb_gen_clicked = pb_gen_btn_slot.button(
@@ -3374,7 +3483,9 @@ with tab_pushback:
                         f"- 핵심 DB 근거: {' / '.join(_sp_facts)}\n"
                         f"- 간략 방향:\n{_sp_draft}"
                     )
-                merged_angles = "\n\n".join(x for x in [extra_angle_note.strip(), pb_pos.strip()] if x)
+                merged_angles = "\n\n".join(
+                    x for x in [extra_angle_note.strip(), pb_pos.strip(), pb_ref_files_block] if x
+                )
                 pb_display_issue = (
                     (str(selected_prop_item.get("item_title", "")).strip() if selected_prop_item else "")
                     or st.session_state.get("pb_neg_title", "")

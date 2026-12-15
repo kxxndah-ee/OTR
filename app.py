@@ -637,6 +637,7 @@ def _split_comment_title_and_issue(query_text: str) -> tuple[str, str]:
 @st.dialog("코멘트 상세 보기", width="large")
 def open_comment_view_dialog(item: dict[str, Any]) -> None:
     """외부 대응 리스트(코멘트) [열기] 버튼 클릭 시 제목과 이슈를 분리하고 상세 코멘트 전체를 표시합니다."""
+    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     cid = int(item["id"])
     c_title, c_issue = _split_comment_title_and_issue(str(item.get("query") or ""))
     st.markdown(f"### {c_title or '(제목 없음)'}")
@@ -786,6 +787,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
 @st.dialog("팩트체크 상세 보기", width="large")
 def open_factcheck_view_dialog(item: dict[str, Any]) -> None:
     """팩트체크 외부 대응 리스트 [열기] 클릭 시 상세 대조 내역과 정정 요청 문안을 표시합니다."""
+    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     fid = int(item["id"])
     raw_title = str(item.get("query") or "").replace("[팩트체크]", "").strip()
     st.markdown(f"### {raw_title or '(제목 없음)'}")
@@ -861,6 +863,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
 @st.dialog("자료 원문 보기", width="large")
 def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
     """업로드 자료 [열기] 버튼 클릭 시 본문 전체를 팝업으로 표시합니다."""
+    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     rd_id = rd["id"]
     rd_rel = extract_document_release_date(rd.get("title", ""), rd.get("filename", ""), rd.get("content", ""))
     rd_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
@@ -1018,6 +1021,7 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
 @st.dialog("메모 원문 보기", width="large")
 def open_memo_view_dialog(mm: dict[str, Any]) -> None:
     """8번 탭(메모) 표에서 [원문 보기] 아이콘 클릭 시 메모 제목과 본문 전체를 표시합니다."""
+    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     mid = int(mm["id"])
     m_title = str(mm.get("title") or "(제목 없음)").strip()
     m_dt = str(mm.get("updated_at") or mm.get("created_at") or "")[:16]
@@ -4455,9 +4459,9 @@ with tab_factcheck:
         )
 
     fc_body = st.text_area(
-        "기사 본문",
+        "내용",
         value=st.session_state.get("fc_article_body", ""),
-        placeholder="기사 본문",
+        placeholder="내용",
         height="content",
         key="fc_body_edit",
         label_visibility="collapsed",

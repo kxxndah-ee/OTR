@@ -1070,6 +1070,85 @@ div[data-testid="stTextArea"] textarea {
     overflow-y: auto !important;
 }
 
+/* 모든 원문보기(상세 보기) 팝업을 우측 스티커 메모 왼쪽 메인 작업 영역에 맞춰 크게 배치 */
+.otr-wide-viewer-marker {
+    display: none !important;
+}
+
+@media (min-width: 1401px) {
+    [data-testid="stDialog"]:has(.otr-wide-viewer-marker) {
+        justify-content: flex-start !important;
+        align-items: flex-start !important;
+        padding: 4.5rem 0 1.4rem 1.8rem !important;
+        overflow: hidden !important;
+    }
+
+    [data-testid="stDialog"]:has(.otr-wide-viewer-marker) > div {
+        width: calc(100vw - 324px - 3.8rem) !important;
+        max-width: calc(100vw - 324px - 3.8rem) !important;
+        height: calc(100vh - 5.9rem) !important;
+        max-height: calc(100vh - 5.9rem) !important;
+        margin: 0 !important;
+    }
+
+    [data-testid="stDialog"]:has(.otr-wide-viewer-marker) [role="dialog"] {
+        width: 100% !important;
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        height: 100% !important;
+        max-height: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow-y: auto !important;
+    }
+}
+
+@media (min-width: 1180px) and (max-width: 1400px) {
+    [data-testid="stDialog"]:has(.otr-wide-viewer-marker) {
+        justify-content: flex-start !important;
+        align-items: flex-start !important;
+        padding: 4.5rem 0 1.4rem 1.2rem !important;
+        overflow: hidden !important;
+    }
+
+    [data-testid="stDialog"]:has(.otr-wide-viewer-marker) > div {
+        width: calc(100vw - 275px - 2.8rem) !important;
+        max-width: calc(100vw - 275px - 2.8rem) !important;
+        height: calc(100vh - 5.9rem) !important;
+        max-height: calc(100vh - 5.9rem) !important;
+        margin: 0 !important;
+    }
+
+    [data-testid="stDialog"]:has(.otr-wide-viewer-marker) [role="dialog"] {
+        width: 100% !important;
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        height: 100% !important;
+        max-height: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow-y: auto !important;
+    }
+}
+
+@media (max-width: 1179px) {
+    [data-testid="stDialog"]:has(.otr-wide-viewer-marker) > div {
+        width: 94vw !important;
+        max-width: 94vw !important;
+        height: 86vh !important;
+        max-height: 86vh !important;
+    }
+
+    [data-testid="stDialog"]:has(.otr-wide-viewer-marker) [role="dialog"] {
+        width: 100% !important;
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        height: 100% !important;
+        max-height: 100% !important;
+        overflow-y: auto !important;
+    }
+}
+
 /* 모바일 반응형 (스마트폰 화면 최적화) */
 @media (max-width: 768px) {
     .block-container {

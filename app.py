@@ -2292,59 +2292,6 @@ with tab_comment:
     )
 
     if tab1_mode == "질의응답":
-        with st.container(key="tab1_url_bar"):
-            c1_url_col, c1_up_col, c1_fetch_col = st.columns([3.0, 0.95, 1.05], vertical_alignment="center")
-            with c1_url_col:
-                tab1_article_url = st.text_input(
-                    "기사 링크(URL)",
-                    placeholder="URL",
-                    key="tab1_article_url_input",
-                    label_visibility="collapsed",
-                )
-            with c1_up_col:
-                tab1_article_file = st.file_uploader(
-                    "기사 파일",
-                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                    key="tab1_article_file",
-                    label_visibility="collapsed",
-                )
-            with c1_fetch_col:
-                c1_fetch_clicked = st.button("기사 불러오기", use_container_width=True, key="tab1_fetch_article_btn")
-
-        if tab1_article_file is not None:
-            _t1_art_sig = f"{tab1_article_file.name}:{tab1_article_file.size}"
-            if _t1_art_sig != st.session_state.get("tab1_last_art_file_sig"):
-                try:
-                    _t1_art_txt = extract_text_from_bytes(tab1_article_file.name, tab1_article_file.getvalue()).strip()
-                    if not _t1_art_txt:
-                        st.warning("업로드된 기사 파일에서 텍스트를 추출하지 못했습니다.")
-                    else:
-                        st.session_state["tab1_last_art_file_sig"] = _t1_art_sig
-                        _t1_stem = Path(tab1_article_file.name).stem
-                        st.session_state["tab1_query_input"] = f"[기사 제목] {_t1_stem}\n\n{_t1_art_txt[:3000]}"
-                        st.success(f"기사 파일 업로드 완료 ({tab1_article_file.name})")
-                        st.rerun()
-                except Exception as _t1_exc:
-                    st.warning(f"기사 파일 추출 실패: {_t1_exc}")
-
-        if c1_fetch_clicked:
-            with st.spinner("기사 제목 및 본문을 불러오는 중..."):
-                c1_art = fetch_article_from_url(tab1_article_url)
-            if c1_art.ok:
-                fetched_block = f"[기사 제목] {c1_art.title}\n[기사 링크] {c1_art.url}\n\n{c1_art.body[:2500]}"
-                prev_q = str(st.session_state.get("tab1_query_input", "") or "").strip()
-                if prev_q and not prev_q.startswith("[기사 제목]"):
-                    st.session_state["tab1_query_input"] = f"{prev_q}\n\n{fetched_block}"
-                else:
-                    st.session_state["tab1_query_input"] = fetched_block
-                st.success(f"기사 불러오기 완료 ({c1_art.media})")
-                st.rerun()
-            else:
-                if c1_art.title:
-                    fetched_partial = f"[기사 제목] {c1_art.title}\n[기사 링크] {c1_art.url}\n\n{c1_art.body}"
-                    st.session_state["tab1_query_input"] = fetched_partial
-                st.warning(c1_art.message)
-
         query_text = st.text_area(
             "질의",
             placeholder="질의",
@@ -2600,7 +2547,7 @@ with tab_comment:
                 with st.expander("선별된 컨텍스트 요약 확인", expanded=False):
                     st.text(preview_bundle.formatted_context)
 
-        generate_disabled = budget_status.is_hard_capped or not (query_text.strip() or tab1_article_url.strip())
+        generate_disabled = budget_status.is_hard_capped or not bool(query_text.strip() or tab1_extra_ref_block)
         tab1_btn_slot = st.empty()
         tab1_gen_clicked = tab1_btn_slot.button(
             "작성",
@@ -2622,22 +2569,7 @@ with tab_comment:
                     )
                 try:
                     _render_busy_progress(tab1_btn_slot, "작성", 0)
-                    effective_query_text = query_text.strip()
-                    if tab1_article_url.strip() and tab1_article_url.strip() not in effective_query_text:
-                        _render_busy_progress(tab1_btn_slot, "작성", 15)
-                        _auto_art = fetch_article_from_url(tab1_article_url.strip())
-                        if _auto_art.ok:
-                            _auto_blk = f"[기사 제목] {_auto_art.title}\n[기사 링크] {_auto_art.url}\n\n{_auto_art.body[:2500]}"
-                            effective_query_text = (
-                                f"{effective_query_text}\n\n{_auto_blk}" if effective_query_text else _auto_blk
-                            )
-                        else:
-                            _url_note = f"[기사 링크] {tab1_article_url.strip()}"
-                            if _auto_art.title:
-                                _url_note = f"[기사 제목] {_auto_art.title}\n{_url_note}"
-                            effective_query_text = (
-                                f"{effective_query_text}\n\n{_url_note}" if effective_query_text else _url_note
-                            )
+                    effective_query_text = query_text.strip() or tab1_extra_ref_block[:2000]
 
                     _render_busy_progress(tab1_btn_slot, "작성", 25)
                     analysis, flash_cost = pr_engine.analyze_query_with_flash(
@@ -3037,7 +2969,8 @@ with tab_comment:
 
         ov_c1, ov_c2 = st.columns(2)
         with ov_c1:
-            ov_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=1, key="ov_tone")
+            _ov_default_tone_idx = TONE_OPTIONS.index("부정") if "부정" in TONE_OPTIONS else 0
+            ov_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=_ov_default_tone_idx, key="ov_tone")
         with ov_c2:
             ov_tag = st.selectbox("이슈 태그", ISSUE_TAGS, index=0, key="ov_tag")
 
@@ -3625,67 +3558,136 @@ with tab_press:
                 if rec_t in PUSHBACK_TYPES:
                     st.session_state["_pb_pending_type"] = rec_t
 
-        st.markdown("#### 이슈 분석 및 Q&A 도출")
-        with st.container(key="tab3_url_bar"):
-            pb_url_col, pb_up_col, pb_analyze_col = st.columns([3.0, 0.85, 1.15], vertical_alignment="center")
-            with pb_url_col:
+        st.markdown("#### 이슈 분석 및 아이템 도출")
+        _pb_iss_up_nonce = int(st.session_state.get("pb_iss_uploader_nonce", 0))
+        _pb_iss_rep_nonce = int(st.session_state.get("pb_iss_replace_nonce", 0))
+        _pb_iss_files = list(st.session_state.get("pb_iss_attached_files") or [])
+
+        with st.container(key="tab3_pb_box"):
+            pb_left, pb_right = st.columns([4.2, 0.95], vertical_alignment="top")
+            with pb_left:
                 pb_url = st.text_input(
                     "기사 링크(URL)",
                     placeholder="URL",
                     key="pb_url_input",
                     label_visibility="collapsed",
                 )
-            with pb_up_col:
-                pb_upload_file = st.file_uploader(
-                    "파일",
-                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                    key="pb_upload_file",
-                    label_visibility="collapsed",
-                )
-            with pb_analyze_col:
-                pb_analyze_btn_slot = st.empty()
-                pb_analyze_clicked = pb_analyze_btn_slot.button(
-                    "실행",
-                    use_container_width=True,
-                    disabled=budget_status.is_hard_capped,
-                    key="pb_analyze_btn",
-                )
-
-        if pb_upload_file is not None:
-            _pb_up_sig = f"{pb_upload_file.name}:{pb_upload_file.size}"
-            if _pb_up_sig != st.session_state.get("pb_last_uploaded_sig"):
-                try:
-                    _render_busy_progress(pb_analyze_btn_slot, "실행", 0, secondary=True)
-                    _pb_up_txt = extract_text_from_bytes(pb_upload_file.name, pb_upload_file.getvalue()).strip()
-                    if not _pb_up_txt:
-                        st.warning("업로드된 파일에서 텍스트를 추출하지 못했습니다.")
-                    else:
-                        _pb_stem = Path(pb_upload_file.name).stem
-                        _pb_formatted = f"[기사 파일: {pb_upload_file.name}]\n\n{_pb_up_txt[:3500]}"
-                        st.session_state["pb_last_uploaded_sig"] = _pb_up_sig
-                        st.session_state["pb_neg_title"] = _pb_stem
-                        st.session_state["pb_neg_url"] = ""
-                        st.session_state["pb_neg_text"] = _pb_formatted
-                        st.session_state["_pb_pending_neg"] = _pb_formatted
-                        if not secrets.gemini_api_key:
-                            st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
-                        elif budget_status.is_hard_capped:
-                            st.error("월 예산 하드캡으로 인해 AI 분석이 잠금되었습니다.")
-                        else:
-                            _render_busy_progress(pb_analyze_btn_slot, "실행", 45, secondary=True)
-                            _run_pb_step1_analyze(
-                                issue_body=f"[첨부 기사 원문: {pb_upload_file.name}]\n{_pb_up_txt[:9000]}",
-                                article_url="",
-                                article_title=_pb_stem,
+                if _pb_iss_files:
+                    with st.container(key="tab3_pb_file_bar"):
+                        pbi_up, pbi_name, pbi_chg, pbi_del = st.columns([0.72, 3.32, 0.72, 0.72], vertical_alignment="center")
+                        with pbi_up:
+                            with st.container(key="tab3_pb_file_btn"):
+                                pb_upload_files = st.file_uploader(
+                                    "파일",
+                                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                                    accept_multiple_files=True,
+                                    key=f"pb_iss_files_{_pb_iss_up_nonce}",
+                                    label_visibility="collapsed",
+                                )
+                        with pbi_name:
+                            _pbi_name_items = [
+                                f"{_html_mod.escape(str(_pf.get('name') or '첨부파일'))}"
+                                f" <span class='otr-fb-len'>({len(str(_pf.get('text') or '').strip()):,}자)</span>"
+                                for _pf in _pb_iss_files
+                            ]
+                            st.markdown(
+                                f'<div class="otr-fb-filename"><span>{" · ".join(_pbi_name_items)}</span></div>',
+                                unsafe_allow_html=True,
                             )
-                            _render_busy_progress(pb_analyze_btn_slot, "실행", 100, secondary=True)
-                            st.rerun()
-                except BudgetHardCapError as exc:
-                    st.error(str(exc))
-                except Exception as exc:
-                    st.error(f"기사 파일 분석 오류: {exc}")
-            else:
-                st.caption(f"업로드 반영된 기사 파일: {pb_upload_file.name}")
+                        with pbi_chg:
+                            with st.container(key="tab3_pb_change_btn"):
+                                pb_replace_files = st.file_uploader(
+                                    "변경",
+                                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                                    accept_multiple_files=True,
+                                    key=f"pb_iss_replace_{_pb_iss_rep_nonce}",
+                                    label_visibility="collapsed",
+                                )
+                        with pbi_del:
+                            if st.button("삭제", key="pb_iss_f_del_all", use_container_width=True):
+                                st.session_state["pb_iss_attached_files"] = []
+                                st.rerun()
+                else:
+                    pb_replace_files = None
+                    with st.container(key="tab3_pb_dropzone"):
+                        pb_upload_files = st.file_uploader(
+                            "파일",
+                            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                            accept_multiple_files=True,
+                            key=f"pb_iss_files_{_pb_iss_up_nonce}",
+                            label_visibility="collapsed",
+                        )
+            with pb_right:
+                with st.container(key="tab3_pb_run_wrap"):
+                    pb_analyze_btn_slot = st.empty()
+                    pb_analyze_clicked = pb_analyze_btn_slot.button(
+                        "실행",
+                        use_container_width=True,
+                        disabled=budget_status.is_hard_capped,
+                        key="pb_analyze_btn",
+                    )
+
+        if pb_upload_files:
+            _cur_pbi = list(st.session_state.get("pb_iss_attached_files") or [])
+            _pbi_warns: list[str] = []
+            for _pf in list(pb_upload_files):
+                try:
+                    _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                    if _pf_txt:
+                        _eidx = next((idx for idx, it in enumerate(_cur_pbi) if it.get("name") == _pf.name), None)
+                        _entry = {"name": _pf.name, "text": _pf_txt}
+                        if _eidx is not None:
+                            _cur_pbi[_eidx] = _entry
+                        else:
+                            _cur_pbi.append(_entry)
+                    else:
+                        _pbi_warns.append(f"기사 파일({_pf.name})에서 추출할 텍스트가 없습니다.")
+                except Exception as _pf_exc:
+                    _pbi_warns.append(f"기사 파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
+            if _cur_pbi:
+                _first_pb_f = _cur_pbi[0]
+                _pb_fmt_all = "\n\n".join(
+                    f"[기사 파일: {it['name']}]\n\n{it['text'][:3500]}" for it in _cur_pbi
+                )[:7000]
+                st.session_state["pb_neg_title"] = Path(_first_pb_f["name"]).stem
+                st.session_state["pb_neg_url"] = ""
+                st.session_state["pb_neg_text"] = _pb_fmt_all
+                st.session_state["_pb_pending_neg"] = _pb_fmt_all
+            st.session_state["pb_iss_attached_files"] = _cur_pbi
+            st.session_state["pb_iss_uploader_nonce"] = _pb_iss_up_nonce + 1
+            if _pbi_warns:
+                st.session_state["pb_iss_warnings"] = _pbi_warns
+            st.rerun()
+
+        if pb_replace_files:
+            _new_pbi: list[dict[str, Any]] = []
+            _pbi_rwarns: list[str] = []
+            for _pf in list(pb_replace_files):
+                try:
+                    _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                    if _pf_txt:
+                        _new_pbi.append({"name": _pf.name, "text": _pf_txt})
+                    else:
+                        _pbi_rwarns.append(f"기사 파일({_pf.name})에서 추출할 텍스트가 없습니다.")
+                except Exception as _pf_exc:
+                    _pbi_rwarns.append(f"기사 파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
+            if _new_pbi:
+                _first_pb_f = _new_pbi[0]
+                _pb_fmt_all = "\n\n".join(
+                    f"[기사 파일: {it['name']}]\n\n{it['text'][:3500]}" for it in _new_pbi
+                )[:7000]
+                st.session_state["pb_neg_title"] = Path(_first_pb_f["name"]).stem
+                st.session_state["pb_neg_url"] = ""
+                st.session_state["pb_neg_text"] = _pb_fmt_all
+                st.session_state["_pb_pending_neg"] = _pb_fmt_all
+                st.session_state["pb_iss_attached_files"] = _new_pbi
+            st.session_state["pb_iss_replace_nonce"] = _pb_iss_rep_nonce + 1
+            if _pbi_rwarns:
+                st.session_state["pb_iss_warnings"] = _pbi_rwarns
+            st.rerun()
+
+        for _piw in st.session_state.pop("pb_iss_warnings", []) or []:
+            st.warning(_piw)
 
         if "_pb_pending_neg" in st.session_state:
             st.session_state["pb_neg"] = st.session_state.pop("_pb_pending_neg")
@@ -4217,44 +4219,81 @@ with tab_factcheck:
     if budget_status.is_hard_capped:
         st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 팩트체크 실행이 잠금되었습니다.")
 
-    with st.container(key="fc_source_bar"):
-        fc_c1, fc_c2, fc_c3 = st.columns([2.5, 0.9, 1.3], vertical_alignment="center")
-        with fc_c1:
+    _fc_up_nonce = int(st.session_state.get("fc_uploader_nonce", 0))
+    _fc_rep_nonce = int(st.session_state.get("fc_replace_nonce", 0))
+    _fc_att = st.session_state.get("fc_attached_file")
+
+    with st.container(key="tab2_fc_box"):
+        fc_left, fc_right = st.columns([4.2, 0.95], vertical_alignment="top")
+        with fc_left:
             fc_url = st.text_input(
                 "URL",
                 label_visibility="collapsed",
                 placeholder="URL",
                 key="fc_url_input",
             )
-        with fc_c2:
-            fc_file = st.file_uploader(
-                "파일",
-                type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
-                label_visibility="collapsed",
-                key="fc_file_uploader",
-            )
-        with fc_c3:
-            fc_load_clicked = st.button("본문 추출", use_container_width=True, key="fc_fetch_btn")
+            if _fc_att:
+                with st.container(key="tab2_fc_file_bar"):
+                    fcf_up, fcf_name, fcf_chg, fcf_del = st.columns([0.72, 3.32, 0.72, 0.72], vertical_alignment="center")
+                    with fcf_up:
+                        with st.container(key="tab2_fc_file_btn"):
+                            fc_uploaded = st.file_uploader(
+                                "파일",
+                                type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
+                                label_visibility="collapsed",
+                                key=f"fc_file_uploader_{_fc_up_nonce}",
+                            )
+                    with fcf_name:
+                        st.markdown(
+                            f'<div class="otr-fb-filename"><span>{_html_mod.escape(str(_fc_att.get("name") or "첨부파일"))}'
+                            f' <span class="otr-fb-len">({len(str(_fc_att.get("text") or "").strip()):,}자)</span></span></div>',
+                            unsafe_allow_html=True,
+                        )
+                    with fcf_chg:
+                        with st.container(key="tab2_fc_change_btn"):
+                            fc_replaced = st.file_uploader(
+                                "변경",
+                                type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
+                                label_visibility="collapsed",
+                                key=f"fc_file_replace_{_fc_rep_nonce}",
+                            )
+                    with fcf_del:
+                        if st.button("삭제", key="fc_f_del_btn", use_container_width=True):
+                            st.session_state.pop("fc_attached_file", None)
+                            st.rerun()
+            else:
+                fc_replaced = None
+                with st.container(key="tab2_fc_dropzone"):
+                    fc_uploaded = st.file_uploader(
+                        "파일",
+                        type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
+                        label_visibility="collapsed",
+                        key=f"fc_file_uploader_{_fc_up_nonce}",
+                    )
+        with fc_right:
+            with st.container(key="tab2_fc_run_wrap"):
+                fc_load_clicked = st.button("본문 추출", use_container_width=True, key="fc_fetch_btn")
 
-    if fc_file is not None:
-        st.caption(f"선택된 파일: {fc_file.name}")
-        file_sig = f"{fc_file.name}:{fc_file.size}"
-        if st.session_state.get("fc_last_uploaded_sig") != file_sig:
-            try:
-                extracted_fc = extract_text_from_bytes(fc_file.name, fc_file.getvalue())
-                inferred_title = Path(fc_file.name).stem
-                st.session_state["fc_last_uploaded_sig"] = file_sig
-                st.session_state["fc_article_title"] = inferred_title
-                st.session_state["fc_article_media"] = ""
-                st.session_state["fc_article_body"] = extracted_fc
-                st.session_state["fc_title_edit"] = inferred_title
-                st.session_state["fc_media_edit"] = ""
-                st.session_state["fc_body_edit"] = extracted_fc
-                st.session_state.pop("last_factcheck_result", None)
-                st.success(f"파일 '{fc_file.name}'에서 본문 {len(extracted_fc):,}자를 불러왔습니다.")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"파일 본문 추출 실패: {exc}")
+    _fc_incoming = fc_replaced or fc_uploaded
+    if _fc_incoming is not None:
+        try:
+            extracted_fc = extract_text_from_bytes(_fc_incoming.name, _fc_incoming.getvalue()).strip()
+            inferred_title = Path(_fc_incoming.name).stem
+            st.session_state["fc_attached_file"] = {"name": _fc_incoming.name, "text": extracted_fc}
+            st.session_state["fc_article_title"] = inferred_title
+            st.session_state["fc_article_media"] = ""
+            st.session_state["fc_article_body"] = extracted_fc
+            st.session_state["fc_title_edit"] = inferred_title
+            st.session_state["fc_media_edit"] = ""
+            st.session_state["fc_body_edit"] = extracted_fc
+            st.session_state.pop("last_factcheck_result", None)
+            if fc_replaced is not None:
+                st.session_state["fc_replace_nonce"] = _fc_rep_nonce + 1
+            else:
+                st.session_state["fc_uploader_nonce"] = _fc_up_nonce + 1
+            st.rerun()
+        except Exception as exc:
+            st.error(f"파일 본문 추출 실패: {exc}")
 
     if fc_load_clicked:
         if fc_url.strip():
@@ -4281,22 +4320,17 @@ with tab_factcheck:
                     st.session_state["fc_article_body"] = fetched_art.body
                     st.session_state["fc_body_edit"] = fetched_art.body
                 st.warning(fetched_art.message)
-        elif fc_file is not None:
-            try:
-                extracted_fc = extract_text_from_bytes(fc_file.name, fc_file.getvalue())
-                inferred_title = Path(fc_file.name).stem
-                st.session_state["fc_last_uploaded_sig"] = f"{fc_file.name}:{fc_file.size}"
-                st.session_state["fc_article_title"] = inferred_title
-                st.session_state["fc_article_media"] = ""
-                st.session_state["fc_article_body"] = extracted_fc
-                st.session_state["fc_title_edit"] = inferred_title
-                st.session_state["fc_media_edit"] = ""
-                st.session_state["fc_body_edit"] = extracted_fc
-                st.session_state.pop("last_factcheck_result", None)
-                st.success(f"파일 '{fc_file.name}'에서 본문 {len(extracted_fc):,}자를 불러왔습니다.")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"파일 본문 추출 실패: {exc}")
+        elif _fc_att:
+            inferred_title = Path(str(_fc_att.get("name") or "")).stem
+            extracted_fc = str(_fc_att.get("text") or "")
+            st.session_state["fc_article_title"] = inferred_title
+            st.session_state["fc_article_media"] = ""
+            st.session_state["fc_article_body"] = extracted_fc
+            st.session_state["fc_title_edit"] = inferred_title
+            st.session_state["fc_media_edit"] = ""
+            st.session_state["fc_body_edit"] = extracted_fc
+            st.session_state.pop("last_factcheck_result", None)
+            st.rerun()
         else:
             st.warning("URL을 입력하거나 파일을 선택한 뒤 본문 추출을 누르세요.")
 
@@ -4365,7 +4399,7 @@ with tab_factcheck:
                 )
                 src_label = (
                     fc_url.strip()
-                    or (f"파일: {fc_file.name}" if fc_file is not None else "직접 입력")
+                    or (f"파일: {_fc_att['name']}" if _fc_att else "직접 입력")
                 )
                 saved_fc_aid = db.add_qa_archive(
                     crypto,
@@ -5293,19 +5327,90 @@ with tab_db:
         upload_doc_types = UPLOAD_DOC_TYPES
 
         _up_ver = int(st.session_state.get("tab6_upload_form_ver", 0))
+        _du_up_nonce = int(st.session_state.get("tab5_du_up_nonce", 0))
+        _du_rep_nonce = int(st.session_state.get("tab5_du_rep_nonce", 0))
+        _du_staged = list(st.session_state.get("tab5_du_staged_files") or [])
+
         with st.container(border=True):
             du_c1, du_c2 = st.columns([2, 1])
             with du_c1:
                 du_title = st.text_input("제목", key=f"tab6_du_title_{_up_ver}")
             with du_c2:
                 du_type = st.selectbox("유형", upload_doc_types, key=f"tab6_du_type_{_up_ver}")
-            du_files = st.file_uploader(
-                "파일 업로드",
-                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                accept_multiple_files=True,
-                key=f"tab6_du_files_{_up_ver}",
-                label_visibility="collapsed",
-            )
+
+            if _du_staged:
+                with st.container(key="tab5_du_file_bar"):
+                    duf_up, duf_name, duf_chg, duf_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+                    with duf_up:
+                        with st.container(key="tab5_du_file_btn"):
+                            du_uploaded = st.file_uploader(
+                                "파일",
+                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                                accept_multiple_files=True,
+                                key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
+                                label_visibility="collapsed",
+                            )
+                    with duf_name:
+                        if len(_du_staged) == 1:
+                            _sz_kb = max(1, len(_du_staged[0]["data"]) // 1024)
+                            _du_disp = (
+                                f"{_html_mod.escape(_du_staged[0]['name'])}"
+                                f" <span class='otr-fb-len'>({_sz_kb:,}KB)</span>"
+                            )
+                        else:
+                            _du_disp = (
+                                f"{_html_mod.escape(_du_staged[0]['name'])} 외 {len(_du_staged) - 1}건"
+                                f" <span class='otr-fb-len'>(총 {len(_du_staged)}개 파일)</span>"
+                            )
+                        st.markdown(
+                            f'<div class="otr-fb-filename"><span>{_du_disp}</span></div>',
+                            unsafe_allow_html=True,
+                        )
+                    with duf_chg:
+                        with st.container(key="tab5_du_change_btn"):
+                            du_replaced = st.file_uploader(
+                                "변경",
+                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                                accept_multiple_files=True,
+                                key=f"tab6_du_replace_{_up_ver}_{_du_rep_nonce}",
+                                label_visibility="collapsed",
+                            )
+                    with duf_del:
+                        if st.button("삭제", key=f"tab5_du_del_all_{_up_ver}", use_container_width=True):
+                            st.session_state["tab5_du_staged_files"] = []
+                            st.rerun()
+            else:
+                du_replaced = None
+                with st.container(key="tab5_du_dropzone_full"):
+                    du_uploaded = st.file_uploader(
+                        "파일",
+                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
+                        key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
+                        label_visibility="collapsed",
+                    )
+
+            if du_uploaded:
+                _cur_du = list(st.session_state.get("tab5_du_staged_files") or [])
+                for _df in list(du_uploaded):
+                    _raw_b = _df.getvalue()
+                    _eidx = next((idx for idx, it in enumerate(_cur_du) if it.get("name") == _df.name), None)
+                    _entry = {"name": _df.name, "data": _raw_b}
+                    if _eidx is not None:
+                        _cur_du[_eidx] = _entry
+                    else:
+                        _cur_du.append(_entry)
+                st.session_state["tab5_du_staged_files"] = _cur_du
+                st.session_state["tab5_du_up_nonce"] = _du_up_nonce + 1
+                st.rerun()
+
+            if du_replaced:
+                st.session_state["tab5_du_staged_files"] = [
+                    {"name": _df.name, "data": _df.getvalue()} for _df in list(du_replaced)
+                ]
+                st.session_state["tab5_du_rep_nonce"] = _du_rep_nonce + 1
+                st.rerun()
+
             du_pasted = st.text_area("내용(파일 미첨부시)", height="content", key=f"tab6_du_pasted_{_up_ver}")
             du_auto_brief = st.checkbox(
                 "예상 Q&A 작성 (단일 파일 업로드 시 실행)",
@@ -5322,7 +5427,15 @@ with tab_db:
             )
 
         if du_submit:
-            uploaded_list = list(du_files) if du_files else []
+            class _StagedFileAdapter:
+                def __init__(self, name: str, raw: bytes) -> None:
+                    self.name = name
+                    self._raw = raw
+
+                def getvalue(self) -> bytes:
+                    return self._raw
+
+            uploaded_list = [_StagedFileAdapter(it["name"], it["data"]) for it in _du_staged]
             if not uploaded_list and not du_pasted.strip():
                 st.error("파일을 선택하거나 텍스트를 직접 입력하세요.")
             else:
@@ -5415,6 +5528,7 @@ with tab_db:
                             st.session_state["last_bulk_upload_errors"] = failed_msgs
                         else:
                             st.session_state.pop("last_bulk_upload_errors", None)
+                        st.session_state["tab5_du_staged_files"] = []
                         st.session_state["tab6_upload_form_ver"] = _up_ver + 1
                         st.rerun()
                     else:
@@ -5487,6 +5601,7 @@ with tab_db:
                             )
                         _set_upload_progress(100)
                         st.session_state["last_bulk_upload_notice"] = notice_msg
+                        st.session_state["tab5_du_staged_files"] = []
                         st.session_state["tab6_upload_form_ver"] = _up_ver + 1
                         st.rerun()
                 except BudgetHardCapError as exc:

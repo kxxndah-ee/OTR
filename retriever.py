@@ -940,193 +940,225 @@ def build_selective_context(
     analysis: QueryAnalysis,
     decrypted_archives: list[dict[str, Any]],
     compact_mode: bool = False,
+    search_scope: str = "전체 통합",
 ) -> RetrievedContextBundle:
     """
     2단계 Python/SQLite 선별 조회:
-    관련 공시 상위 5건(축소 시 3건) + 해당 기간 핵심 재무 + 관련 아카이브·참고자료 스니펫만 압축 추출합니다.
+    검색 범위(전체 통합 / 공시 / 업로드 자료 / 코멘트)에 따라 해당 DB 소스만 정확히 선별해 압축 추출합니다.
     """
-    disc_limit = 3 if compact_mode else 5
-    note_limit = 3 if compact_mode else 8
+    scope_norm = str(search_scope or "전체 통합").strip()
+    if scope_norm not in ("전체 통합", "공시", "업로드 자료", "코멘트"):
+        scope_norm = "전체 통합"
+
+    include_disclosures = scope_norm in ("전체 통합", "공시")
+    include_archives = scope_norm in ("전체 통합", "코멘트")
+    include_refs = scope_norm in ("전체 통합", "업로드 자료")
+
+    disc_limit = 3 if compact_mode else (8 if scope_norm == "공시" else 5)
+    note_limit = 3 if compact_mode else (10 if scope_norm == "공시" else 8)
     note_chars = 700 if compact_mode else 1500
-    arch_limit = 1 if compact_mode else 3
-    ref_limit = 2 if compact_mode else 4
-    snippet_chars = 400 if compact_mode else 850
+    arch_limit = 1 if compact_mode else (8 if scope_norm == "코멘트" else 3)
+    ref_limit = 2 if compact_mode else (8 if scope_norm == "업로드 자료" else 4)
+    snippet_chars = 400 if compact_mode else (1600 if scope_norm == "업로드 자료" else 850)
 
     # 1) 관련 공시 선별 (본문 체결계약명·사건명·정정관련 공시서류제출일까지 대조해 최신 [기재정정] 우선 채택)
-    raw_disclosures = db.get_disclosures_for_retrieval(
-        stock_code=stock_code,
-        keywords=analysis.keywords,
-        years=analysis.years,
-        limit=min(20, disc_limit * 4),
-    )
-    notes_by_rcept: dict[str, str] = {}
-    for rd in raw_disclosures:
-        rno = str(rd.get("rcept_no", ""))
-        if rno:
-            nlist = db.get_disclosure_notes_by_rcept(rno)
-            if nlist:
-                notes_by_rcept[rno] = str(nlist[0].get("content", ""))
-    disclosures = deduplicate_disclosures_prefer_latest(
-        raw_disclosures,
-        limit=disc_limit,
-        notes_by_rcept=notes_by_rcept,
-    )
-
-    # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별 (동일 계약/소송/보고서는 최신 기재정정 우선)
-    raw_notes_all = db.search_disclosure_notes_for_retrieval(
-        stock_code=stock_code,
-        keywords=analysis.keywords,
-        years=analysis.years,
-        limit=min(30, note_limit * 4),
-    )
-    raw_notes = deduplicate_notes_prefer_latest(raw_notes_all, limit=note_limit)
-    disclosure_notes: list[dict[str, Any]] = [
-        {
-            "rcept_no": n["rcept_no"],
-            "report_nm": n["report_nm"],
-            "rcept_dt": n["rcept_dt"],
-            "section_title": n["section_title"],
-            "snippet": _extract_relevant_snippet(n["content"], analysis.keywords, max_chars=note_chars),
-        }
-        for n in raw_notes
-    ]
-
-    # 2) 해당 기간 핵심 재무 선별 (연도 미지정 시 최근 3개년 또는 축소 모드 2개년)
-    cur_yr = datetime.now(KST).year
-    target_years = analysis.years if analysis.years else [
-        str(cur_yr - i) for i in range(3 if compact_mode else 4)
-    ]
-    financials = db.get_financials(stock_code=stock_code, years=target_years)
-    if not financials:
-        # 지정 연도 데이터가 없으면 DB에 있는 최신 재무 일부 조회
-        all_fin = db.get_financials(stock_code=stock_code)
-        financials = all_fin[: (16 if compact_mode else 28)]
-
-    # 3) 일치하는 기존 아카이브 스니펫 (공식 확정/고정 우선)
-    matched_arch = match_similar_archives(
-        query,
-        decrypted_archives,
-        issue_tag=issue_tag,
-        top_k=arch_limit,
-    )
-    archive_snippets = [
-        {
-            "id": m.item["id"],
-            "status": m.item["status"],
-            "updated_at": m.item["updated_at"][:10],
-            "issue_tag": m.item["issue_tag"],
-            "query": m.item["query"][:180],
-            "basic_comment": m.item["basic_comment"][:350],
-            "risk_comment": m.item["risk_comment"][:300],
-        }
-        for m in matched_arch
-    ]
-
-    # 4) 일치하는 업로드 참고자료 스니펫 (실제 배포·기준일 및 배포 매체 자동 판별 + 연도·최신순 우선 정렬)
-    docs = db.list_reference_docs(crypto, include_content=True)
-    scored_docs: list[tuple[float, str, dict[str, Any], str, str]] = []
-    target_years = set(analysis.years or [])
-    for doc in docs:
-        title_str = str(doc.get("title", ""))
-        fname_str = str(doc.get("filename", ""))
-        content_str = str(doc.get("content", ""))
-        text_low = (title_str + " " + content_str).lower()
-        hits = sum(1 for kw in analysis.keywords if kw and kw.lower() in text_low)
-        if hits <= 0:
-            continue
-        release_dt = extract_document_release_date(title_str, fname_str, content_str)
-        media_outlet = extract_document_media_outlet(title_str, fname_str)
-        score = float(hits)
-        if target_years and release_dt:
-            if release_dt[:4] in target_years:
-                score += 5.0
-            else:
-                score -= 1.5
-        sort_dt = release_dt or str(doc.get("uploaded_at", ""))[:10]
-        scored_docs.append((score, sort_dt, doc, release_dt, media_outlet))
-    scored_docs.sort(key=lambda tup: (tup[0], tup[1]), reverse=True)
-
-    reference_snippets: list[dict[str, Any]] = []
-    for _, _, doc, release_dt, media_outlet in scored_docs[:ref_limit]:
-        reference_snippets.append(
-            {
-                "title": doc["title"],
-                "doc_type": doc["doc_type"],
-                "release_date": release_dt,
-                "media_outlet": media_outlet,
-                "uploaded_at": doc["uploaded_at"][:10],
-                "snippet": _extract_relevant_snippet(
-                    doc.get("content", ""), analysis.keywords, max_chars=snippet_chars
-                ),
-            }
+    disclosures: list[dict[str, Any]] = []
+    disclosure_notes: list[dict[str, Any]] = []
+    financials: list[dict[str, Any]] = []
+    if include_disclosures:
+        raw_disclosures = db.get_disclosures_for_retrieval(
+            stock_code=stock_code,
+            keywords=analysis.keywords,
+            years=analysis.years,
+            limit=min(20, disc_limit * 4),
+        )
+        notes_by_rcept: dict[str, str] = {}
+        for rd in raw_disclosures:
+            rno = str(rd.get("rcept_no", ""))
+            if rno:
+                nlist = db.get_disclosure_notes_by_rcept(rno)
+                if nlist:
+                    notes_by_rcept[rno] = str(nlist[0].get("content", ""))
+        disclosures = deduplicate_disclosures_prefer_latest(
+            raw_disclosures,
+            limit=disc_limit,
+            notes_by_rcept=notes_by_rcept,
         )
 
-    # 5) 압축 컨텍스트 문자열 조립
-    lines: list[str] = [LATEST_CORRECTION_RULE, ""]
-    lines.append("### [선별 공시 자료 (동일 건 최신 기재정정 우선 · 상위 최대 5건)]")
-    if disclosures:
-        for i, d in enumerate(disclosures, start=1):
-            dt = d["rcept_dt"]
-            dt_fmt = f"{dt[:4]}-{dt[4:6]}-{dt[6:8]}" if len(dt) == 8 else dt
-            corr_tag = " [최신 기재정정 우선 적용]" if ("기재정정" in d["report_nm"] or "정정" in d["report_nm"]) else ""
-            summary_part = f" | 요약: {d['summary']}" if d.get("summary") else ""
-            lines.append(
-                f"{i}. [{dt_fmt}] {d['report_nm']}{corr_tag} (유형: {d['pblntf_ty']}, 접수번호: {d['rcept_no']}){summary_part} | DART: {d['dart_url']}"
+        # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별 (동일 계약/소송/보고서는 최신 기재정정 우선)
+        raw_notes_all = db.search_disclosure_notes_for_retrieval(
+            stock_code=stock_code,
+            keywords=analysis.keywords,
+            years=analysis.years,
+            limit=min(30, note_limit * 4),
+        )
+        raw_notes = deduplicate_notes_prefer_latest(raw_notes_all, limit=note_limit)
+        disclosure_notes = [
+            {
+                "rcept_no": n["rcept_no"],
+                "report_nm": n["report_nm"],
+                "rcept_dt": n["rcept_dt"],
+                "section_title": n["section_title"],
+                "snippet": _extract_relevant_snippet(n["content"], analysis.keywords, max_chars=note_chars),
+            }
+            for n in raw_notes
+        ]
+
+        # 2) 해당 기간 핵심 재무 선별 (연도 미지정 시 최근 3개년 또는 축소 모드 2개년)
+        cur_yr = datetime.now(KST).year
+        target_years_fin = analysis.years if analysis.years else [
+            str(cur_yr - i) for i in range(3 if compact_mode else 4)
+        ]
+        financials = db.get_financials(stock_code=stock_code, years=target_years_fin)
+        if not financials:
+            all_fin = db.get_financials(stock_code=stock_code)
+            financials = all_fin[: (16 if compact_mode else 28)]
+
+    # 3) 일치하는 기존 코멘트 스니펫 (공식 확정/고정 우선)
+    archive_snippets: list[dict[str, Any]] = []
+    if include_archives:
+        matched_arch = match_similar_archives(
+            query,
+            decrypted_archives,
+            issue_tag=issue_tag,
+            top_k=arch_limit,
+        )
+        archive_snippets = [
+            {
+                "id": m.item["id"],
+                "status": m.item["status"],
+                "updated_at": m.item["updated_at"][:10],
+                "issue_tag": m.item["issue_tag"],
+                "query": m.item["query"][:180],
+                "basic_comment": m.item["basic_comment"][:350],
+                "risk_comment": m.item["risk_comment"][:300],
+            }
+            for m in matched_arch
+        ]
+
+    # 4) 일치하는 업로드 참고자료 스니펫 (실제 배포·기준일 및 배포 매체 자동 판별 + 연도·최신순 우선 정렬)
+    reference_snippets: list[dict[str, Any]] = []
+    if include_refs:
+        docs = db.list_reference_docs(crypto, include_content=True)
+        scored_docs: list[tuple[float, str, dict[str, Any], str, str]] = []
+        target_years = set(analysis.years or [])
+        kw_pool = [kw for kw in (analysis.keywords or []) if kw]
+        if not kw_pool and query.strip():
+            kw_pool = [t.strip() for t in query.strip().split() if len(t.strip()) >= 2]
+        for doc in docs:
+            title_str = str(doc.get("title", ""))
+            fname_str = str(doc.get("filename", ""))
+            content_str = str(doc.get("content", ""))
+            saved_outlet = str(doc.get("media_outlet", "") or "").strip()
+            media_outlet = saved_outlet or extract_document_media_outlet(title_str, fname_str)
+            text_low = f"{title_str} {fname_str} {media_outlet} {content_str}".lower()
+            hits = sum(1 for kw in kw_pool if kw and kw.lower() in text_low)
+            if hits <= 0:
+                continue
+            release_dt = extract_document_release_date(title_str, fname_str, content_str)
+            score = float(hits)
+            if target_years and release_dt:
+                if release_dt[:4] in target_years:
+                    score += 5.0
+                else:
+                    score -= 1.5
+            sort_dt = release_dt or str(doc.get("uploaded_at", ""))[:10]
+            scored_docs.append((score, sort_dt, doc, release_dt, media_outlet))
+        scored_docs.sort(key=lambda tup: (tup[0], tup[1]), reverse=True)
+
+        for _, _, doc, release_dt, media_outlet in scored_docs[:ref_limit]:
+            reference_snippets.append(
+                {
+                    "title": doc["title"],
+                    "doc_type": doc["doc_type"],
+                    "release_date": release_dt,
+                    "media_outlet": media_outlet,
+                    "uploaded_at": doc["uploaded_at"][:10],
+                    "snippet": _extract_relevant_snippet(
+                        doc.get("content", ""), kw_pool, max_chars=snippet_chars
+                    ),
+                }
             )
-    else:
-        lines.append("- 관련 공시 데이터 없음")
 
-    lines.append("\n### [선별 사업보고서 본문·주석(Notes) 및 공시 원문 (최신 기재정정 우선)]")
-    if disclosure_notes:
-        for n in disclosure_notes:
-            ndt = n["rcept_dt"]
-            ndt_fmt = f"{ndt[:4]}-{ndt[4:6]}-{ndt[6:8]}" if len(ndt) == 8 else ndt
-            corr_n = " [최신 기재정정]" if ("기재정정" in n["report_nm"] or "정정" in n["report_nm"]) else ""
-            lines.append(f"- [{ndt_fmt} | {n['report_nm']}{corr_n} | {n['section_title']}]\n  {n['snippet']}")
-    else:
-        lines.append("- 저장된 주석 데이터 없음 (Data Upload 및 이슈 브리핑 탭에서 DART 동기화 시 자동 구축)")
+    # 5) 압축 컨텍스트 문자열 조립 (선택된 검색 대상 섹션만 포함)
+    lines: list[str] = []
+    if scope_norm != "전체 통합":
+        lines.append(
+            f"[검색 대상 제한: {scope_norm} 전용] "
+            f"반드시 아래 제공된 '{scope_norm}' 자료만 근거로 답변하세요. "
+            "범위 외 데이터(예: 업로드 자료 검색 시 공시·재무)를 추론하거나 섞어 답변하지 마세요."
+        )
+        lines.append("")
 
-    lines.append("\n### [선별 핵심 재무 데이터]")
-    if financials:
-        grouped: dict[str, list[str]] = {}
-        for f in financials:
-            label = f"{f['period_label']} ({f['fs_div']})"
-            grouped.setdefault(label, []).append(f"{f['account_nm']}: {f['amount_display']}")
-        for label, metrics in grouped.items():
-            lines.append(f"- {label} → " + ", ".join(metrics))
-    else:
-        lines.append("- 관련 재무 데이터 없음")
+    if include_disclosures:
+        lines.append(LATEST_CORRECTION_RULE)
+        lines.append("")
+        lines.append("### [선별 공시 자료 (동일 건 최신 기재정정 우선)]")
+        if disclosures:
+            for i, d in enumerate(disclosures, start=1):
+                dt = d["rcept_dt"]
+                dt_fmt = f"{dt[:4]}-{dt[4:6]}-{dt[6:8]}" if len(dt) == 8 else dt
+                corr_tag = " [최신 기재정정 우선 적용]" if ("기재정정" in d["report_nm"] or "정정" in d["report_nm"]) else ""
+                summary_part = f" | 요약: {d['summary']}" if d.get("summary") else ""
+                lines.append(
+                    f"{i}. [{dt_fmt}] {d['report_nm']}{corr_tag} (유형: {d['pblntf_ty']}, 접수번호: {d['rcept_no']}){summary_part} | DART: {d['dart_url']}"
+                )
+        else:
+            lines.append("- 관련 공시 데이터 없음")
 
-    lines.append("\n### [참고 가능한 기존 답변 아카이브]")
-    if archive_snippets:
-        for a in archive_snippets:
-            lines.append(
-                f"- [{a['status']} / {a['updated_at']} / {a['issue_tag']}] 질의: {a['query']}\n"
-                f"  · 기존 기본형: {a['basic_comment']}\n"
-                f"  · 기존 방어형: {a['risk_comment']}"
-            )
-    else:
-        lines.append("- 일치하는 기존 아카이브 없음")
+        lines.append("\n### [선별 사업보고서 본문·주석(Notes) 및 공시 원문 (최신 기재정정 우선)]")
+        if disclosure_notes:
+            for n in disclosure_notes:
+                ndt = n["rcept_dt"]
+                ndt_fmt = f"{ndt[:4]}-{ndt[4:6]}-{ndt[6:8]}" if len(ndt) == 8 else ndt
+                corr_n = " [최신 기재정정]" if ("기재정정" in n["report_nm"] or "정정" in n["report_nm"]) else ""
+                lines.append(f"- [{ndt_fmt} | {n['report_nm']}{corr_n} | {n['section_title']}]\n  {n['snippet']}")
+        else:
+            lines.append("- 저장된 주석 데이터 없음")
 
-    lines.append(
-        "\n### [참고 자료 발췌 (IR·보도자료·기존 Q&A)] "
-        "(주의: 자료의 시점은 반드시 '실제 배포·기준일'을 따르고, 과거 연도 보도자료를 현재 시점 팩트로 오인하지 마세요.)"
-    )
-    if reference_snippets:
-        for r in reference_snippets:
-            rel_dt = str(r.get("release_date") or "").strip()
-            outlet = str(r.get("media_outlet") or "").strip()
-            meta_parts: list[str] = [str(r["doc_type"])]
-            if rel_dt:
-                meta_parts.append(f"실제 배포·기준일: {rel_dt}")
-            if outlet:
-                meta_parts.append(f"배포 매체: {outlet}")
-            meta_parts.append(
-                f"DB 업로드: {r['uploaded_at']}" + ("" if rel_dt else " (문서 내 배포일 미표기)")
-            )
-            lines.append(f"- [{' | '.join(meta_parts)}] {r['title']}:\n  {r['snippet']}")
-    else:
-        lines.append("- 일치하는 업로드 참고자료 없음")
+        lines.append("\n### [선별 핵심 재무 데이터]")
+        if financials:
+            grouped: dict[str, list[str]] = {}
+            for f in financials:
+                label = f"{f['period_label']} ({f['fs_div']})"
+                grouped.setdefault(label, []).append(f"{f['account_nm']}: {f['amount_display']}")
+            for label, metrics in grouped.items():
+                lines.append(f"- {label} → " + ", ".join(metrics))
+        else:
+            lines.append("- 관련 재무 데이터 없음")
+
+    if include_archives:
+        lines.append("\n### [선별 코멘트 DB]")
+        if archive_snippets:
+            for a in archive_snippets:
+                lines.append(
+                    f"- [{a['status']} / {a['updated_at']} / {a['issue_tag']}] 질의: {a['query']}\n"
+                    f"  · 기존 기본형: {a['basic_comment']}\n"
+                    f"  · 기존 방어형: {a['risk_comment']}"
+                )
+        else:
+            lines.append("- 일치하는 코멘트 없음")
+
+    if include_refs:
+        lines.append(
+            "\n### [선별 업로드 자료 발췌 (보도자료·기획자료·IR·코멘트·기존 Q&A)] "
+            "(주의: 자료의 시점은 반드시 '실제 배포·기준일'을 따르고, 과거 연도 자료를 현재 시점 팩트로 오인하지 마세요.)"
+        )
+        if reference_snippets:
+            for r in reference_snippets:
+                rel_dt = str(r.get("release_date") or "").strip()
+                outlet = str(r.get("media_outlet") or "").strip()
+                meta_parts: list[str] = [str(r["doc_type"])]
+                if rel_dt:
+                    meta_parts.append(f"실제 배포·기준일: {rel_dt}")
+                if outlet:
+                    meta_parts.append(f"배포 매체: {outlet}")
+                meta_parts.append(
+                    f"DB 업로드: {r['uploaded_at']}" + ("" if rel_dt else " (문서 내 배포일 미표기)")
+                )
+                lines.append(f"- [{' | '.join(meta_parts)}] {r['title']}:\n  {r['snippet']}")
+        else:
+            lines.append("- 일치하는 업로드 자료 없음")
 
     formatted = "\n".join(lines)
     est_tokens = estimate_tokens(formatted) + estimate_tokens(query) + 1200  # 시스템 프롬프트 여유치 포함

@@ -97,7 +97,10 @@ if (
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
     _dart_client_mod = importlib.reload(_dart_client_mod)
-if not hasattr(_retriever_mod, "_parse_explicit_release_date_from_content"):
+if (
+    not hasattr(_retriever_mod, "_parse_explicit_release_date_from_content")
+    or "search_scope" not in _retriever_mod.build_selective_context.__code__.co_varnames
+):
     _retriever_mod = importlib.reload(_retriever_mod)
 if (
     not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE")
@@ -116,7 +119,7 @@ if (
     not hasattr(_ui_components_mod, "format_body_paragraphs")
     or not hasattr(_ui_components_mod, "_TOP_HEADER_BUDGET_ENABLED")
     or not hasattr(_ui_components_mod, "render_sticky_rich_editor")
-    or getattr(_ui_components_mod, "_STICKY_RICH_EDITOR_VERSION", 0) < 3
+    or getattr(_ui_components_mod, "_STICKY_RICH_EDITOR_VERSION", 0) < 4
 ):
     _ui_components_mod = importlib.reload(_ui_components_mod)
 
@@ -299,8 +302,8 @@ if db.get_setting("pricing_migrated_202612", "") != "1":
     if changed_any and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
 
-# 수동 수정되지 않은 기본 작성 가이드 4종(베테랑 기자 기준·쉬운 단문·사족/비유 배제·SEO·GEO) 1회 자동 갱신
-if db.get_setting("guides_v7_migrated_202612", "") != "1":
+# 수동 수정되지 않은 기본 작성 가이드 4종(리드문 1문장 + '코오롱글로벌은 OO일 ~했다/밝혔다' 2단 도입 구조 반영) 1회 자동 갱신
+if db.get_setting("guides_v8_migrated_202612", "") != "1":
     upgraded_g = db.upgrade_system_default_guidelines(
         crypto,
         {
@@ -310,9 +313,9 @@ if db.get_setting("guides_v7_migrated_202612", "") != "1":
             "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
         },
     )
-    db.set_setting("guides_v7_migrated_202612", "1")
+    db.set_setting("guides_v8_migrated_202612", "1")
     if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled("upgrade all 4 guides (no consecutive predicate repetition + veteran rigor)")
+        vault_sync.auto_push_if_enabled("upgrade press/pushback guides (1-sentence lead + Kolon Global straight opener)")
 
 # 2020년 IR 업로드 자료 유형을 'IR 자료'로 1회 자동 보정
 if db.get_setting("fix_2020_ir_doctype_20261214", "") != "1":
@@ -3713,6 +3716,18 @@ def _extract_keyword_snippet(text: str, keyword: str, radius: int = 180) -> str:
 
 
 with tab_search:
+    if st.session_state.get("tab5_db_scope") in ("사업보고서 본문·주석", "재무제표"):
+        st.session_state["tab5_db_scope"] = "공시"
+    elif st.session_state.get("tab5_db_scope") == "아카이브":
+        st.session_state["tab5_db_scope"] = "코멘트"
+
+    ds_scope = st.radio(
+        "검색 대상",
+        ["전체 통합", "공시", "업로드 자료", "코멘트"],
+        horizontal=True,
+        key="tab5_db_scope",
+    )
+
     with st.container(key="tab5_search_bar"):
         ds_in_col, ds_btn_col = st.columns([3.4, 1.2], vertical_alignment="center")
         with ds_in_col:
@@ -3735,24 +3750,16 @@ with tab_search:
         if not secrets.gemini_api_key:
             st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
         else:
-            def _set_search_progress(pct: int) -> None:
-                ds_btn_slot.button(
-                    f"검색중...({pct}%)",
-                    type="primary",
-                    use_container_width=True,
-                    disabled=True,
-                    key=f"tab5_ai_search_busy_{pct}",
-                )
-
             try:
-                _set_search_progress(20)
+                _render_busy_progress(ds_btn_slot, "검색", 0)
+                _render_busy_progress(ds_btn_slot, "검색", 20)
                 ds_analysis, ds_flash_cost = pr_engine.analyze_query_with_flash(
                     query=ds_raw_input.strip(),
                     issue_tag="기타",
                     tone="중립",
                     actor_role=current_role,
                 )
-                _set_search_progress(55)
+                _render_busy_progress(ds_btn_slot, "검색", 55)
                 ds_ctx = build_selective_context(
                     db,
                     crypto,
@@ -3762,16 +3769,17 @@ with tab_search:
                     analysis=ds_analysis,
                     decrypted_archives=get_session_decrypted_archives(),
                     compact_mode=False,
+                    search_scope=ds_scope,
                 )
-                _set_search_progress(75)
+                _render_busy_progress(ds_btn_slot, "검색", 75)
                 ds_ans, ds_pro_meta = pr_engine.answer_db_natural_query(
                     question=ds_raw_input.strip(),
                     context_bundle=ds_ctx,
                     actor_role=current_role,
                 )
                 sync_usage_to_vault_silently("record db_natural_search api usage")
-                _set_search_progress(100)
-                # 공시·주석 접수번호 기반 DART 원문 URL 매핑(출처 버튼 바로가기 보장)
+                _render_busy_progress(ds_btn_slot, "검색", 100)
+                # 공시·주석 접수번호 기반 DART 원문 URL 매핑(공시 포함 범위일 때만)
                 src_url_pairs: list[tuple[str, str]] = []
                 for d_item in ds_ctx.disclosures:
                     if d_item.get("dart_url"):
@@ -3788,6 +3796,7 @@ with tab_search:
 
                 st.session_state["tab5_last_ai_answer"] = {
                     "question": ds_raw_input.strip(),
+                    "scope": ds_scope,
                     "keywords": ds_analysis.keywords,
                     "years": ds_analysis.years,
                     "result": ds_ans,
@@ -3859,7 +3868,11 @@ with tab_search:
         return rendered.replace("\n", "<br>")
 
     last_ds_ai = st.session_state.get("tab5_last_ai_answer")
-    if last_ds_ai and last_ds_ai.get("question") == ds_raw_input.strip():
+    if (
+        last_ds_ai
+        and last_ds_ai.get("question") == ds_raw_input.strip()
+        and last_ds_ai.get("scope", "전체 통합") == ds_scope
+    ):
         ai_res = last_ds_ai["result"]
         ai_meta = last_ds_ai["meta"]
         ai_cnts = last_ds_ai.get("counts", {})
@@ -3873,11 +3886,21 @@ with tab_search:
             src_pairs,
             append_default_if_none=True,
         )
-        sub_txt = (
-            f"근거 선별: 공시 {ai_cnts.get('disclosures', 0)} · 본문/주석 {ai_cnts.get('notes', 0)} · "
-            f"재무 {ai_cnts.get('financials', 0)} · 업로드자료 {ai_cnts.get('refs', 0)} · "
-            f"아카이브 {ai_cnts.get('archives', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
-        )
+        if ds_scope == "업로드 자료":
+            sub_txt = f"검색 대상: 업로드 자료 · 선별 자료 {ai_cnts.get('refs', 0)}건 | 추정 비용 ${tot_ai_cost:.4f}"
+        elif ds_scope == "공시":
+            sub_txt = (
+                f"검색 대상: 공시 · 공시 {ai_cnts.get('disclosures', 0)} · "
+                f"본문/주석 {ai_cnts.get('notes', 0)} · 재무 {ai_cnts.get('financials', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
+            )
+        elif ds_scope == "코멘트":
+            sub_txt = f"검색 대상: 코멘트 · 선별 코멘트 {ai_cnts.get('archives', 0)}건 | 추정 비용 ${tot_ai_cost:.4f}"
+        else:
+            sub_txt = (
+                f"근거 선별: 공시 {ai_cnts.get('disclosures', 0)} · 본문/주석 {ai_cnts.get('notes', 0)} · "
+                f"재무 {ai_cnts.get('financials', 0)} · 업로드자료 {ai_cnts.get('refs', 0)} · "
+                f"코멘트 {ai_cnts.get('archives', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
+            )
         st.markdown(
             f"""
             <div class="otr-card otr-card-basic">
@@ -3911,25 +3934,17 @@ with tab_search:
                     st.warning(ai_res["missing_note"])
 
     # 자연어 문장 입력 시에는 자동으로 추출된 핵심 키워드로 하단 DB 필터링에도 연동
-    if last_ds_ai and last_ds_ai.get("question") == ds_raw_input.strip() and last_ds_ai.get("keywords"):
+    if (
+        last_ds_ai
+        and last_ds_ai.get("question") == ds_raw_input.strip()
+        and last_ds_ai.get("keywords")
+    ):
         ds_kw = " ".join(last_ds_ai["keywords"][:4])
     elif len(ds_raw_input.strip().split()) >= 3:
         _local_ds = local_analyze_query(ds_raw_input.strip(), "기타", "중립")
         ds_kw = " ".join(_local_ds.keywords[:4]) if _local_ds.keywords else ds_raw_input.strip()
     else:
         ds_kw = ds_raw_input.strip()
-
-    if st.session_state.get("tab5_db_scope") in ("사업보고서 본문·주석", "재무제표"):
-        st.session_state["tab5_db_scope"] = "공시"
-    elif st.session_state.get("tab5_db_scope") == "아카이브":
-        st.session_state["tab5_db_scope"] = "코멘트"
-
-    ds_scope = st.radio(
-        "검색 대상",
-        ["전체 통합", "공시", "업로드 자료", "코멘트"],
-        horizontal=True,
-        key="tab5_db_scope",
-    )
 
     cnt_disc_all = db.count_disclosures(stock_code)
     cnt_notes_all = db.count_disclosure_notes(stock_code)

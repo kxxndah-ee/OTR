@@ -317,9 +317,9 @@ def format_body_paragraphs(text: str) -> str:
         sentences = [s.strip() for s in re.split(r'(?<=[다요죠][\."”])\s+|(?<=[다요죠]\.)\s+', norm) if s.strip()]
         if len(sentences) >= 4:
             paras: list[str] = []
-            # 첫 문장은 리드문으로 1~2문장 배치, 이후 2~3문장씩 묶어 가독성 확보
-            paras.append(" ".join(sentences[:2]))
-            idx = 2
+            # 첫 문장은 전체 요약 리드문(단독 1문장)으로 배치, 이후 2문장씩 묶어 가독성 확보
+            paras.append(sentences[0])
+            idx = 1
             while idx < len(sentences):
                 chunk = sentences[idx : idx + 2]
                 paras.append(" ".join(chunk))
@@ -494,8 +494,8 @@ _STICKY_RICH_EDITOR_CSS = """
     max-height: max(220px, calc(100vh - 20.5rem));
     overflow-y: auto;
     padding: 8px 10px;
-    font-size: 0.88rem;
-    line-height: 1.55;
+    font-size: 0.88rem !important;
+    line-height: 1.55 !important;
     color: #1E293B;
     outline: none;
     word-break: break-word;
@@ -505,14 +505,19 @@ _STICKY_RICH_EDITOR_CSS = """
 }
 
 .otr-se-editor div,
-.otr-se-editor p {
+.otr-se-editor p,
+.otr-se-editor span {
     margin: 0;
     padding: 0;
+    font-size: 0.88rem !important;
+    line-height: 1.55 !important;
 }
 
 .otr-se-editor b,
 .otr-se-editor strong {
     font-weight: 700 !important;
+    font-size: 0.88rem !important;
+    line-height: 1.55 !important;
     color: #0F172A;
 }
 
@@ -520,6 +525,8 @@ _STICKY_RICH_EDITOR_CSS = """
 .otr-se-editor strike,
 .otr-se-editor del {
     text-decoration: line-through !important;
+    font-size: 0.88rem !important;
+    line-height: 1.55 !important;
     color: #64748B;
 }
 
@@ -528,6 +535,8 @@ _STICKY_RICH_EDITOR_CSS = """
     padding: 0 0 0 1.35rem !important;
     list-style-type: disc !important;
     list-style-position: outside !important;
+    font-size: 0.88rem !important;
+    line-height: 1.55 !important;
 }
 
 .otr-se-editor li {
@@ -535,6 +544,8 @@ _STICKY_RICH_EDITOR_CSS = """
     list-style-type: disc !important;
     margin: 0.08rem 0 !important;
     padding: 0 !important;
+    font-size: 0.88rem !important;
+    line-height: 1.55 !important;
 }
 
 .otr-se-toolbar {
@@ -1135,7 +1146,7 @@ export default function(component) {
 }
 """
 
-_STICKY_RICH_EDITOR_VERSION = 3
+_STICKY_RICH_EDITOR_VERSION = 4
 _STICKY_RICH_EDITOR_COMPONENT = None
 
 
@@ -1144,7 +1155,7 @@ def _get_sticky_rich_editor_component():
     global _STICKY_RICH_EDITOR_COMPONENT
     if _STICKY_RICH_EDITOR_COMPONENT is None and hasattr(st.components, "v2"):
         _STICKY_RICH_EDITOR_COMPONENT = st.components.v2.component(
-            "otr_sticky_rich_editor_v3",
+            "otr_sticky_rich_editor_v4",
             html=_STICKY_RICH_EDITOR_HTML,
             css=_STICKY_RICH_EDITOR_CSS,
             js=_STICKY_RICH_EDITOR_JS,

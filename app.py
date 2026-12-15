@@ -84,7 +84,7 @@ if not hasattr(_auth_mod, "_REAUTH_MINIMAL_UI"):
     _auth_mod = importlib.reload(_auth_mod)
 if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
-if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon" or not hasattr(_config_mod, "DEFAULT_GUIDE_QA"):
+if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon" or not hasattr(_config_mod, "DEFAULT_GUIDE_QA") or not hasattr(_config_mod, "DEFAULT_GUIDE_FEATURE_ARTICLE"):
     _config_mod = importlib.reload(_config_mod)
 if (
     not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines")
@@ -109,6 +109,7 @@ if (
     or "verification_and_additions" not in _ai_engine_mod.PressReleaseSchema.model_fields
     or "reporter_reporting_gaps" not in _ai_engine_mod.PressReleaseSchema.model_fields
     or not hasattr(_ai_engine_mod.PREngine, "propose_pushback_items")
+    or "article_type" not in _ai_engine_mod.PREngine.generate_press_release.__code__.co_varnames
 ):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
 if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
@@ -139,6 +140,7 @@ from config import (
     DEFAULT_COMPANY_NAME,
     DEFAULT_FLASH_MODEL,
     DEFAULT_GUIDE_COMMENT,
+    DEFAULT_GUIDE_FEATURE_ARTICLE,
     DEFAULT_GUIDE_PRESS_RELEASE,
     DEFAULT_GUIDE_PUSHBACK,
     DEFAULT_GUIDE_QA,
@@ -302,20 +304,21 @@ if db.get_setting("pricing_migrated_202612", "") != "1":
     if changed_any and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
 
-# 수동 수정되지 않은 기본 작성 가이드 4종(리드문 '코오롱글로벌(사장 정항기)' 1줄 요약 + 2문단 중복 금지) 1회 자동 갱신
-if db.get_setting("guides_v9_migrated_202612", "") != "1":
+# 수동 수정되지 않은 기본 작성 가이드 5종(코멘트·Q&A·보도자료·기획기사·밀어내기) 1회 자동 갱신
+if db.get_setting("guides_v10_migrated_202612", "") != "1":
     upgraded_g = db.upgrade_system_default_guidelines(
         crypto,
         {
             "guide_comment": DEFAULT_GUIDE_COMMENT,
             "guide_qa": DEFAULT_GUIDE_QA,
             "guide_press_release": DEFAULT_GUIDE_PRESS_RELEASE,
+            "guide_feature_article": DEFAULT_GUIDE_FEATURE_ARTICLE,
             "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
         },
     )
-    db.set_setting("guides_v9_migrated_202612", "1")
+    db.set_setting("guides_v10_migrated_202612", "1")
     if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled("upgrade press/pushback guides (lead CEO notation + no lead/body repetition)")
+        vault_sync.auto_push_if_enabled("add feature article guide & upgrade all 5 default writing guides")
 
 # 2020년 IR 업로드 자료 유형을 'IR 자료'로 1회 자동 보정
 if db.get_setting("fix_2020_ir_doctype_20261214", "") != "1":
@@ -1764,8 +1767,8 @@ if st.session_state.get("show_admin_panel", False):
                 sync_vault_after_mutation("update guidelines")
                 st.success("홍보 가이드라인이 암호화 저장되었습니다.")
 
-        # (A-2) 작성 가이드 편집 (코멘트 · Q&A · 보도자료 · 밀어내기)
-        with st.expander("작성 가이드 편집 (코멘트 · Q&A · 보도자료 · 밀어내기)", expanded=False):
+        # (A-2) 작성 가이드 편집 (코멘트 · Q&A · 보도자료 · 기획기사 · 밀어내기)
+        with st.expander("작성 가이드 편집 (코멘트 · Q&A · 보도자료 · 기획기사 · 밀어내기)", expanded=False):
             gl_w = db.get_guidelines(crypto)
             with st.form("admin_writing_guides_form"):
                 g_comm = st.text_area(
@@ -1781,6 +1784,11 @@ if st.session_state.get("show_admin_panel", False):
                 g_pr = st.text_area(
                     "보도자료 작성 가이드 (포털 SEO · GEO AI 최적화 · 언론 교열 포함)",
                     value=gl_w.get("guide_press_release", DEFAULT_GUIDE_PRESS_RELEASE),
+                    height="content",
+                )
+                g_fa = st.text_area(
+                    "기획기사(기획자료) 작성 가이드 (심층 기획 · 포털 SEO · GEO · 언론 교열 포함)",
+                    value=gl_w.get("guide_feature_article", DEFAULT_GUIDE_FEATURE_ARTICLE),
                     height="content",
                 )
                 g_pb = st.text_area(
@@ -1801,6 +1809,7 @@ if st.session_state.get("show_admin_panel", False):
                         "guide_comment": g_comm.strip(),
                         "guide_qa": g_qa.strip(),
                         "guide_press_release": g_pr.strip(),
+                        "guide_feature_article": g_fa.strip(),
                         "guide_pushback": g_pb.strip(),
                     },
                     updated_by="admin",
@@ -1809,10 +1818,10 @@ if st.session_state.get("show_admin_panel", False):
                     event_type="WRITING_GUIDES_UPDATED",
                     actor_role="admin",
                     success=True,
-                    detail="관리자가 코멘트·Q&A·보도자료·밀어내기 작성 가이드 수정 및 암호화 저장",
+                    detail="관리자가 코멘트·Q&A·보도자료·기획기사·밀어내기 작성 가이드 수정 및 암호화 저장",
                 )
                 sync_vault_after_mutation("update writing guides")
-                st.success("작성 가이드 4종이 암호화 저장되었습니다. 다음 생성부터 즉시 적용됩니다.")
+                st.success("작성 가이드 5종이 암호화 저장되었습니다. 다음 생성부터 즉시 적용됩니다.")
             elif wg_reset:
                 db.save_guidelines(
                     crypto,
@@ -1820,12 +1829,13 @@ if st.session_state.get("show_admin_panel", False):
                         "guide_comment": DEFAULT_GUIDE_COMMENT,
                         "guide_qa": DEFAULT_GUIDE_QA,
                         "guide_press_release": DEFAULT_GUIDE_PRESS_RELEASE,
+                        "guide_feature_article": DEFAULT_GUIDE_FEATURE_ARTICLE,
                         "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
                     },
                     updated_by="admin",
                 )
                 sync_vault_after_mutation("reset writing guides to defaults")
-                st.info("기본 작성 가이드 4종으로 복원되었습니다.")
+                st.info("기본 작성 가이드 5종으로 복원되었습니다.")
                 st.rerun()
 
         # (B) 대상 기업 · 모델 · 단가 · $9.50 하드캡 제어
@@ -2194,7 +2204,7 @@ render_floating_sticky_notes()
 tab_comment, tab_press, tab_pushback, tab_factcheck, tab_search, tab_db, tab_kgc, tab_industry, tab_memo = st.tabs(
     [
         "1. 코멘트",
-        "2. 보도자료",
+        "2. 기사작성",
         "3. 밀어내기",
         "4. 팩트체크",
         "5. 데이터 검색",
@@ -2763,7 +2773,7 @@ with tab_comment:
     comment_history_items = [
         it
         for it in get_session_decrypted_archives()
-        if not str(it.get("query", "")).startswith(("[팩트체크]", "[보도자료]", "[밀어내기:"))
+        if not str(it.get("query", "")).startswith(("[팩트체크]", "[보도자료]", "[기획자료]", "[밀어내기:"))
     ]
     render_accumulated_history_table(
         comment_history_items,
@@ -2775,11 +2785,19 @@ with tab_comment:
 
 
 # ======================================================================
-# [탭 2] 보도자료
+# [탭 2] 기사작성 (보도자료 · 기획자료)
 # ======================================================================
 with tab_press:
     if budget_status.is_hard_capped:
-        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 보도자료 생성이 잠금되었습니다.")
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 기사 작성이 잠금되었습니다.")
+
+    pr_article_mode = st.radio(
+        "기사 유형",
+        ["보도자료", "기획자료"],
+        horizontal=True,
+        key="pr_article_mode",
+        label_visibility="collapsed",
+    )
 
     recent_discs_for_pr, _ = db.search_disclosures(stock_code=stock_code, page=1, page_size=15)
     disc_options = ["(공시 미선택 — 아래 입력 내용 중심으로 작성)"] + [
@@ -2948,7 +2966,9 @@ with tab_press:
                 if pr_files_block:
                     pr_topic_parts.append(pr_files_block)
                 combined_pr_topic = "\n\n".join(pr_topic_parts)
-                pr_display_title = pr_topic.strip() or (", ".join(pr_file_labels) if pr_file_labels else "첨부파일 기반 보도자료")
+                pr_display_title = pr_topic.strip() or (
+                    ", ".join(pr_file_labels) if pr_file_labels else f"첨부파일 기반 {pr_article_mode}"
+                )
 
                 plan = local_analyze_query(f"{combined_pr_topic[:2500]} {pr_points}", "수주", "긍정")
                 ctx = build_selective_context(
@@ -2973,12 +2993,16 @@ with tab_press:
                     embargo_note="",
                     context_bundle=ctx,
                     guidelines=guidelines,
+                    article_type=pr_article_mode,
                     actor_role=current_role,
                 )
                 _render_busy_progress(pr_btn_slot, "작성", 100)
-                sync_usage_to_vault_silently("record press_release api usage")
+                sync_usage_to_vault_silently(
+                    "record feature_article api usage" if pr_article_mode == "기획자료" else "record press_release api usage"
+                )
                 st.session_state["last_press_release"] = {
                     "topic": pr_display_title[:200],
+                    "article_type": pr_article_mode,
                     "result": pr_res,
                     "meta": pr_meta,
                 }
@@ -2986,14 +3010,15 @@ with tab_press:
             except BudgetHardCapError as exc:
                 st.error(str(exc))
             except Exception as exc:
-                st.error(f"보도자료 생성 오류: {exc}")
+                st.error(f"{pr_article_mode} 생성 오류: {exc}")
 
     last_pr = st.session_state.get("last_press_release")
     if last_pr:
         pr_res = last_pr["result"]
         pr_meta = last_pr["meta"]
+        pr_mode_label = str(last_pr.get("article_type") or "보도자료")
         st.divider()
-        st.markdown("### 생성된 보도자료")
+        st.markdown(f"### 생성된 {pr_mode_label}")
         st.caption(
             f"모델: `{pr_meta.get('model_id')}` · 입력 {pr_meta.get('input_tokens', 0):,} / "
             f"출력 {pr_meta.get('output_tokens', 0):,} 토큰 · 추정 비용 ${pr_meta.get('cost_usd', 0.0):.4f}"
@@ -3012,11 +3037,11 @@ with tab_press:
             copy_key="pr_headlines",
         )
         render_comment_card(
-            title="2. 보도자료 본문 완성본",
-            subtitle="언론 배포용 초안",
+            title=f"2. {pr_mode_label} 본문 완성본",
+            subtitle="기획기사 배포·제안용 초안" if pr_mode_label == "기획자료" else "언론 배포용 초안",
             body=pr_res.get("body", ""),
             variant="basic",
-            copy_label="보도자료 본문 전체 복사",
+            copy_label=f"{pr_mode_label} 본문 전체 복사",
             copy_key="pr_body",
         )
         verify_md = format_checkpoints_text(pr_res.get("verification_and_additions", []))
@@ -3054,7 +3079,7 @@ with tab_press:
             combined_pr_chk = "\n\n".join(chk_parts)
             new_aid = db.add_qa_archive(
                 crypto,
-                query=f"[보도자료] {last_pr['topic']}",
+                query=f"[{pr_mode_label}] {last_pr['topic']}",
                 issue_tag="수주" if "수주" in last_pr["topic"] else "기타",
                 tone="긍정",
                 status="검토 초안",
@@ -3064,7 +3089,7 @@ with tab_press:
                 checkpoints=combined_pr_chk,
                 citations=cite_md,
                 followup_qa=reporter_gaps_md,
-                memo="보도자료 메뉴에서 저장",
+                memo=f"기사작성({pr_mode_label}) 메뉴에서 저장",
                 author_role=current_role,
             )
             sync_vault_after_mutation(f"save press release #{new_aid}")

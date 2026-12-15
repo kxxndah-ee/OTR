@@ -46,7 +46,7 @@ def main() -> None:
         tab_labels = [t.label for t in at.tabs]
         expected_main = [
             "1. 코멘트",
-            "2. 보도자료",
+            "2. 기사작성",
             "3. 밀어내기",
             "4. 팩트체크",
             "5. 데이터 검색",

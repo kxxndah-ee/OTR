@@ -20,6 +20,7 @@ from config import (
     DEFAULT_COMPANY_NAME,
     DEFAULT_FLASH_MODEL,
     DEFAULT_GUIDE_COMMENT,
+    DEFAULT_GUIDE_FEATURE_ARTICLE,
     DEFAULT_GUIDE_PRESS_RELEASE,
     DEFAULT_GUIDE_PUSHBACK,
     DEFAULT_GUIDE_QA,
@@ -742,32 +743,66 @@ class PREngine:
         embargo_note: str,
         context_bundle: RetrievedContextBundle,
         guidelines: dict[str, str],
+        article_type: str = "보도자료",
         actor_role: str = "member",
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """공시·재무·업로드 자료 팩트에 기반한 완성형 보도자료를 Pro 모델로 작성합니다."""
+        """공시·재무·업로드 자료 팩트에 기반한 완성형 보도자료 또는 기획기사(기획자료)를 Pro 모델로 작성합니다."""
         self.cost_tracker.assert_within_budget()
         _, pro_model = self.get_models()
         company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
         stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
 
-        press_guide = (guidelines.get("guide_press_release") or "").strip() or DEFAULT_GUIDE_PRESS_RELEASE
+        is_feature = str(article_type or "보도자료").strip() == "기획자료"
+        if is_feature:
+            active_guide = (
+                (guidelines.get("guide_feature_article") or "").strip() or DEFAULT_GUIDE_FEATURE_ARTICLE
+            )
+            doc_role_desc = (
+                "포털 뉴스 SEO(네이버·다음 상위 랭킹 및 기획 클러스터링 최적화) 및 GEO(생성형 AI 검색 최적화) 기반의 "
+                "심층 기획기사(기획자료) 패키지를 JSON으로 작성하세요. "
+                "단순 단신 보도자료가 아니라, 산업 트렌드·차별화 전략·현장 적용 사례·중장기 비전을 "
+                "굵은 소제목 2~3개와 1,000~1,600자 호흡의 객관적 기획기사 톤으로 깊이 있게 구성하세요."
+            )
+            guide_section_title = "[기획기사(기획자료) 작성 가이드 (포털 SEO + GEO AI 최적화 + 언론 교열)]"
+            structure_hint = (
+                f'전체 요약 1줄 리드문 / 리드문과 중복 없는 "{company_name}은 OO일 ~했다/밝혔다" 본문 1(기획 배경) / '
+                "**굵은 소제목 1** / 본문 2(핵심 전략·차별화 기술·실적) / **굵은 소제목 2** / "
+                "본문 3(현장 사례·확장성·생태계) / 임원·관계자 코멘트 및 향후 비전"
+            )
+            req_header = "[기획기사(기획자료) 작성 요청]"
+            task_type_key = "feature_article"
+        else:
+            active_guide = (
+                (guidelines.get("guide_press_release") or "").strip() or DEFAULT_GUIDE_PRESS_RELEASE
+            )
+            doc_role_desc = (
+                "원시 초안과 DB 근거에서 핵심 팩트를 추출·재구성하여, 법적 리스크 없이 포털 뉴스 검색 상위 노출·지면 게재율과 "
+                "생성형 AI(ChatGPT·Gemini·Perplexity·네이버 AI 브리핑) 브랜드 지배력을 동시에 극대화하는 "
+                "역피라미드형 표준 보도자료 패키지를 JSON으로 작성하세요."
+            )
+            guide_section_title = "[보도자료 작성 가이드 (포털 SEO + GEO AI 최적화 + 언론 교열)]"
+            structure_hint = (
+                f'전체 요약 1줄 리드문 / 리드문과 중복 없는 "{company_name}은 OO일 ~했다/밝혔다" 본문 1 / '
+                "**굵은 소제목** / 본문 2 / 본문 3 / 임원·관계자 코멘트 / 향후 계획"
+            )
+            req_header = "[보도자료 작성 요청]"
+            task_type_key = "press_release"
+
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
 당신은 국내 10대 그룹 대기업 홍보실(PR팀)에서 15년 이상 근무한 {company_name}(종목코드 {stock_code})의 수석 언론홍보 전문가이자
 포털 뉴스 SEO(네이버·다음 상위 랭킹 및 클러스터링 대표 기사 최적화) 및 GEO(생성형 AI 검색 최적화) 브랜드 전략가입니다.
-원시 초안과 DB 근거에서 핵심 팩트를 추출·재구성하여, 법적 리스크 없이 포털 뉴스 검색 상위 노출·지면 게재율과
-생성형 AI(ChatGPT·Gemini·Perplexity·네이버 AI 브리핑) 브랜드 지배력을 동시에 극대화하는
-역피라미드형 표준 보도자료 패키지를 JSON으로 작성하세요.
+{doc_role_desc}
 배포일시, 지역 바이라인(서울=연합뉴스 등), 홍보실 문의처, 이모지·이모티콘은 일체 작성하지 마세요.
 {VETERAN_JOURNALIST_STYLE_RULE}
 [직접 입력 초안 텍스트]와 [첨부파일 원문]이 함께 제공되면 두 자료의 핵심 팩트·수치·방향을 빠짐없이 모두 종합 반영하세요.
 본문(`body`) 도입부 필수 규칙: (1) 1문단(리드문)은 반드시 전체 내용을 한 줄(100자 이내)로 압축 요약한 단독 1문장으로 시작하고, 리드문에만 "{company_name}(사장 정항기)"으로 표기하세요(2문단 이후 본문에는 '(사장 정항기)'·'㈜' 표기 금지, '{company_name}'로만 통일). (2) 바로 다음 2문단(본문 1)은 반드시 "{company_name}은 OO일(초안에 날짜 없으면 [일자]) ~했다/~밝혔다" 구조로 시작하되, 1문단 리드문에 사용한 핵심 단어·구절·표현을 2문단 첫 문장에서 그대로 반복(동어반복)하지 말고 리드문은 전체 요약, 2문단은 일자·대상·구체적 사실 중심으로 어휘를 명확히 차별화하세요.
-본문(`body`)은 반드시 문단별(전체 요약 1줄 리드문 / 리드문과 중복 없는 "{company_name}은 OO일 ~했다/밝혔다" 본문 1 / **굵은 소제목** / 본문 2 / 본문 3 / 임원·관계자 코멘트 / 향후 계획)로 빈 줄(\n\n)을 넣어 한 덩어리로 붙지 않게 명확히 구분하세요.
+본문(`body`)은 반드시 문단별({structure_hint})로 빈 줄(\n\n)을 넣어 한 덩어리로 붙지 않게 명확히 구분하세요.
 작성 후에는 초안·첨부파일·DB를 대조해 실제로 빠진 필수 팩트(`[누락 팩트]`), 유관부서·발주처와 배포 전 확인해야 할 사항(`[내부·외부 확인]`), 기사 채택률·포털·GEO 노출을 높이기 위해 보강하면 좋은 요소(`[완성도·노출 보강]`)를 `verification_and_additions`에 3~6개 구체적으로 도출하세요.
 또한 **실제 경제지·산업부 출입기자 및 데스크 시점**으로 초안을 냉정하게 검토해, 기사화·팩트 검증을 위해 전화로 추가 취재할 수밖에 없는 공백(전년·경쟁사 비교 수치, MOU 본계약 전환 일정·구속력, 매출 인식 시점, 적용 현장 규모, 비용·리스크 등) 3~5건을 `reporter_reporting_gaps`에 정리하고 각 항목마다 `본문 선반영` vs `문의 시 구두/백그라운드 선 긋기` 가이드를 제시하세요.
 
-[보도자료 작성 가이드 (포털 SEO + GEO AI 최적화 + 언론 교열)]
-{press_guide}
+{guide_section_title}
+{active_guide}
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -778,7 +813,8 @@ class PREngine:
 {guidelines.get('response_stance', '')}
 """
         user_prompt = (
-            f"[보도자료 작성 요청]\n"
+            f"{req_header}\n"
+            f"- 작성 유형: {article_type}\n"
             f"- 분류: {category}\n"
             f"- 핵심 주제/팩트:\n\"\"\"\n{topic}\n\"\"\"\n"
             f"- 사용자 지정 작성 가이드/강조 지시 (최우선 반영):\n\"\"\"\n{key_points or '(없음)'}\n\"\"\"\n"
@@ -798,7 +834,7 @@ class PREngine:
             provider=resp.provider,
             model_tier="pro",
             model_id=resp.model_id,
-            task_type="press_release",
+            task_type=task_type_key,
             input_tokens=resp.input_tokens,
             output_tokens=resp.output_tokens,
             actor_role=actor_role,

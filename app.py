@@ -2407,9 +2407,21 @@ with tab_comment:
         c_tone, c_tag = st.columns(2)
         with c_tone:
             _t1_tone_idx = TONE_OPTIONS.index("부정") if "부정" in TONE_OPTIONS else 0
-            selected_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=_t1_tone_idx, key="tab1_tone")
+            selected_tone = st.selectbox(
+                "기사 성향",
+                TONE_OPTIONS,
+                index=_t1_tone_idx,
+                key="tab1_tone",
+                label_visibility="collapsed",
+            )
         with c_tag:
-            selected_tag = st.selectbox("이슈 태그", ISSUE_TAGS, index=0, key="tab1_tag")
+            selected_tag = st.selectbox(
+                "이슈 태그",
+                ISSUE_TAGS,
+                index=0,
+                key="tab1_tag",
+                label_visibility="collapsed",
+            )
 
         tab1_extra_ref_parts: list[str] = []
         tab1_ref_labels: list[str] = []
@@ -2972,9 +2984,21 @@ with tab_comment:
         ov_c1, ov_c2 = st.columns(2)
         with ov_c1:
             _ov_default_tone_idx = TONE_OPTIONS.index("부정") if "부정" in TONE_OPTIONS else 0
-            ov_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=_ov_default_tone_idx, key="ov_tone")
+            ov_tone = st.selectbox(
+                "기사 성향",
+                TONE_OPTIONS,
+                index=_ov_default_tone_idx,
+                key="ov_tone",
+                label_visibility="collapsed",
+            )
         with ov_c2:
-            ov_tag = st.selectbox("이슈 태그", ISSUE_TAGS, index=0, key="ov_tag")
+            ov_tag = st.selectbox(
+                "이슈 태그",
+                ISSUE_TAGS,
+                index=0,
+                key="ov_tag",
+                label_visibility="collapsed",
+            )
 
         if ov_run_clicked:
             if not secrets.gemini_api_key:
@@ -5336,9 +5360,19 @@ with tab_db:
         with st.container(border=True):
             du_c1, du_c2 = st.columns([2, 1])
             with du_c1:
-                du_title = st.text_input("제목", key=f"tab6_du_title_{_up_ver}")
+                du_title = st.text_input(
+                    "제목",
+                    placeholder="제목",
+                    key=f"tab6_du_title_{_up_ver}",
+                    label_visibility="collapsed",
+                )
             with du_c2:
-                du_type = st.selectbox("유형", upload_doc_types, key=f"tab6_du_type_{_up_ver}")
+                du_type = st.selectbox(
+                    "유형",
+                    upload_doc_types,
+                    key=f"tab6_du_type_{_up_ver}",
+                    label_visibility="collapsed",
+                )
 
             if _du_staged:
                 with st.container(key="tab5_du_file_bar"):
@@ -5413,7 +5447,13 @@ with tab_db:
                 st.session_state["tab5_du_rep_nonce"] = _du_rep_nonce + 1
                 st.rerun()
 
-            du_pasted = st.text_area("내용(파일 미첨부시)", height="content", key=f"tab6_du_pasted_{_up_ver}")
+            du_pasted = st.text_area(
+                "내용",
+                placeholder="내용",
+                height="content",
+                key=f"tab6_du_pasted_{_up_ver}",
+                label_visibility="collapsed",
+            )
             du_auto_brief = st.checkbox(
                 "예상 Q&A 작성 (단일 파일 업로드 시 실행)",
                 value=True,
@@ -5630,28 +5670,45 @@ with tab_db:
     # ------------------------------------------------------------------
     with sub6_comment:
         with st.form("manual_qa_create_form", clear_on_submit=True):
-            m_query = st.text_area("이슈 / 기자 질의 *", height="content")
+            m_query = st.text_area(
+                "질의",
+                placeholder="질의",
+                height="content",
+                label_visibility="collapsed",
+            )
             mc1, mc2, mc3 = st.columns(3)
             with mc1:
-                m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag")
+                m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag", label_visibility="collapsed")
             with mc2:
                 _m_tone_idx = TONE_OPTIONS.index("부정") if "부정" in TONE_OPTIONS else 0
-                m_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=_m_tone_idx, key="m_tone")
+                m_tone = st.selectbox(
+                    "기사 성향",
+                    TONE_OPTIONS,
+                    index=_m_tone_idx,
+                    key="m_tone",
+                    label_visibility="collapsed",
+                )
             with mc3:
                 _m_status_idx = ARCHIVE_STATUSES.index("팀 공식 확정") if "팀 공식 확정" in ARCHIVE_STATUSES else 0
-                m_status = st.selectbox("상태", ARCHIVE_STATUSES, index=_m_status_idx, key="m_status")
-            m_basic = st.text_area("1. 기본형 코멘트 *", height="content")
-            m_short = st.text_area("2. 축약형 (단신·인용용)", height="content")
-            m_risk = st.text_area("3. 리스크 방어형", height="content")
-            m_check = st.text_area("4. 리스크 관리 체크포인트", height="content")
-            m_cite = st.text_area("5. 인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
+                m_status = st.selectbox(
+                    "상태",
+                    ARCHIVE_STATUSES,
+                    index=_m_status_idx,
+                    key="m_status",
+                    label_visibility="collapsed",
+                )
+            m_basic = st.text_area("기본형 코멘트 *", height="content")
+            m_short = st.text_area("축약형 (단신·인용용)", height="content")
+            m_risk = st.text_area("리스크 방어형", height="content")
+            m_check = st.text_area("리스크 관리 체크포인트", height="content")
+            m_cite = st.text_area("인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
             m_memo = st.text_input("내부 메모")
             m_pin = st.checkbox("상단 고정(Pin)", value=False)
             m_submit = st.form_submit_button("코멘트 등록", type="primary", use_container_width=True)
 
         if m_submit:
             if not m_query.strip() or not m_basic.strip():
-                st.error("이슈와 1. 기본형 코멘트는 필수 입력 항목입니다.")
+                st.error("질의와 기본형 코멘트는 필수 입력 항목입니다.")
             else:
                 aid = db.add_qa_archive(
                     crypto,

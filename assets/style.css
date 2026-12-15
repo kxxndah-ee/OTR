@@ -547,10 +547,10 @@ a.otr-top-billing-btn:hover {
 :is(.st-key-tab1_ov_dropzone, .st-key-tab2_fc_dropzone, .st-key-tab3_pb_dropzone) [data-testid="stFileUploaderDropzone"] {
     position: relative !important;
     width: 100% !important;
-    min-height: 42px !important;
-    height: 42px !important;
+    min-height: 44px !important;
+    height: 44px !important;
     margin: 0 !important;
-    padding: 0 12px !important;
+    padding: 4px 10px !important;
     border: 1px solid #CBD5E1 !important;
     border-radius: 8px !important;
     background: #FFFFFF !important;
@@ -576,13 +576,27 @@ a.otr-top-billing-btn:hover {
 
 :is(.st-key-tab1_ov_dropzone, .st-key-tab2_fc_dropzone, .st-key-tab3_pb_dropzone) [data-testid="stFileUploaderDropzone"]::before {
     content: "파일";
-    font-size: 0.9rem !important;
-    font-weight: 500 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 30px !important;
+    min-width: 62px !important;
+    padding: 0 12px !important;
+    border-radius: 6px !important;
+    border: 1px solid #CBD5E1 !important;
+    background: #FFFFFF !important;
+    font-size: 0.85rem !important;
+    font-weight: 400 !important;
     color: #0F172A !important;
     line-height: 1 !important;
     white-space: nowrap !important;
     flex-shrink: 0 !important;
     pointer-events: none !important;
+    transition: border-color 0.15s ease !important;
+}
+
+:is(.st-key-tab1_ov_dropzone, .st-key-tab2_fc_dropzone, .st-key-tab3_pb_dropzone) [data-testid="stFileUploaderDropzone"]:hover::before {
+    border-color: #1B4F72 !important;
 }
 
 :is(.st-key-tab1_ov_dropzone, .st-key-tab2_fc_dropzone, .st-key-tab3_pb_dropzone) [data-testid="stFileUploaderDropzone"]::after {

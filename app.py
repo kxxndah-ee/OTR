@@ -4936,12 +4936,13 @@ with tab_search:
     elif st.session_state.get("tab5_db_scope") == "아카이브":
         st.session_state["tab5_db_scope"] = "코멘트"
 
-    ds_scope = st.radio(
-        "검색 대상",
-        ["전체 통합", "공시", "업로드 자료", "코멘트", "Open Dart 브리핑 · 예상 Q&A"],
-        horizontal=True,
-        key="tab5_db_scope",
-    )
+    with st.container(key="tab4_scope_wrap"):
+        ds_scope = st.radio(
+            "검색 대상",
+            ["전체 통합", "공시", "업로드 자료", "코멘트", "Open Dart 브리핑 · 예상 Q&A"],
+            horizontal=True,
+            key="tab5_db_scope",
+        )
 
     if ds_scope == "Open Dart 브리핑 · 예상 Q&A":
         sc_opt1, sc_opt2 = st.columns(2)
@@ -7281,12 +7282,7 @@ with tab_stats:
         s_ai_meta = last_stats.get("ai_meta") or {}
 
         st.divider()
-        _meta_tail = (
-            f" · AI 분류 적용 (`{s_ai_meta.get('model_id')}`, 추정 비용 ${float(s_ai_meta.get('cost_usd', 0.0)):.4f})"
-            if s_ai_rep
-            else " · 로컬 규칙 기반 자동 분류 (API 비용 $0)"
-        )
-        st.caption(f"분석 대상: {company_name} · 기간: {s_period_lbl} ({s_period_days}일) · 생성: {last_stats.get('generated_at', '')}{_meta_tail}")
+        st.caption(f"기간: {s_period_lbl} ({s_period_days}일)")
 
         if not s_arts:
             st.info("선택한 기간에 수집된 당사 뉴스 기사가 없습니다. 기간을 넓혀 다시 실행해 보세요.")

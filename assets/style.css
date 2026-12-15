@@ -1270,11 +1270,24 @@ div[data-testid="stTextArea"] textarea {
     line-height: 1;
 }
 
-/* 데이터 검색 대상 라디오: 코멘트와 Open Dart 브리핑 · 예상 Q&A 사이 구분 바(|) */
-.st-key-tab5_db_scope [role="radiogroup"] > label:nth-child(5) {
-    border-left: 2px solid #CBD5E1 !important;
-    padding-left: 0.9rem !important;
-    margin-left: 0.35rem !important;
+/* 데이터 검색 대상 라디오: 코멘트와 Open Dart 브리핑 · 예상 Q&A 사이 세로 구분선(|) */
+:is(.st-key-tab4_scope_wrap, .st-key-tab5_db_scope) [role="radiogroup"] label:last-of-type {
+    position: relative !important;
+    margin-left: 0.9rem !important;
+    padding-left: 1.05rem !important;
+}
+
+:is(.st-key-tab4_scope_wrap, .st-key-tab5_db_scope) [role="radiogroup"] label:last-of-type::before {
+    content: "" !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    width: 1.5px !important;
+    height: 1.15rem !important;
+    background: #94A3B8 !important;
+    display: block !important;
+    pointer-events: none !important;
 }
 
 /* 외부 대응 리스트 · 파일 리스트 행 교차 배경색 줄 구분 (기존 깔끔한 표 레이아웃 유지) */

@@ -1493,6 +1493,63 @@ def get_unified_external_response_items() -> list[dict[str, Any]]:
     ]
 
 
+def render_table_pagination(
+    *,
+    cur_page: int,
+    total_pages: int,
+    state_key: str,
+    key_prefix: str,
+) -> None:
+    """표 하단에 '|<  1  2  3  4  5  >|' 스타일의 간결한 숫자 페이지네이션을 렌더링합니다."""
+    total_pages = max(1, int(total_pages))
+    cur_page = max(1, min(total_pages, int(cur_page)))
+    win_size = 5
+    if total_pages <= win_size:
+        page_nums = list(range(1, total_pages + 1))
+    else:
+        win_start = max(1, cur_page - 2)
+        win_end = min(total_pages, win_start + win_size - 1)
+        win_start = max(1, win_end - win_size + 1)
+        page_nums = list(range(win_start, win_end + 1))
+
+    with st.container(key=f"otr_pager_{key_prefix}"):
+        cols = st.columns(len(page_nums) + 2, vertical_alignment="center")
+        with cols[0]:
+            if st.button(
+                "",
+                icon=":material/skip_previous:",
+                key=f"{key_prefix}_pg_prev",
+                type="tertiary",
+                disabled=(cur_page <= 1),
+                help="이전 페이지",
+            ):
+                st.session_state[state_key] = max(1, cur_page - 1)
+                st.rerun()
+        for idx_p, p_num in enumerate(page_nums, start=1):
+            with cols[idx_p]:
+                if p_num == cur_page:
+                    st.markdown(f"<div class='otr-pager-active'>{p_num}</div>", unsafe_allow_html=True)
+                else:
+                    if st.button(
+                        str(p_num),
+                        key=f"{key_prefix}_pg_n_{p_num}",
+                        type="tertiary",
+                    ):
+                        st.session_state[state_key] = p_num
+                        st.rerun()
+        with cols[-1]:
+            if st.button(
+                "",
+                icon=":material/skip_next:",
+                key=f"{key_prefix}_pg_next",
+                type="tertiary",
+                disabled=(cur_page >= total_pages),
+                help="다음 페이지",
+            ):
+                st.session_state[state_key] = min(total_pages, cur_page + 1)
+                st.rerun()
+
+
 def render_accumulated_history_table(
     items: list[dict[str, Any]],
     *,
@@ -1648,31 +1705,12 @@ def render_accumulated_history_table(
                             open_comment_edit_dialog(it)
 
         if total > 0:
-            p_prev, p_info, p_next = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
-            with p_prev:
-                if st.button(
-                    "<",
-                    key=f"{state_prefix}_prev_btn",
-                    disabled=(cur_page <= 1),
-                    use_container_width=True,
-                ):
-                    st.session_state[page_key] = max(1, cur_page - 1)
-                    st.rerun()
-            with p_info:
-                st.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                    f"{cur_page} / {total_pages} ({start_idx + 1}~{min(start_idx + page_size, total)} / {total})</div>",
-                    unsafe_allow_html=True,
-                )
-            with p_next:
-                if st.button(
-                    ">",
-                    key=f"{state_prefix}_next_btn",
-                    disabled=(cur_page >= total_pages),
-                    use_container_width=True,
-                ):
-                    st.session_state[page_key] = min(total_pages, cur_page + 1)
-                    st.rerun()
+            render_table_pagination(
+                cur_page=cur_page,
+                total_pages=total_pages,
+                state_key=page_key,
+                key_prefix=state_prefix,
+            )
         return
 
     # 4번 탭 팩트체크 외부 대응 리스트도 코멘트 탭 리스트와 동일한 10줄 표·아이콘 버튼 형태
@@ -1760,31 +1798,12 @@ def render_accumulated_history_table(
                     open_factcheck_edit_dialog(it)
 
     if total > 0:
-        p_prev, p_info, p_next = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
-        with p_prev:
-            if st.button(
-                "<",
-                key=f"{state_prefix}_prev_btn",
-                disabled=(cur_page <= 1),
-                use_container_width=True,
-            ):
-                st.session_state[page_key] = max(1, cur_page - 1)
-                st.rerun()
-        with p_info:
-            st.markdown(
-                f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                f"{cur_page} / {total_pages} ({start_idx + 1}~{min(start_idx + page_size, total)} / {total})</div>",
-                unsafe_allow_html=True,
-            )
-        with p_next:
-            if st.button(
-                ">",
-                key=f"{state_prefix}_next_btn",
-                disabled=(cur_page >= total_pages),
-                use_container_width=True,
-            ):
-                st.session_state[page_key] = min(total_pages, cur_page + 1)
-                st.rerun()
+        render_table_pagination(
+            cur_page=cur_page,
+            total_pages=total_pages,
+            state_key=page_key,
+            key_prefix=f"{state_prefix}_fc",
+        )
 
 
 # ======================================================================
@@ -2417,7 +2436,7 @@ if st.session_state.get("show_admin_panel", False):
 # ======================================================================
 render_floating_sticky_notes()
 
-tab_comment, tab_factcheck, tab_press, tab_search, tab_db, tab_kgc, tab_industry, tab_memo, tab_stats = st.tabs(
+tab_comment, tab_factcheck, tab_press, tab_search, tab_db, tab_kgc, tab_industry, tab_stats, tab_memo = st.tabs(
     [
         "1. 코멘트",
         "2. 팩트체크",
@@ -2426,8 +2445,8 @@ tab_comment, tab_factcheck, tab_press, tab_search, tab_db, tab_kgc, tab_industry
         "5. 업로드",
         "6. KGC",
         "7. 업계",
-        "8. 메모",
-        "9. 통계",
+        "8. 통계",
+        "9. 메모",
     ]
 )
 
@@ -5216,22 +5235,12 @@ with tab_search:
                                 st.error(f"공시 브리핑 생성 오류: {exc}")
 
             if disc_total > 0:
-                dp1, dp2, dp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
-                with dp1:
-                    if st.button("<", key="tab6_dart_prev", disabled=(dart_cur_page <= 1), use_container_width=True):
-                        st.session_state["tab6_dart_page"] = max(1, dart_cur_page - 1)
-                        st.rerun()
-                with dp2:
-                    st.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                        f"{dart_cur_page} / {dart_total_pages} "
-                        f"({dart_start_idx + 1}~{min(dart_start_idx + dart_page_size, disc_total)} / {disc_total:,})</div>",
-                        unsafe_allow_html=True,
-                    )
-                with dp3:
-                    if st.button(">", key="tab6_dart_next", disabled=(dart_cur_page >= dart_total_pages), use_container_width=True):
-                        st.session_state["tab6_dart_page"] = min(dart_total_pages, dart_cur_page + 1)
-                        st.rerun()
+                render_table_pagination(
+                    cur_page=dart_cur_page,
+                    total_pages=dart_total_pages,
+                    state_key="tab6_dart_page",
+                    key_prefix="tab6_dart",
+                )
 
         # 선택된 공시의 이슈 브리핑 및 예상 Q&A 상세 표시
         sel_dart_rno = st.session_state.get("tab6_selected_dart_rno")
@@ -5642,21 +5651,12 @@ with tab_search:
                                 open_ref_doc_edit_dialog(rd)
 
                 if up_total > 0:
-                    up_p1, up_p2, up_p3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
-                    with up_p1:
-                        if st.button("<", key=f"tab5_up_prev_{scope_prefix}_{tab_slug}", disabled=(up_cur_page <= 1), use_container_width=True):
-                            st.session_state[page_state_key] = max(1, up_cur_page - 1)
-                            st.rerun()
-                    with up_p2:
-                        st.markdown(
-                            f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                            f"{up_cur_page} / {up_total_pages} ({up_start + 1}~{min(up_start + up_page_size, up_total)} / {up_total})</div>",
-                            unsafe_allow_html=True,
-                        )
-                    with up_p3:
-                        if st.button(">", key=f"tab5_up_next_{scope_prefix}_{tab_slug}", disabled=(up_cur_page >= up_total_pages), use_container_width=True):
-                            st.session_state[page_state_key] = min(up_total_pages, up_cur_page + 1)
-                            st.rerun()
+                    render_table_pagination(
+                        cur_page=up_cur_page,
+                        total_pages=up_total_pages,
+                        state_key=page_state_key,
+                        key_prefix=f"tab5_up_{scope_prefix}_{tab_slug}",
+                    )
 
             _s_buckets: list[tuple[str, str, list[dict[str, Any]]]] = [
                 ("all", f"전체 ({len(matched_list)})", matched_list)
@@ -7049,21 +7049,12 @@ with tab_memo:
                     open_memo_edit_dialog(mm)
 
         if m_total > 0:
-            mp1, mp2, mp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
-            with mp1:
-                if st.button("<", key="tab9_memo_prev", disabled=(m_cur_page <= 1), use_container_width=True):
-                    st.session_state["tab9_memo_page"] = max(1, m_cur_page - 1)
-                    st.rerun()
-            with mp2:
-                st.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                    f"{m_cur_page} / {m_total_pages} ({m_start + 1}~{min(m_start + m_page_size, m_total)} / {m_total})</div>",
-                    unsafe_allow_html=True,
-                )
-            with mp3:
-                if st.button(">", key="tab9_memo_next", disabled=(m_cur_page >= m_total_pages), use_container_width=True):
-                    st.session_state["tab9_memo_page"] = min(m_total_pages, m_cur_page + 1)
-                    st.rerun()
+            render_table_pagination(
+                cur_page=m_cur_page,
+                total_pages=m_total_pages,
+                state_key="tab9_memo_page",
+                key_prefix="tab9_memo",
+            )
 
 
 # ======================================================================
@@ -7158,7 +7149,7 @@ with tab_stats:
             stats_end_str = stats_dt_end.strftime("%Y-%m-%d")
 
     stats_use_ai = st.checkbox(
-        "AI 논조·주제 심층 분석 및 종합 리포트 포함 (Gemini Flash 사용)",
+        "AI 논조·주제 심층 분석 및 종합 리포트 포함",
         value=bool(secrets.gemini_api_key and not budget_status.is_hard_capped),
         disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
         key="tab9_stats_use_ai",
@@ -7760,18 +7751,9 @@ with tab_stats:
                                 sr7.markdown("", unsafe_allow_html=True)
 
                 if sf_total > 0:
-                    sp1, sp2, sp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
-                    with sp1:
-                        if st.button("<", key="tab9_stats_prev", disabled=(sf_cur_page <= 1), use_container_width=True):
-                            st.session_state["tab9_stats_page"] = max(1, sf_cur_page - 1)
-                            st.rerun()
-                    with sp2:
-                        st.markdown(
-                            f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                            f"{sf_cur_page} / {sf_total_pages} ({sf_start + 1}~{min(sf_start + sf_page_size, sf_total)} / {sf_total})</div>",
-                            unsafe_allow_html=True,
-                        )
-                    with sp3:
-                        if st.button(">", key="tab9_stats_next", disabled=(sf_cur_page >= sf_total_pages), use_container_width=True):
-                            st.session_state["tab9_stats_page"] = min(sf_total_pages, sf_cur_page + 1)
-                            st.rerun()
+                    render_table_pagination(
+                        cur_page=sf_cur_page,
+                        total_pages=sf_total_pages,
+                        state_key="tab9_stats_page",
+                        key_prefix="tab9_stats",
+                    )

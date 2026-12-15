@@ -1055,9 +1055,13 @@ a.otr-top-billing-btn:hover {
     padding: 8px 10px !important;
 }
 
-/* 모든 멀티라인 입력칸(textarea) 줄 단위 높이·줄간격 정렬 (글자 중간 잘림 방지) */
+/* 모든 단일/멀티라인 입력칸 폰트 크기 통일 및 줄 단위 높이·줄간격 정렬 (글자 중간 잘림 방지) */
+div[data-testid="stTextInput"] input {
+    font-size: 0.875rem !important;
+}
+
 div[data-testid="stTextArea"] textarea {
-    font-size: 0.94rem !important;
+    font-size: 0.875rem !important;
     line-height: 24px !important;
     padding: 12px 14px !important;
     min-height: 96px !important;

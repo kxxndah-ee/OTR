@@ -3325,9 +3325,9 @@ with tab_press:
             key="pr_disc_sel",
             label_visibility="collapsed",
         )
-        st.markdown("**초안**")
         pr_topic = st.text_area(
             "초안",
+            placeholder="초안",
             height="content",
             key="pr_topic",
             label_visibility="collapsed",
@@ -3441,9 +3441,9 @@ with tab_press:
                 pr_file_labels.append(f"{_af_name} ({len(_af_txt):,}자)")
         pr_files_block = "\n\n".join(pr_file_parts)[:14_000]
 
-        st.markdown("**작성 가이드**")
         pr_points = st.text_area(
             "작성 가이드",
+            placeholder="작성 가이드",
             height="content",
             key="pr_points",
             label_visibility="collapsed",
@@ -4435,9 +4435,9 @@ with tab_factcheck:
     fc_t1, fc_t2 = st.columns([2.5, 1.2])
     with fc_t1:
         fc_title = st.text_input(
-            "기사제목",
+            "기사 제목",
             value=st.session_state.get("fc_article_title", ""),
-            placeholder="기사제목",
+            placeholder="기사 제목",
             key="fc_title_edit",
             label_visibility="collapsed",
         )
@@ -4925,35 +4925,35 @@ with tab_search:
             up_slice = docs_subset[up_start : up_start + up_page_size]
 
             with st.container(border=True):
-                _up_col_spec = [0.58, 0.92, 0.74, 0.68, 0.92, 2.26, 0.50, 0.50, 0.50]
-                th1, th2, th3, th4, th5, th6, th7, th8, th9 = st.columns(_up_col_spec, vertical_alignment="center")
+                _up_col_spec = [0.58, 0.96, 0.74, 0.72, 3.10, 0.50, 0.50, 0.50]
+                th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
                 th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                 th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                 th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
                 th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
-                th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>업로드</div>", unsafe_allow_html=True)
-                th6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                th6.markdown("", unsafe_allow_html=True)
                 th7.markdown("", unsafe_allow_html=True)
                 th8.markdown("", unsafe_allow_html=True)
-                th9.markdown("", unsafe_allow_html=True)
                 for idx_u, rd in enumerate(up_slice):
                     row_no_u = up_total - (up_start + idx_u)
                     rd_rel = extract_document_release_date(
                         rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
                     )
+                    rd_date_disp = rd_rel or str(rd.get("uploaded_at", ""))[:10] or "-"
                     rd_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
                         rd.get("title", ""), rd.get("filename", "")
                     )
                     rd_type_clean = str(rd.get("doc_type") or "").strip().strip("[]")
                     rd_title_clean = str(rd.get("title") or "").strip()
-                    r1, r2, r3, r4, r5, r6, r7, r8, r9 = st.columns(_up_col_spec, vertical_alignment="center")
+                    r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_up_col_spec, vertical_alignment="center")
                     r1.markdown(
                         f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_u}</div>",
                         unsafe_allow_html=True,
                     )
                     r2.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_rel else '#94A3B8'};'>"
-                        f"{_html_mod.escape(rd_rel) if rd_rel else '-'}</div>",
+                        f"<div style='text-align:center;font-size:0.86rem;color:#0F172A;white-space:nowrap;'>"
+                        f"{_html_mod.escape(rd_date_disp)}</div>",
                         unsafe_allow_html=True,
                     )
                     r3.markdown(
@@ -4967,14 +4967,10 @@ with tab_search:
                         unsafe_allow_html=True,
                     )
                     r5.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;'>{_html_mod.escape(str(rd.get('uploaded_at', ''))[:10])}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r6.markdown(
                         f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
                         unsafe_allow_html=True,
                     )
-                    if r7.button(
+                    if r6.button(
                         "",
                         icon=":material/open_in_new:",
                         help="원문 열기",
@@ -4984,7 +4980,7 @@ with tab_search:
                         open_ref_doc_dialog(rd, highlight_kw=ds_kw)
                     dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
                     dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-                    r8.download_button(
+                    r7.download_button(
                         "",
                         data=dl_bytes,
                         file_name=f"{dl_stem}.txt",
@@ -4994,7 +4990,7 @@ with tab_search:
                         key=f"tab5_dl_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
                         use_container_width=True,
                     )
-                    if r9.button(
+                    if r8.button(
                         "",
                         icon=":material/edit:",
                         help="제목·분류 수정 / 삭제",

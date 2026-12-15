@@ -1480,17 +1480,19 @@ def render_accumulated_history_table(
     page_items = sorted_items[start_idx : start_idx + page_size]
 
     if mode in ("comment", "unified"):
-        with st.container(border=True):
-            _cm_col_spec = [0.60, 0.96, 0.90, 2.94, 0.50, 0.50, 0.50]
-            ch1, ch2, ch3, ch4, ch5, ch6, ch7 = st.columns(_cm_col_spec, vertical_alignment="center")
-            ch1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-            ch2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
-            ch3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-            ch4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-            ch5.markdown("", unsafe_allow_html=True)
-            ch6.markdown("", unsafe_allow_html=True)
-            ch7.markdown("", unsafe_allow_html=True)
+        with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
+            _cm_col_spec = [0.56, 0.96, 0.88, 3.48, 0.34, 0.34, 0.34]
+            with st.container(key=f"otr_ext_hdr_{state_prefix}"):
+                ch1, ch2, ch3, ch4, ch5, ch6, ch7 = st.columns(_cm_col_spec, vertical_alignment="center")
+                ch1.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+                ch2.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+                ch3.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
+                ch4.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                ch5.markdown("", unsafe_allow_html=True)
+                ch6.markdown("", unsafe_allow_html=True)
+                ch7.markdown("", unsafe_allow_html=True)
 
+            _last_off = len(page_items) - 1
             for offset, it in enumerate(page_items):
                 row_no = total - (start_idx + offset)
                 cid = int(it["id"])
@@ -1517,84 +1519,84 @@ def render_accumulated_history_table(
                     if it.get("is_pinned")
                     else ""
                 )
-                r1, r2, r3, r4, r5, r6, r7 = st.columns(_cm_col_spec, vertical_alignment="center")
-                r1.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
-                    unsafe_allow_html=True,
-                )
-                r2.markdown(
-                    f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(dt_short or '-')}</div>",
-                    unsafe_allow_html=True,
-                )
-                r3.markdown(
-                    f"<div style='text-align:center;font-size:0.84rem;font-weight:600;color:{badge_color};white-space:nowrap;'>"
-                    f"{_html_mod.escape(badge_label)}</div>",
-                    unsafe_allow_html=True,
-                )
-                r4.markdown(
-                    f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
-                    f"{pin_badge}{_html_mod.escape(title_line)}</div>",
-                    unsafe_allow_html=True,
-                )
-                if r5.button(
-                    "",
-                    icon=":material/open_in_new:",
-                    help="상세 열기",
-                    key=f"{state_prefix}_open_{cid}_{cur_page}",
-                    use_container_width=True,
-                ):
-                    if is_fc_row:
-                        open_factcheck_view_dialog(it)
-                    else:
-                        open_comment_view_dialog(it)
-                if is_fc_row:
-                    memo_raw = str(it.get("memo") or "").strip()
-                    _dl_body = (
-                        f"[기사 제목] {title_line}\n"
-                        f"[일자] {dt_short}\n"
-                        f"[매체·검출] {memo_raw}\n"
-                        f"{str(it.get('citations') or '')}\n\n"
-                        f"[팩트체크 총평]\n{str(it.get('short_comment') or '')}\n\n"
-                        f"[항목별 대조 내역]\n{str(it.get('checkpoints') or '')}\n\n"
-                        f"[정정 및 사실 보완 요청 문안]\n{str(it.get('basic_comment') or '')}"
+                _row_stripe = "even" if offset % 2 == 0 else "odd"
+                _row_last = "_last" if offset == _last_off else ""
+                with st.container(key=f"otr_ext_row_{_row_stripe}{_row_last}_{state_prefix}_{cur_page}_{offset}"):
+                    r1, r2, r3, r4, r5, r6, r7 = st.columns(_cm_col_spec, vertical_alignment="center")
+                    r1.markdown(
+                        f"<div style='text-align:center;font-size:0.84rem;white-space:nowrap;'>{row_no}</div>",
+                        unsafe_allow_html=True,
                     )
-                    _dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", title_line).strip() or f"factcheck_{cid}"
-                else:
-                    _dl_title, _dl_body = _build_comment_ref_doc_entry(
-                        query_text=raw_q,
-                        issue_tag=tag_clean,
-                        tone=str(it.get("tone") or "중립"),
-                        basic_comment=str(it.get("basic_comment") or ""),
-                        short_comment=str(it.get("short_comment") or ""),
-                        risk_comment=str(it.get("risk_comment") or ""),
-                        checkpoints=str(it.get("checkpoints") or ""),
-                        citations=str(it.get("citations") or ""),
-                        created_date=dt_short,
+                    r2.markdown(
+                        f"<div style='text-align:center;font-size:0.83rem;white-space:nowrap;'>{_html_mod.escape(dt_short or '-')}</div>",
+                        unsafe_allow_html=True,
                     )
-                    if str(it.get("followup_qa") or "").strip():
-                        _dl_body += f"\n\n[예상 Q&A]\n{str(it.get('followup_qa') or '').strip()}"
-                    _dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", _dl_title).strip() or f"response_{cid}"
-                r6.download_button(
-                    "",
-                    data=("\ufeff" + _dl_body).encode("utf-8"),
-                    file_name=f"{_dl_stem}.txt",
-                    mime="text/plain",
-                    icon=":material/download:",
-                    help="다운로드",
-                    key=f"{state_prefix}_dl_{cid}_{cur_page}",
-                    use_container_width=True,
-                )
-                if r7.button(
-                    "",
-                    icon=":material/edit:",
-                    help="수정 / 삭제",
-                    key=f"{state_prefix}_edit_{cid}_{cur_page}",
-                    use_container_width=True,
-                ):
+                    r3.markdown(
+                        f"<div style='text-align:center;font-size:0.83rem;font-weight:600;color:{badge_color};white-space:nowrap;'>"
+                        f"{_html_mod.escape(badge_label)}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    r4.markdown(
+                        f"<div style='font-size:0.86rem;line-height:1.42;word-break:keep-all;'>"
+                        f"{pin_badge}{_html_mod.escape(title_line)}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    if r5.button(
+                        "",
+                        icon=":material/open_in_new:",
+                        help="상세 열기",
+                        key=f"{state_prefix}_open_{cid}_{cur_page}",
+                    ):
+                        if is_fc_row:
+                            open_factcheck_view_dialog(it)
+                        else:
+                            open_comment_view_dialog(it)
                     if is_fc_row:
-                        open_factcheck_edit_dialog(it)
+                        memo_raw = str(it.get("memo") or "").strip()
+                        _dl_body = (
+                            f"[기사 제목] {title_line}\n"
+                            f"[일자] {dt_short}\n"
+                            f"[매체·검출] {memo_raw}\n"
+                            f"{str(it.get('citations') or '')}\n\n"
+                            f"[팩트체크 총평]\n{str(it.get('short_comment') or '')}\n\n"
+                            f"[항목별 대조 내역]\n{str(it.get('checkpoints') or '')}\n\n"
+                            f"[정정 및 사실 보완 요청 문안]\n{str(it.get('basic_comment') or '')}"
+                        )
+                        _dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", title_line).strip() or f"factcheck_{cid}"
                     else:
-                        open_comment_edit_dialog(it)
+                        _dl_title, _dl_body = _build_comment_ref_doc_entry(
+                            query_text=raw_q,
+                            issue_tag=tag_clean,
+                            tone=str(it.get("tone") or "중립"),
+                            basic_comment=str(it.get("basic_comment") or ""),
+                            short_comment=str(it.get("short_comment") or ""),
+                            risk_comment=str(it.get("risk_comment") or ""),
+                            checkpoints=str(it.get("checkpoints") or ""),
+                            citations=str(it.get("citations") or ""),
+                            created_date=dt_short,
+                        )
+                        if str(it.get("followup_qa") or "").strip():
+                            _dl_body += f"\n\n[예상 Q&A]\n{str(it.get('followup_qa') or '').strip()}"
+                        _dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", _dl_title).strip() or f"response_{cid}"
+                    r6.download_button(
+                        "",
+                        data=("\ufeff" + _dl_body).encode("utf-8"),
+                        file_name=f"{_dl_stem}.txt",
+                        mime="text/plain",
+                        icon=":material/download:",
+                        help="다운로드",
+                        key=f"{state_prefix}_dl_{cid}_{cur_page}",
+                    )
+                    if r7.button(
+                        "",
+                        icon=":material/edit:",
+                        help="수정 / 삭제",
+                        key=f"{state_prefix}_edit_{cid}_{cur_page}",
+                    ):
+                        if is_fc_row:
+                            open_factcheck_edit_dialog(it)
+                        else:
+                            open_comment_edit_dialog(it)
 
         if total_pages > 1:
             p_prev, p_info, p_next = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
@@ -1625,17 +1627,19 @@ def render_accumulated_history_table(
         return
 
     # 4번 탭 팩트체크 외부 대응 리스트도 코멘트 탭 리스트와 동일한 10줄 표·아이콘 버튼 형태
-    with st.container(border=True):
-        _fc_col_spec = [0.62, 0.96, 1.02, 2.80, 0.50, 0.50, 0.50]
-        fh1, fh2, fh3, fh4, fh5, fh6, fh7 = st.columns(_fc_col_spec, vertical_alignment="center")
-        fh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-        fh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
-        fh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-        fh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-        fh5.markdown("", unsafe_allow_html=True)
-        fh6.markdown("", unsafe_allow_html=True)
-        fh7.markdown("", unsafe_allow_html=True)
+    with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
+        _fc_col_spec = [0.56, 0.96, 1.00, 3.36, 0.34, 0.34, 0.34]
+        with st.container(key=f"otr_ext_hdr_{state_prefix}"):
+            fh1, fh2, fh3, fh4, fh5, fh6, fh7 = st.columns(_fc_col_spec, vertical_alignment="center")
+            fh1.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+            fh2.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+            fh3.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
+            fh4.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+            fh5.markdown("", unsafe_allow_html=True)
+            fh6.markdown("", unsafe_allow_html=True)
+            fh7.markdown("", unsafe_allow_html=True)
 
+        _fc_last_off = len(page_items) - 1
         for offset, it in enumerate(page_items):
             row_no = total - (start_idx + offset)
             fid = int(it["id"])
@@ -1647,61 +1651,61 @@ def render_accumulated_history_table(
             if _m_med and _m_med.group(1).strip() not in ("", "-"):
                 media_lbl = _m_med.group(1).strip()
 
-            fr1, fr2, fr3, fr4, fr5, fr6, fr7 = st.columns(_fc_col_spec, vertical_alignment="center")
-            fr1.markdown(
-                f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
-                unsafe_allow_html=True,
-            )
-            fr2.markdown(
-                f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(dt_short or '-')}</div>",
-                unsafe_allow_html=True,
-            )
-            fr3.markdown(
-                f"<div style='text-align:center;font-size:0.85rem;font-weight:600;color:#1B4F72;'>"
-                f"{_html_mod.escape(media_lbl)}</div>",
-                unsafe_allow_html=True,
-            )
-            fr4.markdown(
-                f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
-                f"{_html_mod.escape(raw_title or '(제목 없음)')}</div>",
-                unsafe_allow_html=True,
-            )
-            if fr5.button(
-                "",
-                icon=":material/open_in_new:",
-                help="팩트체크 상세 열기",
-                key=f"{state_prefix}_open_{fid}_{cur_page}",
-                use_container_width=True,
-            ):
-                open_factcheck_view_dialog(it)
-            fc_dl_body = (
-                f"[기사 제목] {raw_title}\n"
-                f"[일자] {dt_short}\n"
-                f"[매체·검출] {memo_raw}\n"
-                f"{str(it.get('citations') or '')}\n\n"
-                f"[팩트체크 총평]\n{str(it.get('short_comment') or '')}\n\n"
-                f"[항목별 대조 내역]\n{str(it.get('checkpoints') or '')}\n\n"
-                f"[정정 및 사실 보완 요청 문안]\n{str(it.get('basic_comment') or '')}"
-            )
-            fc_dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", raw_title).strip() or f"factcheck_{fid}"
-            fr6.download_button(
-                "",
-                data=("\ufeff" + fc_dl_body).encode("utf-8"),
-                file_name=f"{fc_dl_stem}.txt",
-                mime="text/plain",
-                icon=":material/download:",
-                help="다운로드",
-                key=f"{state_prefix}_dl_{fid}_{cur_page}",
-                use_container_width=True,
-            )
-            if fr7.button(
-                "",
-                icon=":material/edit:",
-                help="팩트체크 수정 / 삭제",
-                key=f"{state_prefix}_edit_{fid}_{cur_page}",
-                use_container_width=True,
-            ):
-                open_factcheck_edit_dialog(it)
+            _fc_stripe = "even" if offset % 2 == 0 else "odd"
+            _fc_last = "_last" if offset == _fc_last_off else ""
+            with st.container(key=f"otr_ext_row_{_fc_stripe}{_fc_last}_{state_prefix}_{cur_page}_{offset}"):
+                fr1, fr2, fr3, fr4, fr5, fr6, fr7 = st.columns(_fc_col_spec, vertical_alignment="center")
+                fr1.markdown(
+                    f"<div style='text-align:center;font-size:0.84rem;white-space:nowrap;'>{row_no}</div>",
+                    unsafe_allow_html=True,
+                )
+                fr2.markdown(
+                    f"<div style='text-align:center;font-size:0.83rem;white-space:nowrap;'>{_html_mod.escape(dt_short or '-')}</div>",
+                    unsafe_allow_html=True,
+                )
+                fr3.markdown(
+                    f"<div style='text-align:center;font-size:0.83rem;font-weight:600;color:#1B4F72;'>"
+                    f"{_html_mod.escape(media_lbl)}</div>",
+                    unsafe_allow_html=True,
+                )
+                fr4.markdown(
+                    f"<div style='font-size:0.86rem;line-height:1.42;word-break:keep-all;'>"
+                    f"{_html_mod.escape(raw_title or '(제목 없음)')}</div>",
+                    unsafe_allow_html=True,
+                )
+                if fr5.button(
+                    "",
+                    icon=":material/open_in_new:",
+                    help="팩트체크 상세 열기",
+                    key=f"{state_prefix}_open_{fid}_{cur_page}",
+                ):
+                    open_factcheck_view_dialog(it)
+                fc_dl_body = (
+                    f"[기사 제목] {raw_title}\n"
+                    f"[일자] {dt_short}\n"
+                    f"[매체·검출] {memo_raw}\n"
+                    f"{str(it.get('citations') or '')}\n\n"
+                    f"[팩트체크 총평]\n{str(it.get('short_comment') or '')}\n\n"
+                    f"[항목별 대조 내역]\n{str(it.get('checkpoints') or '')}\n\n"
+                    f"[정정 및 사실 보완 요청 문안]\n{str(it.get('basic_comment') or '')}"
+                )
+                fc_dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", raw_title).strip() or f"factcheck_{fid}"
+                fr6.download_button(
+                    "",
+                    data=("\ufeff" + fc_dl_body).encode("utf-8"),
+                    file_name=f"{fc_dl_stem}.txt",
+                    mime="text/plain",
+                    icon=":material/download:",
+                    help="다운로드",
+                    key=f"{state_prefix}_dl_{fid}_{cur_page}",
+                )
+                if fr7.button(
+                    "",
+                    icon=":material/edit:",
+                    help="팩트체크 수정 / 삭제",
+                    key=f"{state_prefix}_edit_{fid}_{cur_page}",
+                ):
+                    open_factcheck_edit_dialog(it)
 
     if total_pages > 1:
         p_prev, p_info, p_next = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")

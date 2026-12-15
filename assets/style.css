@@ -1149,6 +1149,139 @@ div[data-testid="stTextArea"] textarea {
     }
 }
 
+/* 외부 대응 리스트 스프레드시트형 줄 구분(교차 배경·셀 경계선) 및 아이콘 버튼 30% 축소 */
+[class*="st-key-otr_ext_tbl_"] {
+    padding: 0 !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 6px !important;
+    overflow: hidden !important;
+    background: #FFFFFF !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] [data-testid="stVerticalBlock"] {
+    gap: 0 !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] [data-testid="stElementContainer"] {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+[class*="st-key-otr_ext_hdr_"] {
+    background: #F1F5F9 !important;
+    border-bottom: 1px solid #CBD5E1 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+[class*="st-key-otr_ext_row_even_"] {
+    background: #FFFFFF !important;
+    border-bottom: 1px solid #E2E8F0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    transition: background-color 0.12s ease;
+}
+
+[class*="st-key-otr_ext_row_odd_"] {
+    background: #F5F7FA !important;
+    border-bottom: 1px solid #E2E8F0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    transition: background-color 0.12s ease;
+}
+
+[class*="st-key-otr_ext_row_"][class*="_last_"] {
+    border-bottom: none !important;
+}
+
+[class*="st-key-otr_ext_row_"]:hover {
+    background: #EDF2F7 !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] [data-testid="stHorizontalBlock"] {
+    gap: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    align-items: stretch !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"] {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    padding: 5px 8px !important;
+    border-right: 1px solid #E2E8F0 !important;
+    min-width: 0 !important;
+}
+
+[class*="st-key-otr_ext_hdr_"] [data-testid="stColumn"] {
+    padding: 7px 8px !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(5),
+[class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(6),
+[class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(7) {
+    border-right: none !important;
+    padding: 3px 2px !important;
+    align-items: center !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] [data-testid="stMarkdown"],
+[class*="st-key-otr_ext_tbl_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-otr_ext_tbl_"] [data-testid="stMarkdownContainer"] p {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] [data-testid="stButton"],
+[class*="st-key-otr_ext_tbl_"] [data-testid="stDownloadButton"] {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    width: 100% !important;
+    margin: 0 !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] [data-testid="stButton"] button,
+[class*="st-key-otr_ext_tbl_"] [data-testid="stDownloadButton"] button {
+    width: 27px !important;
+    min-width: 27px !important;
+    max-width: 27px !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    border-radius: 5px !important;
+    background: #FFFFFF !important;
+    border: 1px solid #CBD5E1 !important;
+    color: #334155 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    line-height: 1 !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] [data-testid="stButton"] button:hover,
+[class*="st-key-otr_ext_tbl_"] [data-testid="stDownloadButton"] button:hover {
+    background: #F1F5F9 !important;
+    border-color: #94A3B8 !important;
+    color: #0F2942 !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] button [data-testid="stMarkdownContainer"] {
+    display: none !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] button [data-testid="stIconMaterial"] {
+    font-size: 0.9rem !important;
+    line-height: 1 !important;
+}
+
+[class*="st-key-otr_ext_tbl_"] button svg {
+    width: 13px !important;
+    height: 13px !important;
+}
+
 /* 모바일 반응형 (스마트폰 화면 최적화) */
 @media (max-width: 768px) {
     .block-container {

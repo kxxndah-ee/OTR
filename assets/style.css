@@ -24,11 +24,19 @@ header[data-testid="stHeader"] > [data-testid="stToolbar"] {
     background: transparent !important;
     background-color: transparent !important;
     border-bottom: none !important;
+    z-index: 99999 !important;
 }
 
 header[data-testid="stHeader"],
 header[data-testid="stHeader"] div {
     pointer-events: none !important;
+}
+
+header[data-testid="stHeader"] [data-testid="stStatusWidget"],
+header[data-testid="stHeader"] [data-testid="stStatusWidget"] * {
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
 }
 
 header[data-testid="stHeader"] button,
@@ -62,13 +70,19 @@ header[data-testid="stHeader"] [role="button"] div {
     background: #FFFFFF !important;
     border-bottom: 1px solid #E2E8F0 !important;
     color: #0F2942 !important;
-    padding: 0 19.2rem 0 3.6rem !important;
+    padding: 0 12.6rem 0 3.6rem !important;
     border-radius: 0 !important;
     margin: 0 !important;
     box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
     box-sizing: border-box !important;
     gap: 0 !important;
     pointer-events: auto !important;
+    transition: padding-right 0.15s ease !important;
+}
+
+/* 실행 중(달리는 사람·Stop 표시)일 때만 우측 버튼 묶음을 왼쪽으로 이동해 겹침 방지 */
+body:has([data-testid="stStatusWidget"]) .st-key-otr_top_banner {
+    padding-right: 19.2rem !important;
 }
 
 .st-key-otr_top_banner > div,
@@ -378,16 +392,16 @@ a.otr-top-billing-btn:hover {
 }
 
 /* 1·2·3·5번 탭 소형 [업로드]/[기사 파일]/[파일]/[변경] 원클릭 파일 탐색기 버튼 */
-:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn) [data-testid="stFileUploader"] {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn, .st-key-tab3_final_file_btn, .st-key-tab3_final_change_btn) [data-testid="stFileUploader"] {
     margin: 0 !important;
     padding: 0 !important;
 }
 
-:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn) [data-testid="stFileUploader"] > :not([data-testid="stFileUploaderDropzone"]) {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn, .st-key-tab3_final_file_btn, .st-key-tab3_final_change_btn) [data-testid="stFileUploader"] > :not([data-testid="stFileUploaderDropzone"]) {
     display: none !important;
 }
 
-:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn) [data-testid="stFileUploaderDropzone"] {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn, .st-key-tab3_final_file_btn, .st-key-tab3_final_change_btn) [data-testid="stFileUploaderDropzone"] {
     position: relative !important;
     width: 100% !important;
     min-height: 38px !important;
@@ -408,12 +422,12 @@ a.otr-top-billing-btn:hover {
     transition: border-color 0.15s ease, background-color 0.15s ease !important;
 }
 
-:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn) [data-testid="stFileUploaderDropzone"]:hover {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn, .st-key-tab3_final_file_btn, .st-key-tab3_final_change_btn) [data-testid="stFileUploaderDropzone"]:hover {
     border-color: #1B4F72 !important;
     background: #F8FAFC !important;
 }
 
-:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn) [data-testid="stFileUploaderDropzone"] > :not([data-testid="stFileUploaderDropzoneInput"]) {
+:is(.st-key-tab1_url_bar, .st-key-tab1_ref_bar, .st-key-tab1_ref_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_file_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_file_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_draft_bar, .st-key-tab2_file_btn, .st-key-tab2_change_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_file_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_file_btn, .st-key-tab5_du_change_btn, .st-key-tab3_final_file_btn, .st-key-tab3_final_change_btn) [data-testid="stFileUploaderDropzone"] > :not([data-testid="stFileUploaderDropzoneInput"]) {
     display: none !important;
 }
 
@@ -437,7 +451,7 @@ a.otr-top-billing-btn:hover {
     pointer-events: none !important;
 }
 
-:is(.st-key-tab1_ref_file_btn, .st-key-tab1_ov_file_btn, .st-key-tab2_fc_file_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab2_file_btn, .st-key-tab3_ref_file_btn, .st-key-tab5_du_file_btn) [data-testid="stFileUploaderDropzone"]::after {
+:is(.st-key-tab1_ref_file_btn, .st-key-tab1_ov_file_btn, .st-key-tab2_fc_file_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab2_file_btn, .st-key-tab3_ref_file_btn, .st-key-tab5_du_file_btn, .st-key-tab3_final_file_btn) [data-testid="stFileUploaderDropzone"]::after {
     content: "파일";
     font-size: 0.86rem !important;
     font-weight: 400 !important;
@@ -447,27 +461,43 @@ a.otr-top-billing-btn:hover {
     pointer-events: none !important;
 }
 
-:is(.st-key-tab1_ref_change_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_change_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_change_btn) [data-testid="stFileUploaderDropzone"]::after {
-    content: "변경";
-    font-size: 0.86rem !important;
-    font-weight: 400 !important;
-    color: #0F172A !important;
-    line-height: 1 !important;
-    white-space: nowrap !important;
+:is(.st-key-tab1_ref_file_btn, .st-key-tab1_ov_file_btn, .st-key-tab2_fc_file_btn, .st-key-tab3_url_bar, .st-key-tab3_pb_file_btn, .st-key-tab2_file_btn, .st-key-tab3_ref_file_btn, .st-key-tab5_du_file_btn, .st-key-tab1_ref_change_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_change_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_change_btn, .st-key-tab3_final_file_btn, .st-key-tab3_final_change_btn) [data-testid="stFileUploaderDropzoneInput"] {
+    position: absolute !important;
+    inset: 0 !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    opacity: 0 !important;
+    display: block !important;
+    cursor: pointer !important;
+    z-index: 3 !important;
+}
+
+:is(.st-key-tab1_ref_change_btn, .st-key-tab1_ov_change_btn, .st-key-tab2_fc_change_btn, .st-key-tab2_change_btn, .st-key-tab3_pb_change_btn, .st-key-tab3_ref_change_btn, .st-key-tab5_du_change_btn, .st-key-tab3_final_change_btn) [data-testid="stFileUploaderDropzone"]::after {
+    content: "";
+    display: inline-block !important;
+    width: 16px !important;
+    height: 16px !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230F172A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat !important;
+    background-position: center !important;
+    background-size: 15px 15px !important;
     pointer-events: none !important;
 }
 
 /* 1번(질의응답)·3번(보도자료·기획자료·밀어내기)·5번(데이터 업로드) 전체 영역 드래그 앤 드롭 파일 업로드 바 */
-:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full) [data-testid="stFileUploader"] {
+:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploader"] {
     margin: 4px 0 12px 0 !important;
     padding: 0 !important;
 }
 
-:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full) [data-testid="stFileUploader"] > :not([data-testid="stFileUploaderDropzone"]) {
+:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploader"] > :not([data-testid="stFileUploaderDropzone"]) {
     display: none !important;
 }
 
-:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full) [data-testid="stFileUploaderDropzone"] {
+:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploaderDropzone"] {
     position: relative !important;
     width: 100% !important;
     min-height: 54px !important;
@@ -483,21 +513,35 @@ a.otr-top-billing-btn:hover {
     gap: 12px !important;
     overflow: hidden !important;
     cursor: pointer !important;
-    box-shadow: none !important;
     box-sizing: border-box !important;
     transition: border-color 0.15s ease, background-color 0.15s ease !important;
 }
 
-:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full) [data-testid="stFileUploaderDropzone"]:hover {
+:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploaderDropzone"]:hover {
     border-color: #1B4F72 !important;
     background: #F8FAFC !important;
 }
 
-:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full) [data-testid="stFileUploaderDropzone"] > :not([data-testid="stFileUploaderDropzoneInput"]) {
+:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploaderDropzoneInput"],
+:is(.st-key-tab1_ov_dropzone, .st-key-tab2_fc_dropzone, .st-key-tab3_pb_dropzone) [data-testid="stFileUploaderDropzoneInput"] {
+    position: absolute !important;
+    inset: 0 !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    opacity: 0 !important;
+    display: block !important;
+    cursor: pointer !important;
+    z-index: 3 !important;
+}
+
+:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploaderDropzone"] > :not([data-testid="stFileUploaderDropzoneInput"]):not(:has([role="alert"])) {
     display: none !important;
 }
 
-:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full) [data-testid="stFileUploaderDropzone"]::before {
+:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploaderDropzone"]::before {
     content: "파일";
     display: inline-flex !important;
     align-items: center !important;
@@ -518,11 +562,11 @@ a.otr-top-billing-btn:hover {
     transition: border-color 0.15s ease !important;
 }
 
-:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full) [data-testid="stFileUploaderDropzone"]:hover::before {
+:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploaderDropzone"]:hover::before {
     border-color: #1B4F72 !important;
 }
 
-:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full) [data-testid="stFileUploaderDropzone"]::after {
+:is(.st-key-tab1_dropzone_full, .st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full, .st-key-tab5_du_dropzone_full, .st-key-tab3_final_dropzone_full) [data-testid="stFileUploaderDropzone"]::after {
     content: "파일을 여기에 끌어다 놓거나 클릭해 선택하세요";
     font-size: 0.88rem !important;
     font-weight: 400 !important;
@@ -560,7 +604,6 @@ a.otr-top-billing-btn:hover {
     gap: 10px !important;
     overflow: hidden !important;
     cursor: pointer !important;
-    box-shadow: none !important;
     box-sizing: border-box !important;
     transition: border-color 0.15s ease, background-color 0.15s ease !important;
 }
@@ -570,7 +613,7 @@ a.otr-top-billing-btn:hover {
     background: #F8FAFC !important;
 }
 
-:is(.st-key-tab1_ov_dropzone, .st-key-tab2_fc_dropzone, .st-key-tab3_pb_dropzone) [data-testid="stFileUploaderDropzone"] > :not([data-testid="stFileUploaderDropzoneInput"]) {
+:is(.st-key-tab1_ov_dropzone, .st-key-tab2_fc_dropzone, .st-key-tab3_pb_dropzone) [data-testid="stFileUploaderDropzone"] > :not([data-testid="stFileUploaderDropzoneInput"]):not(:has([role="alert"])) {
     display: none !important;
 }
 
@@ -635,7 +678,7 @@ a.otr-top-billing-btn:hover {
 }
 
 /* 1·2·3·5번 탭 통합 파일 바 ([파일] | 업로드 파일명 | [변경] [삭제]) */
-:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar) {
+:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar, .st-key-tab3_final_file_bar) {
     border: 1px solid #CBD5E1 !important;
     border-radius: 10px !important;
     background: #FFFFFF !important;
@@ -650,12 +693,12 @@ a.otr-top-billing-btn:hover {
     border-radius: 8px !important;
 }
 
-:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar) [data-testid="stHorizontalBlock"] {
+:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar, .st-key-tab3_final_file_bar) [data-testid="stHorizontalBlock"] {
     gap: 8px !important;
     align-items: center !important;
 }
 
-:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar) [data-testid="stButton"] button {
+:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar, .st-key-tab3_final_file_bar) [data-testid="stButton"] button {
     height: 38px !important;
     min-height: 38px !important;
     padding: 0 0.6rem !important;
@@ -669,19 +712,19 @@ a.otr-top-billing-btn:hover {
     box-shadow: none !important;
 }
 
-:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar) [data-testid="stButton"] button:hover:not(:disabled) {
+:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar, .st-key-tab3_final_file_bar) [data-testid="stButton"] button:hover:not(:disabled) {
     border-color: #1B4F72 !important;
     background: #F8FAFC !important;
 }
 
-:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar) [data-testid="stButton"] button:disabled {
+:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar, .st-key-tab3_final_file_bar) [data-testid="stButton"] button:disabled {
     opacity: 0.48 !important;
     color: #64748B !important;
     background: #F8FAFC !important;
 }
 
-:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar) [data-testid="stMarkdownContainer"],
-:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar) [data-testid="stMarkdownContainer"] p {
+:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar, .st-key-tab3_final_file_bar) [data-testid="stMarkdownContainer"],
+:is(.st-key-tab1_ref_file_bar, .st-key-tab1_ov_file_bar, .st-key-tab2_fc_file_bar, .st-key-tab2_draft_file_bar, .st-key-tab3_pb_file_bar, .st-key-tab3_ref_file_bar, .st-key-tab5_du_file_bar, .st-key-tab3_final_file_bar) [data-testid="stMarkdownContainer"] p {
     margin: 0 !important;
     padding: 0 !important;
 }
@@ -1149,137 +1192,40 @@ div[data-testid="stTextArea"] textarea {
     }
 }
 
-/* 외부 대응 리스트 스프레드시트형 줄 구분(교차 배경·셀 경계선) 및 아이콘 버튼 30% 축소 */
-[class*="st-key-otr_ext_tbl_"] {
-    padding: 0 !important;
-    border: 1px solid #CBD5E1 !important;
+/* 데이터 검색 대상 라디오: 코멘트와 Open Dart 브리핑 · 예상 Q&A 사이 구분 바(|) */
+.st-key-tab5_db_scope [role="radiogroup"] > label:nth-child(5) {
+    border-left: 2px solid #CBD5E1 !important;
+    padding-left: 0.9rem !important;
+    margin-left: 0.35rem !important;
+}
+
+/* 외부 대응 리스트 · 파일 리스트 행 교차 배경색 줄 구분 (기존 깔끔한 표 레이아웃 유지) */
+:is([class*="st-key-otr_ext_tbl_"], [class*="st-key-otr_file_tbl_"]) [data-testid="stVerticalBlock"] {
+    gap: 0.15rem !important;
+}
+
+:is([class*="st-key-otr_ext_hdr_"], [class*="st-key-otr_file_hdr_"]) {
+    padding: 0.25rem 0.35rem 0.45rem 0.35rem !important;
+    border-bottom: 1px solid #E2E8F0 !important;
+    margin-bottom: 0.15rem !important;
+}
+
+:is([class*="st-key-otr_ext_row_even_"], [class*="st-key-otr_file_row_even_"]) {
+    background: #FFFFFF !important;
     border-radius: 6px !important;
-    overflow: hidden !important;
-    background: #FFFFFF !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] [data-testid="stVerticalBlock"] {
-    gap: 0 !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] [data-testid="stElementContainer"] {
-    margin: 0 !important;
-    padding: 0 !important;
-}
-
-[class*="st-key-otr_ext_hdr_"] {
-    background: #F1F5F9 !important;
-    border-bottom: 1px solid #CBD5E1 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-}
-
-[class*="st-key-otr_ext_row_even_"] {
-    background: #FFFFFF !important;
-    border-bottom: 1px solid #E2E8F0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
+    padding: 0.28rem 0.35rem !important;
     transition: background-color 0.12s ease;
 }
 
-[class*="st-key-otr_ext_row_odd_"] {
-    background: #F5F7FA !important;
-    border-bottom: 1px solid #E2E8F0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
+:is([class*="st-key-otr_ext_row_odd_"], [class*="st-key-otr_file_row_odd_"]) {
+    background: #F4F7FA !important;
+    border-radius: 6px !important;
+    padding: 0.28rem 0.35rem !important;
     transition: background-color 0.12s ease;
 }
 
-[class*="st-key-otr_ext_row_"][class*="_last_"] {
-    border-bottom: none !important;
-}
-
-[class*="st-key-otr_ext_row_"]:hover {
-    background: #EDF2F7 !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] [data-testid="stHorizontalBlock"] {
-    gap: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    align-items: stretch !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"] {
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: center !important;
-    padding: 5px 8px !important;
-    border-right: 1px solid #E2E8F0 !important;
-    min-width: 0 !important;
-}
-
-[class*="st-key-otr_ext_hdr_"] [data-testid="stColumn"] {
-    padding: 7px 8px !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(5),
-[class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(6),
-[class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(7) {
-    border-right: none !important;
-    padding: 3px 2px !important;
-    align-items: center !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] [data-testid="stMarkdown"],
-[class*="st-key-otr_ext_tbl_"] [data-testid="stMarkdownContainer"],
-[class*="st-key-otr_ext_tbl_"] [data-testid="stMarkdownContainer"] p {
-    margin: 0 !important;
-    padding: 0 !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] [data-testid="stButton"],
-[class*="st-key-otr_ext_tbl_"] [data-testid="stDownloadButton"] {
-    display: flex !important;
-    justify-content: center !important;
-    align-items: center !important;
-    width: 100% !important;
-    margin: 0 !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] [data-testid="stButton"] button,
-[class*="st-key-otr_ext_tbl_"] [data-testid="stDownloadButton"] button {
-    width: 27px !important;
-    min-width: 27px !important;
-    max-width: 27px !important;
-    height: 26px !important;
-    min-height: 26px !important;
-    padding: 0 !important;
-    gap: 0 !important;
-    border-radius: 5px !important;
-    background: #FFFFFF !important;
-    border: 1px solid #CBD5E1 !important;
-    color: #334155 !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    line-height: 1 !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] [data-testid="stButton"] button:hover,
-[class*="st-key-otr_ext_tbl_"] [data-testid="stDownloadButton"] button:hover {
-    background: #F1F5F9 !important;
-    border-color: #94A3B8 !important;
-    color: #0F2942 !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] button [data-testid="stMarkdownContainer"] {
-    display: none !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] button [data-testid="stIconMaterial"] {
-    font-size: 0.9rem !important;
-    line-height: 1 !important;
-}
-
-[class*="st-key-otr_ext_tbl_"] button svg {
-    width: 13px !important;
-    height: 13px !important;
+:is([class*="st-key-otr_ext_row_"], [class*="st-key-otr_file_row_"]):hover {
+    background: #EBF1F6 !important;
 }
 
 /* 모바일 반응형 (스마트폰 화면 최적화) */

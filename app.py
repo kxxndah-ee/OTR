@@ -1481,13 +1481,13 @@ def render_accumulated_history_table(
 
     if mode in ("comment", "unified"):
         with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
-            _cm_col_spec = [0.56, 0.96, 0.88, 3.48, 0.34, 0.34, 0.34]
+            _cm_col_spec = [0.60, 0.96, 0.90, 2.94, 0.50, 0.50, 0.50]
             with st.container(key=f"otr_ext_hdr_{state_prefix}"):
                 ch1, ch2, ch3, ch4, ch5, ch6, ch7 = st.columns(_cm_col_spec, vertical_alignment="center")
-                ch1.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-                ch2.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
-                ch3.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-                ch4.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                ch1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+                ch2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+                ch3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
+                ch4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
                 ch5.markdown("", unsafe_allow_html=True)
                 ch6.markdown("", unsafe_allow_html=True)
                 ch7.markdown("", unsafe_allow_html=True)
@@ -1524,20 +1524,20 @@ def render_accumulated_history_table(
                 with st.container(key=f"otr_ext_row_{_row_stripe}{_row_last}_{state_prefix}_{cur_page}_{offset}"):
                     r1, r2, r3, r4, r5, r6, r7 = st.columns(_cm_col_spec, vertical_alignment="center")
                     r1.markdown(
-                        f"<div style='text-align:center;font-size:0.84rem;white-space:nowrap;'>{row_no}</div>",
+                        f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                         unsafe_allow_html=True,
                     )
                     r2.markdown(
-                        f"<div style='text-align:center;font-size:0.83rem;white-space:nowrap;'>{_html_mod.escape(dt_short or '-')}</div>",
+                        f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(dt_short or '-')}</div>",
                         unsafe_allow_html=True,
                     )
                     r3.markdown(
-                        f"<div style='text-align:center;font-size:0.83rem;font-weight:600;color:{badge_color};white-space:nowrap;'>"
+                        f"<div style='text-align:center;font-size:0.84rem;font-weight:600;color:{badge_color};white-space:nowrap;'>"
                         f"{_html_mod.escape(badge_label)}</div>",
                         unsafe_allow_html=True,
                     )
                     r4.markdown(
-                        f"<div style='font-size:0.86rem;line-height:1.42;word-break:keep-all;'>"
+                        f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
                         f"{pin_badge}{_html_mod.escape(title_line)}</div>",
                         unsafe_allow_html=True,
                     )
@@ -1546,6 +1546,7 @@ def render_accumulated_history_table(
                         icon=":material/open_in_new:",
                         help="상세 열기",
                         key=f"{state_prefix}_open_{cid}_{cur_page}",
+                        use_container_width=True,
                     ):
                         if is_fc_row:
                             open_factcheck_view_dialog(it)
@@ -1586,12 +1587,14 @@ def render_accumulated_history_table(
                         icon=":material/download:",
                         help="다운로드",
                         key=f"{state_prefix}_dl_{cid}_{cur_page}",
+                        use_container_width=True,
                     )
                     if r7.button(
                         "",
                         icon=":material/edit:",
                         help="수정 / 삭제",
                         key=f"{state_prefix}_edit_{cid}_{cur_page}",
+                        use_container_width=True,
                     ):
                         if is_fc_row:
                             open_factcheck_edit_dialog(it)
@@ -1628,13 +1631,13 @@ def render_accumulated_history_table(
 
     # 4번 탭 팩트체크 외부 대응 리스트도 코멘트 탭 리스트와 동일한 10줄 표·아이콘 버튼 형태
     with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
-        _fc_col_spec = [0.56, 0.96, 1.00, 3.36, 0.34, 0.34, 0.34]
+        _fc_col_spec = [0.62, 0.96, 1.02, 2.80, 0.50, 0.50, 0.50]
         with st.container(key=f"otr_ext_hdr_{state_prefix}"):
             fh1, fh2, fh3, fh4, fh5, fh6, fh7 = st.columns(_fc_col_spec, vertical_alignment="center")
-            fh1.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-            fh2.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
-            fh3.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-            fh4.markdown("<div style='text-align:center;font-weight:700;font-size:0.84rem;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+            fh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+            fh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+            fh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
+            fh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
             fh5.markdown("", unsafe_allow_html=True)
             fh6.markdown("", unsafe_allow_html=True)
             fh7.markdown("", unsafe_allow_html=True)
@@ -1656,20 +1659,20 @@ def render_accumulated_history_table(
             with st.container(key=f"otr_ext_row_{_fc_stripe}{_fc_last}_{state_prefix}_{cur_page}_{offset}"):
                 fr1, fr2, fr3, fr4, fr5, fr6, fr7 = st.columns(_fc_col_spec, vertical_alignment="center")
                 fr1.markdown(
-                    f"<div style='text-align:center;font-size:0.84rem;white-space:nowrap;'>{row_no}</div>",
+                    f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                     unsafe_allow_html=True,
                 )
                 fr2.markdown(
-                    f"<div style='text-align:center;font-size:0.83rem;white-space:nowrap;'>{_html_mod.escape(dt_short or '-')}</div>",
+                    f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(dt_short or '-')}</div>",
                     unsafe_allow_html=True,
                 )
                 fr3.markdown(
-                    f"<div style='text-align:center;font-size:0.83rem;font-weight:600;color:#1B4F72;'>"
+                    f"<div style='text-align:center;font-size:0.85rem;font-weight:600;color:#1B4F72;'>"
                     f"{_html_mod.escape(media_lbl)}</div>",
                     unsafe_allow_html=True,
                 )
                 fr4.markdown(
-                    f"<div style='font-size:0.86rem;line-height:1.42;word-break:keep-all;'>"
+                    f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
                     f"{_html_mod.escape(raw_title or '(제목 없음)')}</div>",
                     unsafe_allow_html=True,
                 )
@@ -1678,6 +1681,7 @@ def render_accumulated_history_table(
                     icon=":material/open_in_new:",
                     help="팩트체크 상세 열기",
                     key=f"{state_prefix}_open_{fid}_{cur_page}",
+                    use_container_width=True,
                 ):
                     open_factcheck_view_dialog(it)
                 fc_dl_body = (
@@ -1698,12 +1702,14 @@ def render_accumulated_history_table(
                     icon=":material/download:",
                     help="다운로드",
                     key=f"{state_prefix}_dl_{fid}_{cur_page}",
+                    use_container_width=True,
                 )
                 if fr7.button(
                     "",
                     icon=":material/edit:",
                     help="팩트체크 수정 / 삭제",
                     key=f"{state_prefix}_edit_{fid}_{cur_page}",
+                    use_container_width=True,
                 ):
                     open_factcheck_edit_dialog(it)
 
@@ -2365,7 +2371,7 @@ if st.session_state.get("show_admin_panel", False):
 # ======================================================================
 render_floating_sticky_notes()
 
-tab_comment, tab_factcheck, tab_press, tab_search, tab_db, tab_kgc, tab_industry, tab_memo = st.tabs(
+tab_comment, tab_factcheck, tab_press, tab_search, tab_db, tab_kgc, tab_industry, tab_memo, tab_stats = st.tabs(
     [
         "1. 코멘트",
         "2. 팩트체크",
@@ -2375,6 +2381,7 @@ tab_comment, tab_factcheck, tab_press, tab_search, tab_db, tab_kgc, tab_industry
         "6. KGC",
         "7. 업계",
         "8. 메모",
+        "9. 통계",
     ]
 )
 
@@ -2420,12 +2427,11 @@ with tab_comment:
 
         if _t1_ref_list:
             with st.container(key="tab1_ref_file_bar"):
-                t1f_up, t1f_name, t1f_chg, t1f_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+                t1f_up, t1f_name, t1f_chg, t1f_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
                 with t1f_up:
                     with st.container(key="tab1_ref_file_btn"):
                         tab1_ref_uploaded = st.file_uploader(
                             "파일",
-                            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                             accept_multiple_files=True,
                             key=f"tab1_ref_files_{_t1_up_nonce}",
                             label_visibility="collapsed",
@@ -2444,13 +2450,12 @@ with tab_comment:
                     with st.container(key="tab1_ref_change_btn"):
                         tab1_ref_replaced = st.file_uploader(
                             "변경",
-                            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                             accept_multiple_files=True,
                             key=f"tab1_ref_replace_{_t1_rep_nonce}",
                             label_visibility="collapsed",
                         )
                 with t1f_del:
-                    if st.button("삭제", key="tab1_rf_del_all", use_container_width=True):
+                    if st.button("", icon=":material/close:", help="파일 삭제", key="tab1_rf_del_all", use_container_width=True):
                         st.session_state["tab1_ref_files"] = []
                         st.rerun()
         else:
@@ -2458,7 +2463,6 @@ with tab_comment:
             with st.container(key="tab1_dropzone_full"):
                 tab1_ref_uploaded = st.file_uploader(
                     "파일",
-                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                     accept_multiple_files=True,
                     key=f"tab1_ref_files_{_t1_up_nonce}",
                     label_visibility="collapsed",
@@ -2988,13 +2992,12 @@ with tab_comment:
                 )
                 if _ov_files:
                     with st.container(key="tab1_ov_file_bar"):
-                        ovf_up, ovf_name, ovf_chg, ovf_del = st.columns([0.72, 3.32, 0.72, 0.72], vertical_alignment="center")
+                        ovf_up, ovf_name, ovf_chg, ovf_del = st.columns([0.72, 3.74, 0.44, 0.44], vertical_alignment="center")
                         with ovf_up:
                             with st.container(key="tab1_ov_file_btn"):
                                 ov_uploaded = st.file_uploader(
                                     "파일",
-                                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                                    accept_multiple_files=True,
+                                        accept_multiple_files=True,
                                     key=f"ov_files_{_ov_up_nonce}",
                                     label_visibility="collapsed",
                                 )
@@ -3012,13 +3015,12 @@ with tab_comment:
                             with st.container(key="tab1_ov_change_btn"):
                                 ov_replaced = st.file_uploader(
                                     "변경",
-                                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                                    accept_multiple_files=True,
+                                        accept_multiple_files=True,
                                     key=f"ov_replace_{_ov_rep_nonce}",
                                     label_visibility="collapsed",
                                 )
                         with ovf_del:
-                            if st.button("삭제", key="ov_f_del_all", use_container_width=True):
+                            if st.button("", icon=":material/close:", help="파일 삭제", key="ov_f_del_all", use_container_width=True):
                                 st.session_state["ov_attached_files"] = []
                                 st.rerun()
                 else:
@@ -3026,7 +3028,6 @@ with tab_comment:
                     with st.container(key="tab1_ov_dropzone"):
                         ov_uploaded = st.file_uploader(
                             "파일",
-                            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                             accept_multiple_files=True,
                             key=f"ov_files_{_ov_up_nonce}",
                             label_visibility="collapsed",
@@ -3348,6 +3349,147 @@ with tab_press:
         label_visibility="collapsed",
     )
 
+    def _render_final_article_upload_box(*, prefix: str, default_doc_type: str, default_title: str) -> None:
+        """보도자료·기획자료·밀어내기 작성 후 사용자가 수정한 최종본 파일을 DB(파일 리스트)에 업로드합니다."""
+        st.divider()
+        st.markdown("**수정 최종 파일 업로드**")
+        _fn_up_nonce = int(st.session_state.get(f"{prefix}_final_up_nonce", 0))
+        _fn_rep_nonce = int(st.session_state.get(f"{prefix}_final_rep_nonce", 0))
+        _fn_staged = st.session_state.get(f"{prefix}_final_staged")
+
+        _type_opts = ["보도자료", "기획자료", "기타"]
+        _def_type_idx = _type_opts.index(default_doc_type) if default_doc_type in _type_opts else 0
+        _inferred_title = (
+            Path(str(_fn_staged.get("name") or "")).stem
+            if isinstance(_fn_staged, dict) and _fn_staged.get("name")
+            else default_title
+        )
+
+        with st.container(border=True):
+            fc_t, fc_ty, fc_m = st.columns([2.2, 0.9, 0.9], vertical_alignment="center")
+            with fc_t:
+                fn_title = st.text_input(
+                    "최종 파일 제목",
+                    value=_inferred_title,
+                    placeholder="제목",
+                    key=f"{prefix}_final_title_{_fn_up_nonce}_{_fn_rep_nonce}",
+                    label_visibility="collapsed",
+                )
+            with fc_ty:
+                fn_doc_type = st.selectbox(
+                    "분류",
+                    _type_opts,
+                    index=_def_type_idx,
+                    key=f"{prefix}_final_type",
+                    label_visibility="collapsed",
+                )
+            with fc_m:
+                fn_media = st.text_input(
+                    "배포 매체",
+                    placeholder="배포 매체 (선택)",
+                    key=f"{prefix}_final_media",
+                    label_visibility="collapsed",
+                )
+
+            if _fn_staged:
+                with st.container(key=f"tab3_final_file_bar"):
+                    fnu_up, fnu_name, fnu_chg, fnu_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
+                    with fnu_up:
+                        with st.container(key="tab3_final_file_btn"):
+                            fn_uploaded = st.file_uploader(
+                                "파일",
+                                accept_multiple_files=True,
+                                key=f"{prefix}_final_up_{_fn_up_nonce}",
+                                label_visibility="collapsed",
+                            )
+                    with fnu_name:
+                        st.markdown(
+                            f'<div class="otr-fb-filename"><span>{_html_mod.escape(str(_fn_staged.get("name") or "최종파일"))}'
+                            f' <span class="otr-fb-len">({len(str(_fn_staged.get("text") or "").strip()):,}자)</span></span></div>',
+                            unsafe_allow_html=True,
+                        )
+                    with fnu_chg:
+                        with st.container(key="tab3_final_change_btn"):
+                            fn_replaced = st.file_uploader(
+                                "변경",
+                                accept_multiple_files=True,
+                                key=f"{prefix}_final_rep_{_fn_rep_nonce}",
+                                label_visibility="collapsed",
+                            )
+                    with fnu_del:
+                        if st.button("", icon=":material/close:", help="파일 삭제", key=f"{prefix}_final_del", use_container_width=True):
+                            st.session_state.pop(f"{prefix}_final_staged", None)
+                            st.rerun()
+            else:
+                fn_replaced = None
+                with st.container(key="tab3_final_dropzone_full"):
+                    fn_uploaded = st.file_uploader(
+                        "파일",
+                        accept_multiple_files=True,
+                        key=f"{prefix}_final_up_{_fn_up_nonce}",
+                        label_visibility="collapsed",
+                    )
+
+            _fn_incoming_raw = fn_replaced or fn_uploaded
+            _fn_incoming = (
+                _fn_incoming_raw[0]
+                if isinstance(_fn_incoming_raw, list) and _fn_incoming_raw
+                else (None if isinstance(_fn_incoming_raw, list) else _fn_incoming_raw)
+            )
+            if _fn_incoming is not None:
+                try:
+                    _fn_txt = extract_text_from_bytes(_fn_incoming.name, _fn_incoming.getvalue()).strip()
+                    if not _fn_txt:
+                        st.warning(f"파일({_fn_incoming.name})에서 추출할 텍스트가 없습니다.")
+                    else:
+                        st.session_state[f"{prefix}_final_staged"] = {
+                            "name": _fn_incoming.name,
+                            "text": _fn_txt,
+                        }
+                        if fn_replaced is not None:
+                            st.session_state[f"{prefix}_final_rep_nonce"] = _fn_rep_nonce + 1
+                        else:
+                            st.session_state[f"{prefix}_final_up_nonce"] = _fn_up_nonce + 1
+                        st.rerun()
+                except Exception as _fn_exc:
+                    st.error(f"최종 파일 텍스트 추출 실패: {_fn_exc}")
+
+            if st.button(
+                "최종 파일 DB 저장",
+                type="primary",
+                use_container_width=True,
+                disabled=not bool(_fn_staged),
+                key=f"{prefix}_final_save_btn",
+            ):
+                if isinstance(_fn_staged, dict) and str(_fn_staged.get("text") or "").strip():
+                    _save_title = fn_title.strip() or Path(str(_fn_staged["name"])).stem
+                    _save_outlet = fn_media.strip() or extract_document_media_outlet(_save_title, str(_fn_staged["name"]))
+                    _new_rd_id = db.add_reference_doc(
+                        crypto,
+                        title=_save_title,
+                        doc_type=fn_doc_type,
+                        filename=str(_fn_staged["name"]),
+                        content=str(_fn_staged["text"]),
+                        uploaded_by=current_role,
+                        media_outlet=_save_outlet,
+                    )
+                    db.log_audit(
+                        event_type="FINAL_ARTICLE_UPLOADED",
+                        actor_role=current_role,
+                        success=True,
+                        detail=f"수정 최종 파일 DB 저장(#{_new_rd_id}): [{fn_doc_type}] {_save_title}",
+                    )
+                    sync_vault_after_mutation(f"upload final article #{_new_rd_id}")
+                    st.session_state.pop(f"{prefix}_final_staged", None)
+                    st.session_state[f"{prefix}_final_saved_msg"] = (
+                        f"수정 최종 파일 '{_save_title}'({fn_doc_type})이 DB 및 파일 리스트에 저장되었습니다."
+                    )
+                    st.rerun()
+
+            _fn_done_msg = st.session_state.pop(f"{prefix}_final_saved_msg", "")
+            if _fn_done_msg:
+                st.success(_fn_done_msg)
+
     if pr_article_mode in ("보도자료", "기획자료"):
         recent_discs_for_pr, _ = db.search_disclosures(stock_code=stock_code, page=1, page_size=15)
         disc_options = ["(공시 미선택 — 아래 입력 내용 중심으로 작성)"] + [
@@ -3373,12 +3515,11 @@ with tab_press:
 
         if _pr_attached_list:
             with st.container(key="tab2_draft_file_bar"):
-                fb_up, fb_name, fb_chg, fb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+                fb_up, fb_name, fb_chg, fb_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
                 with fb_up:
                     with st.container(key="tab2_file_btn"):
                         pr_draft_files = st.file_uploader(
                             "파일",
-                            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                             accept_multiple_files=True,
                             key=f"pr_draft_files_{_pr_up_nonce}",
                             label_visibility="collapsed",
@@ -3397,13 +3538,12 @@ with tab_press:
                     with st.container(key="tab2_change_btn"):
                         pr_replace_files = st.file_uploader(
                             "변경",
-                            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                             accept_multiple_files=True,
                             key=f"pr_replace_files_{_pr_rep_nonce}",
                             label_visibility="collapsed",
                         )
                 with fb_del:
-                    if st.button("삭제", key="pr_af_del_all", use_container_width=True):
+                    if st.button("", icon=":material/close:", help="파일 삭제", key="pr_af_del_all", use_container_width=True):
                         st.session_state["pr_attached_files"] = []
                         st.rerun()
         else:
@@ -3411,7 +3551,6 @@ with tab_press:
             with st.container(key="tab2_dropzone_full"):
                 pr_draft_files = st.file_uploader(
                     "파일",
-                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                     accept_multiple_files=True,
                     key=f"pr_draft_files_{_pr_up_nonce}",
                     label_visibility="collapsed",
@@ -3643,6 +3782,13 @@ with tab_press:
                 sync_vault_after_mutation(f"save press release #{new_aid}")
                 st.success(f"아카이브(#{new_aid})에 저장되었습니다.")
 
+            _pr_first_head = (pr_res.get("headlines") or [last_pr.get("topic", "")])[0]
+            _render_final_article_upload_box(
+                prefix="tab3_pr",
+                default_doc_type=pr_mode_label,
+                default_title=str(_pr_first_head or "").strip()[:80],
+            )
+
 
 
     else:
@@ -3705,13 +3851,12 @@ with tab_press:
                 )
                 if _pb_iss_files:
                     with st.container(key="tab3_pb_file_bar"):
-                        pbi_up, pbi_name, pbi_chg, pbi_del = st.columns([0.72, 3.32, 0.72, 0.72], vertical_alignment="center")
+                        pbi_up, pbi_name, pbi_chg, pbi_del = st.columns([0.72, 3.74, 0.44, 0.44], vertical_alignment="center")
                         with pbi_up:
                             with st.container(key="tab3_pb_file_btn"):
                                 pb_upload_files = st.file_uploader(
                                     "파일",
-                                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                                    accept_multiple_files=True,
+                                        accept_multiple_files=True,
                                     key=f"pb_iss_files_{_pb_iss_up_nonce}",
                                     label_visibility="collapsed",
                                 )
@@ -3729,13 +3874,12 @@ with tab_press:
                             with st.container(key="tab3_pb_change_btn"):
                                 pb_replace_files = st.file_uploader(
                                     "변경",
-                                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                                    accept_multiple_files=True,
+                                        accept_multiple_files=True,
                                     key=f"pb_iss_replace_{_pb_iss_rep_nonce}",
                                     label_visibility="collapsed",
                                 )
                         with pbi_del:
-                            if st.button("삭제", key="pb_iss_f_del_all", use_container_width=True):
+                            if st.button("", icon=":material/close:", help="파일 삭제", key="pb_iss_f_del_all", use_container_width=True):
                                 st.session_state["pb_iss_attached_files"] = []
                                 st.rerun()
                 else:
@@ -3743,7 +3887,6 @@ with tab_press:
                     with st.container(key="tab3_pb_dropzone"):
                         pb_upload_files = st.file_uploader(
                             "파일",
-                            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                             accept_multiple_files=True,
                             key=f"pb_iss_files_{_pb_iss_up_nonce}",
                             label_visibility="collapsed",
@@ -3958,12 +4101,11 @@ with tab_press:
 
             if _pb_ref_list:
                 with st.container(key="tab3_ref_file_bar"):
-                    pfb_up, pfb_name, pfb_chg, pfb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+                    pfb_up, pfb_name, pfb_chg, pfb_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
                     with pfb_up:
                         with st.container(key="tab3_ref_file_btn"):
                             pb_ref_uploaded = st.file_uploader(
                                 "파일",
-                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                                 accept_multiple_files=True,
                                 key=f"pb_ref_files_{_pb_up_nonce}",
                                 label_visibility="collapsed",
@@ -3982,13 +4124,12 @@ with tab_press:
                         with st.container(key="tab3_ref_change_btn"):
                             pb_ref_replaced = st.file_uploader(
                                 "변경",
-                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                                 accept_multiple_files=True,
                                 key=f"pb_ref_replace_{_pb_rep_nonce}",
                                 label_visibility="collapsed",
                             )
                     with pfb_del:
-                        if st.button("삭제", key="pb_rf_del_all", use_container_width=True):
+                        if st.button("", icon=":material/close:", help="파일 삭제", key="pb_rf_del_all", use_container_width=True):
                             st.session_state["pb_ref_files"] = []
                             st.rerun()
             else:
@@ -3996,7 +4137,6 @@ with tab_press:
                 with st.container(key="tab3_dropzone_full"):
                     pb_ref_uploaded = st.file_uploader(
                         "파일",
-                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                         accept_multiple_files=True,
                         key=f"pb_ref_files_{_pb_up_nonce}",
                         label_visibility="collapsed",
@@ -4338,6 +4478,13 @@ with tab_press:
                     sync_vault_after_mutation(f"save pushback material #{new_aid}")
                     st.success(f"아카이브(#{new_aid})에 저장되었습니다.")
 
+                _pb_first_head = (pb_res.get("headlines") or [last_pb.get("negative_issue", "")])[0]
+                _render_final_article_upload_box(
+                    prefix="tab3_pb",
+                    default_doc_type="기획자료" if "기획" in str(last_pb.get("material_type", "")) else "보도자료",
+                    default_title=str(_pb_first_head or "").strip()[:80],
+                )
+
             render_accumulated_history_table(
                 get_unified_external_response_items(),
                 section_title="외부 대응 리스트",
@@ -4370,12 +4517,11 @@ with tab_factcheck:
             )
             if _fc_att:
                 with st.container(key="tab2_fc_file_bar"):
-                    fcf_up, fcf_name, fcf_chg, fcf_del = st.columns([0.72, 3.32, 0.72, 0.72], vertical_alignment="center")
+                    fcf_up, fcf_name, fcf_chg, fcf_del = st.columns([0.72, 3.74, 0.44, 0.44], vertical_alignment="center")
                     with fcf_up:
                         with st.container(key="tab2_fc_file_btn"):
                             fc_uploaded = st.file_uploader(
                                 "파일",
-                                type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
                                 label_visibility="collapsed",
                                 key=f"fc_file_uploader_{_fc_up_nonce}",
                             )
@@ -4389,12 +4535,11 @@ with tab_factcheck:
                         with st.container(key="tab2_fc_change_btn"):
                             fc_replaced = st.file_uploader(
                                 "변경",
-                                type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
                                 label_visibility="collapsed",
                                 key=f"fc_file_replace_{_fc_rep_nonce}",
                             )
                     with fcf_del:
-                        if st.button("삭제", key="fc_f_del_btn", use_container_width=True):
+                        if st.button("", icon=":material/close:", help="파일 삭제", key="fc_f_del_btn", use_container_width=True):
                             st.session_state.pop("fc_attached_file", None)
                             st.rerun()
             else:
@@ -4402,7 +4547,7 @@ with tab_factcheck:
                 with st.container(key="tab2_fc_dropzone"):
                     fc_uploaded = st.file_uploader(
                         "파일",
-                        type=["pdf", "docx", "hwp", "hwpx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
                         label_visibility="collapsed",
                         key=f"fc_file_uploader_{_fc_up_nonce}",
                     )
@@ -4410,17 +4555,50 @@ with tab_factcheck:
             with st.container(key="tab2_fc_run_wrap"):
                 fc_load_clicked = st.button("본문 추출", use_container_width=True, key="fc_fetch_btn")
 
-    _fc_incoming = fc_replaced or fc_uploaded
+    _fc_incoming_raw = fc_replaced or fc_uploaded
+    _fc_incoming = (
+        _fc_incoming_raw[0]
+        if isinstance(_fc_incoming_raw, list) and _fc_incoming_raw
+        else (None if isinstance(_fc_incoming_raw, list) else _fc_incoming_raw)
+    )
     if _fc_incoming is not None:
         try:
-            extracted_fc = extract_text_from_bytes(_fc_incoming.name, _fc_incoming.getvalue()).strip()
-            inferred_title = Path(_fc_incoming.name).stem
+            _fc_raw_bytes = _fc_incoming.getvalue()
+            _fc_ext = Path(_fc_incoming.name).suffix.lower()
+            _fc_img_mimes = {
+                ".png": "image/png",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".webp": "image/webp",
+                ".gif": "image/gif",
+                ".bmp": "image/bmp",
+            }
+            if _fc_ext in _fc_img_mimes:
+                if not secrets.gemini_api_key:
+                    raise RuntimeError("이미지 본문 추출을 위해 GEMINI_API_KEY 설정이 필요합니다.")
+                with st.spinner("이미지에서 기사 제목·매체명·본문을 판독하는 중..."):
+                    _img_res, _ = pr_engine.extract_article_from_image(
+                        image_bytes=_fc_raw_bytes,
+                        mime_type=_fc_img_mimes[_fc_ext],
+                        filename=_fc_incoming.name,
+                        actor_role=current_role,
+                    )
+                sync_usage_to_vault_silently("record factcheck image ocr api usage")
+                extracted_fc = str(_img_res.get("body") or "").strip()
+                inferred_title = str(_img_res.get("title") or "").strip() or Path(_fc_incoming.name).stem
+                inferred_media = str(_img_res.get("media") or "").strip()
+                if not extracted_fc:
+                    raise ValueError("이미지에서 기사 본문 텍스트를 찾지 못했습니다. 해상도가 선명한 이미지를 올려주세요.")
+            else:
+                extracted_fc = extract_text_from_bytes(_fc_incoming.name, _fc_raw_bytes).strip()
+                inferred_title = Path(_fc_incoming.name).stem
+                inferred_media = ""
             st.session_state["fc_attached_file"] = {"name": _fc_incoming.name, "text": extracted_fc}
             st.session_state["fc_article_title"] = inferred_title
-            st.session_state["fc_article_media"] = ""
+            st.session_state["fc_article_media"] = inferred_media
             st.session_state["fc_article_body"] = extracted_fc
             st.session_state["fc_title_edit"] = inferred_title
-            st.session_state["fc_media_edit"] = ""
+            st.session_state["fc_media_edit"] = inferred_media
             st.session_state["fc_body_edit"] = extracted_fc
             st.session_state.pop("last_factcheck_result", None)
             if fc_replaced is not None:
@@ -4497,6 +4675,14 @@ with tab_factcheck:
         label_visibility="collapsed",
     )
 
+    fc_request = st.text_area(
+        "요청내용",
+        placeholder="요청내용",
+        height="content",
+        key="fc_request_edit",
+        label_visibility="collapsed",
+    )
+
     fc_btn_slot = st.empty()
     fc_run_clicked = fc_btn_slot.button(
         "실행",
@@ -4511,13 +4697,23 @@ with tab_factcheck:
         else:
             try:
                 _render_busy_progress(fc_btn_slot, "실행", 0)
-                plan = local_analyze_query(f"{fc_title}\n{fc_body[:1500]}", "사건/사고/민원", "부정")
+                _fc_req_clean = fc_request.strip()
+                _fc_query_seed = (
+                    f"{fc_title}\n{_fc_req_clean}\n{fc_body[:1500]}"
+                    if _fc_req_clean
+                    else f"{fc_title}\n{fc_body[:1500]}"
+                )
+                plan = local_analyze_query(_fc_query_seed, "사건/사고/민원", "부정")
                 _render_busy_progress(fc_btn_slot, "실행", 25)
                 ctx = build_selective_context(
                     db,
                     crypto,
                     stock_code=stock_code,
-                    query=f"{fc_title}\n{fc_body[:2000]}",
+                    query=(
+                        f"{fc_title}\n{_fc_req_clean}\n{fc_body[:2000]}"
+                        if _fc_req_clean
+                        else f"{fc_title}\n{fc_body[:2000]}"
+                    ),
                     issue_tag="사건/사고/민원",
                     analysis=plan,
                     decrypted_archives=get_session_decrypted_archives(),
@@ -4529,6 +4725,7 @@ with tab_factcheck:
                     article_body=fc_body.strip(),
                     context_bundle=ctx,
                     guidelines=guidelines,
+                    focus_request=_fc_req_clean,
                     actor_role=current_role,
                 )
                 _render_busy_progress(fc_btn_slot, "실행", 85)
@@ -5320,17 +5517,18 @@ with tab_search:
                 up_start = (up_cur_page - 1) * up_page_size
                 up_slice = docs_subset[up_start : up_start + up_page_size]
 
-                with st.container(border=True):
+                with st.container(border=True, key=f"otr_file_tbl_{scope_prefix}_{tab_slug}"):
                     _up_col_spec = [0.50, 0.92, 0.78, 0.98, 2.92, 0.50, 0.50, 0.50]
-                    th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
-                    th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-                    th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
-                    th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-                    th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
-                    th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-                    th6.markdown("", unsafe_allow_html=True)
-                    th7.markdown("", unsafe_allow_html=True)
-                    th8.markdown("", unsafe_allow_html=True)
+                    with st.container(key=f"otr_file_hdr_{scope_prefix}_{tab_slug}"):
+                        th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
+                        th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+                        th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+                        th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
+                        th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
+                        th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                        th6.markdown("", unsafe_allow_html=True)
+                        th7.markdown("", unsafe_allow_html=True)
+                        th8.markdown("", unsafe_allow_html=True)
                     for idx_u, rd in enumerate(up_slice):
                         row_no_u = up_total - (up_start + idx_u)
                         rd_rel = extract_document_release_date(
@@ -5342,58 +5540,60 @@ with tab_search:
                         )
                         rd_type_clean = _normalize_doc_type(rd.get("doc_type"))
                         rd_title_clean = str(rd.get("title") or "").strip()
-                        r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_up_col_spec, vertical_alignment="center")
-                        r1.markdown(
-                            f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_u}</div>",
-                            unsafe_allow_html=True,
-                        )
-                        r2.markdown(
-                            f"<div style='text-align:center;font-size:0.86rem;color:#0F172A;white-space:nowrap;'>"
-                            f"{_html_mod.escape(rd_date_disp)}</div>",
-                            unsafe_allow_html=True,
-                        )
-                        r3.markdown(
-                            f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;white-space:nowrap;'>"
-                            f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
-                            unsafe_allow_html=True,
-                        )
-                        r4.markdown(
-                            f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};word-break:keep-all;'>"
-                            f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
-                            unsafe_allow_html=True,
-                        )
-                        r5.markdown(
-                            f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
-                            unsafe_allow_html=True,
-                        )
-                        if r6.button(
-                            "",
-                            icon=":material/open_in_new:",
-                            help="원문 열기",
-                            key=f"tab5_open_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
-                            use_container_width=True,
-                        ):
-                            open_ref_doc_dialog(rd, highlight_kw=ds_kw)
-                        dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
-                        dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-                        r7.download_button(
-                            "",
-                            data=dl_bytes,
-                            file_name=f"{dl_stem}.txt",
-                            mime="text/plain",
-                            icon=":material/download:",
-                            help="다운로드",
-                            key=f"tab5_dl_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
-                            use_container_width=True,
-                        )
-                        if r8.button(
-                            "",
-                            icon=":material/edit:",
-                            help="제목·분류 수정 / 삭제",
-                            key=f"tab5_edit_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
-                            use_container_width=True,
-                        ):
-                            open_ref_doc_edit_dialog(rd)
+                        _fl_stripe = "even" if idx_u % 2 == 0 else "odd"
+                        with st.container(key=f"otr_file_row_{_fl_stripe}_{scope_prefix}_{tab_slug}_{up_cur_page}_{idx_u}"):
+                            r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_up_col_spec, vertical_alignment="center")
+                            r1.markdown(
+                                f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_u}</div>",
+                                unsafe_allow_html=True,
+                            )
+                            r2.markdown(
+                                f"<div style='text-align:center;font-size:0.86rem;color:#0F172A;white-space:nowrap;'>"
+                                f"{_html_mod.escape(rd_date_disp)}</div>",
+                                unsafe_allow_html=True,
+                            )
+                            r3.markdown(
+                                f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;white-space:nowrap;'>"
+                                f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
+                                unsafe_allow_html=True,
+                            )
+                            r4.markdown(
+                                f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};word-break:keep-all;'>"
+                                f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
+                                unsafe_allow_html=True,
+                            )
+                            r5.markdown(
+                                f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
+                                unsafe_allow_html=True,
+                            )
+                            if r6.button(
+                                "",
+                                icon=":material/open_in_new:",
+                                help="원문 열기",
+                                key=f"tab5_open_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
+                                use_container_width=True,
+                            ):
+                                open_ref_doc_dialog(rd, highlight_kw=ds_kw)
+                            dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
+                            dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
+                            r7.download_button(
+                                "",
+                                data=dl_bytes,
+                                file_name=f"{dl_stem}.txt",
+                                mime="text/plain",
+                                icon=":material/download:",
+                                help="다운로드",
+                                key=f"tab5_dl_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
+                                use_container_width=True,
+                            )
+                            if r8.button(
+                                "",
+                                icon=":material/edit:",
+                                help="제목·분류 수정 / 삭제",
+                                key=f"tab5_edit_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
+                                use_container_width=True,
+                            ):
+                                open_ref_doc_edit_dialog(rd)
 
                 if up_total_pages > 1:
                     up_p1, up_p2, up_p3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
@@ -5841,12 +6041,11 @@ with tab_db:
 
             if _du_staged:
                 with st.container(key="tab5_du_file_bar"):
-                    duf_up, duf_name, duf_chg, duf_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+                    duf_up, duf_name, duf_chg, duf_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
                     with duf_up:
                         with st.container(key="tab5_du_file_btn"):
                             du_uploaded = st.file_uploader(
                                 "파일",
-                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                                 accept_multiple_files=True,
                                 key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
                                 label_visibility="collapsed",
@@ -5871,13 +6070,12 @@ with tab_db:
                         with st.container(key="tab5_du_change_btn"):
                             du_replaced = st.file_uploader(
                                 "변경",
-                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                                 accept_multiple_files=True,
                                 key=f"tab6_du_replace_{_up_ver}_{_du_rep_nonce}",
                                 label_visibility="collapsed",
                             )
                     with duf_del:
-                        if st.button("삭제", key=f"tab5_du_del_all_{_up_ver}", use_container_width=True):
+                        if st.button("", icon=":material/close:", help="파일 삭제", key=f"tab5_du_del_all_{_up_ver}", use_container_width=True):
                             st.session_state["tab5_du_staged_files"] = []
                             st.rerun()
             else:
@@ -5885,7 +6083,6 @@ with tab_db:
                 with st.container(key="tab5_du_dropzone_full"):
                     du_uploaded = st.file_uploader(
                         "파일",
-                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
                         accept_multiple_files=True,
                         key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
                         label_visibility="collapsed",
@@ -6821,3 +7018,472 @@ with tab_memo:
                 if st.button(">", key="tab9_memo_next", disabled=(m_cur_page >= m_total_pages), use_container_width=True):
                     st.session_state["tab9_memo_page"] = min(m_total_pages, m_cur_page + 1)
                     st.rerun()
+
+
+# ======================================================================
+# [탭 9] 통계 (기간별 당사 뉴스 보도량 · 논조 · 주제 · 매체 · 키워드 통계 분석)
+# ======================================================================
+with tab_stats:
+    _STATS_POS_HINTS = (
+        "수주", "계약", "착공", "준공", "완판", "흑자", "성장", "확대", "돌파", "수상",
+        "선정", "협약", "MOU", "개선", "호조", "친환경", "풍력", "모듈러", "신사업",
+        "흥행", "청약", "최고", "상승", "반등", "강화", "배당", "혁신", "출시", "개최",
+    )
+    _STATS_NEG_HINTS = (
+        "사고", "사망", "추락", "붕괴", "화재", "중대재해", "소송", "갈등", "분쟁", "피해",
+        "적자", "손실", "하락", "급감", "위기", "리스크", "부실", "우려", "압수수색", "조사",
+        "과징금", "담합", "비리", "리베이트", "파업", "미분양", "지연", "철회", "경고", "제재",
+    )
+    _STATS_CAT_RULES: list[tuple[str, tuple[str, ...]]] = [
+        ("안전·규제·리스크", ("안전", "중대재해", "사고", "화재", "붕괴", "소송", "공정위", "담합", "리베이트", "과징금", "제재", "조사", "분쟁", "갈등", "하자")),
+        ("수주·분양", ("수주", "시공권", "재건축", "재개발", "정비사업", "분양", "청약", "하늘채", "모델하우스", "착공", "준공", "공급계약", "도급", "입주")),
+        ("실적·재무", ("실적", "매출", "영업이익", "순이익", "적자", "흑자", "PF", "부채", "차입", "신용등급", "유상증자", "회사채", "배당", "주가", "IR")),
+        ("신사업·ESG", ("풍력", "수소", "모듈러", "수처리", "친환경", "신재생", "탄소", "ESG", "스마트건설", "에너지", "태양광", "해상풍력", "바이오")),
+        ("경영·인사·지배구조", ("대표이사", "사장", "인사", "임원", "주총", "주주총회", "이사회", "합병", "지배구조", "조직개편", "코오롱그룹", "계열사")),
+        ("브랜드·사회공헌", ("캠페인", "봉사", "기부", "후원", "장학", "수상", "디자인", "브랜드", "사회공헌", "스포츠", "골프", "마라톤")),
+    ]
+    _STATS_STOPWORDS = frozenset({
+        "코오롱글로벌", "코오롱", "글로벌", "건설", "건설사", "기자", "뉴스", "보도", "관련", "올해",
+        "지난해", "최근", "이번", "통해", "대해", "위해", "따라", "기준", "대비", "이상", "이하",
+        "국내", "해외", "시장", "업계", "기업", "그룹", "사업", "추진", "진행", "예정", "밝혀",
+        "전망", "기록", "달성", "규모", "억원", "만원", "퍼센트", "종합", "단독", "속보", "포토",
+    })
+
+    def _classify_news_local(art: dict[str, Any]) -> tuple[str, str]:
+        blob = f"{art.get('title', '')} {art.get('snippet', '')}"
+        pos_hits = sum(1 for kw in _STATS_POS_HINTS if kw in blob)
+        neg_hits = sum(1 for kw in _STATS_NEG_HINTS if kw in blob)
+        if neg_hits > pos_hits and neg_hits >= 1:
+            tone = "부정"
+        elif pos_hits > neg_hits and pos_hits >= 1:
+            tone = "긍정"
+        else:
+            tone = "중립"
+
+        cat = "기타"
+        for cname, kws in _STATS_CAT_RULES:
+            if any(kw in blob for kw in kws):
+                cat = cname
+                break
+        return tone, cat
+
+    def _extract_stats_keywords(arts: list[dict[str, Any]], top_n: int = 15) -> list[tuple[str, int]]:
+        counts: dict[str, int] = {}
+        for a in arts:
+            txt = f"{a.get('title', '')} {a.get('snippet', '')}"
+            tokens = _re_mod.findall(r"[가-힣]{2,}|[A-Za-z]{2,}", txt)
+            seen_in_art: set[str] = set()
+            for tok in tokens:
+                tok_clean = tok.strip()
+                if len(tok_clean) < 2 or tok_clean in _STATS_STOPWORDS or tok_clean == company_name:
+                    continue
+                if tok_clean in seen_in_art:
+                    continue
+                seen_in_art.add(tok_clean)
+                counts[tok_clean] = counts.get(tok_clean, 0) + 1
+        return sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:top_n]
+
+    st_c1, st_c2 = st.columns([2.8, 1.1], vertical_alignment="bottom")
+    with st_c1:
+        stats_period = st.radio(
+            "통계 분석 기간",
+            ["최근 일주일", "최근 한달", "최근 3개월", "직접 선택"],
+            horizontal=True,
+            key="tab9_stats_period",
+        )
+    with st_c2:
+        stats_btn_slot = st.empty()
+        stats_run_clicked = stats_btn_slot.button(
+            "통계 분석 실행",
+            type="primary",
+            use_container_width=True,
+            key="tab9_stats_run_btn",
+        )
+
+    stats_start_str = ""
+    stats_end_str = ""
+    if stats_period == "직접 선택":
+        sd1, sd2 = st.columns(2)
+        with sd1:
+            stats_dt_start = st.date_input("시작일", value=date.today() - timedelta(days=30), key="tab9_stats_start")
+            stats_start_str = stats_dt_start.strftime("%Y-%m-%d")
+        with sd2:
+            stats_dt_end = st.date_input("종료일", value=date.today(), key="tab9_stats_end")
+            stats_end_str = stats_dt_end.strftime("%Y-%m-%d")
+
+    stats_use_ai = st.checkbox(
+        "AI 논조·주제 심층 분석 및 종합 리포트 포함 (Gemini Flash 사용)",
+        value=bool(secrets.gemini_api_key and not budget_status.is_hard_capped),
+        disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+        key="tab9_stats_use_ai",
+    )
+
+    if stats_run_clicked:
+        if stats_period == "직접 선택" and stats_start_str > stats_end_str:
+            st.error("시작일이 종료일보다 늦을 수 없습니다.")
+        else:
+            try:
+                _render_busy_progress(stats_btn_slot, "실행", 0)
+                if stats_period == "최근 일주일":
+                    s_days = 7
+                    s_start_iso = (date.today() - timedelta(days=7)).strftime("%Y-%m-%d")
+                    s_end_iso = date.today().strftime("%Y-%m-%d")
+                elif stats_period == "최근 한달":
+                    s_days = 30
+                    s_start_iso = (date.today() - timedelta(days=30)).strftime("%Y-%m-%d")
+                    s_end_iso = date.today().strftime("%Y-%m-%d")
+                elif stats_period == "최근 3개월":
+                    s_days = 90
+                    s_start_iso = (date.today() - timedelta(days=90)).strftime("%Y-%m-%d")
+                    s_end_iso = date.today().strftime("%Y-%m-%d")
+                else:
+                    s_start_iso = stats_start_str
+                    s_end_iso = stats_end_str
+                    s_days = max(1, (date.fromisoformat(s_end_iso) - date.fromisoformat(s_start_iso)).days + 1)
+
+                period_lbl_s = f"{s_start_iso} ~ {s_end_iso}"
+                _render_busy_progress(stats_btn_slot, "실행", 25)
+
+                fetched_news = fetch_kgc_period_news(
+                    company_name,
+                    period_days=s_days,
+                    max_articles=80,
+                    start_date=s_start_iso if stats_period == "직접 선택" else "",
+                    end_date=s_end_iso if stats_period == "직접 선택" else "",
+                )
+                # DB에 수집·저장된 기사 중 해당 기간 기사도 중복 제거해 병합
+                merged_news: list[dict[str, Any]] = []
+                seen_norm_titles: set[str] = set()
+                for _fa in fetched_news:
+                    _tn = _re_mod.sub(r"\s+", " ", str(_fa.get("title") or "")).strip()
+                    if not _tn or _tn in seen_norm_titles:
+                        continue
+                    seen_norm_titles.add(_tn)
+                    merged_news.append(
+                        {
+                            "title": _tn,
+                            "outlet": str(_fa.get("outlet") or "미상").strip() or "미상",
+                            "published_at": str(_fa.get("published_at") or "-")[:10],
+                            "snippet": str(_fa.get("snippet") or "").strip(),
+                            "url": str(_fa.get("url") or "").strip(),
+                        }
+                    )
+                for _da in db.list_media_articles(stock_code, limit=300):
+                    _d_pub = str(_da.get("published_at") or "")[:10]
+                    if len(_d_pub) == 10 and s_start_iso <= _d_pub <= s_end_iso:
+                        _tn = _re_mod.sub(r"\s+", " ", str(_da.get("title") or "")).strip()
+                        if not _tn or _tn in seen_norm_titles:
+                            continue
+                        seen_norm_titles.add(_tn)
+                        merged_news.append(
+                            {
+                                "title": _tn,
+                                "outlet": str(_da.get("outlet") or "미상").strip() or "미상",
+                                "published_at": _d_pub,
+                                "snippet": str(_da.get("snippet") or "").strip(),
+                                "url": str(_da.get("url") or "").strip(),
+                            }
+                        )
+                merged_news.sort(key=lambda x: x.get("published_at", ""), reverse=True)
+                _render_busy_progress(stats_btn_slot, "실행", 55)
+
+                ai_report: dict[str, Any] | None = None
+                ai_meta_s: dict[str, Any] = {}
+                cls_map: dict[int, tuple[str, str]] = {}
+
+                if merged_news and stats_use_ai and secrets.gemini_api_key and not budget_status.is_hard_capped:
+                    _render_busy_progress(stats_btn_slot, "실행", 75)
+                    ai_res_s, ai_meta_s = pr_engine.analyze_company_news_statistics(
+                        period_label=period_lbl_s,
+                        articles=merged_news[:80],
+                        actor_role=current_role,
+                    )
+                    sync_usage_to_vault_silently("record news statistics api usage")
+                    ai_report = ai_res_s
+                    for _ci in ai_res_s.get("article_classifications") or []:
+                        _idx_i = int(_ci.get("index") or 0)
+                        _t_val = str(_ci.get("tone") or "").strip()
+                        _c_val = str(_ci.get("category") or "").strip()
+                        if _t_val not in ("긍정", "중립", "부정"):
+                            _t_val = "중립"
+                        if not _c_val:
+                            _c_val = "기타"
+                        if _idx_i >= 1:
+                            cls_map[_idx_i] = (_t_val, _c_val)
+
+                enriched_news: list[dict[str, Any]] = []
+                for idx_a, art in enumerate(merged_news, start=1):
+                    if idx_a in cls_map:
+                        t_lbl, c_lbl = cls_map[idx_a]
+                    else:
+                        t_lbl, c_lbl = _classify_news_local(art)
+                    enriched_news.append({**art, "tone": t_lbl, "category": c_lbl})
+
+                _render_busy_progress(stats_btn_slot, "실행", 100)
+                st.session_state["tab9_last_news_stats"] = {
+                    "period_label": period_lbl_s,
+                    "period_days": s_days,
+                    "articles": enriched_news,
+                    "ai_report": ai_report,
+                    "ai_meta": ai_meta_s,
+                    "generated_at": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
+                }
+                st.session_state["tab9_stats_page"] = 1
+                st.rerun()
+            except BudgetHardCapError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"뉴스 통계 분석 오류: {exc}")
+
+    last_stats = st.session_state.get("tab9_last_news_stats")
+    if last_stats:
+        s_arts = list(last_stats.get("articles") or [])
+        s_period_lbl = str(last_stats.get("period_label") or "")
+        s_period_days = max(1, int(last_stats.get("period_days") or 1))
+        s_ai_rep = last_stats.get("ai_report")
+        s_ai_meta = last_stats.get("ai_meta") or {}
+
+        st.divider()
+        _meta_tail = (
+            f" · AI 분류 적용 (`{s_ai_meta.get('model_id')}`, 추정 비용 ${float(s_ai_meta.get('cost_usd', 0.0)):.4f})"
+            if s_ai_rep
+            else " · 로컬 규칙 기반 자동 분류 (API 비용 $0)"
+        )
+        st.caption(f"분석 대상: {company_name} · 기간: {s_period_lbl} ({s_period_days}일) · 생성: {last_stats.get('generated_at', '')}{_meta_tail}")
+
+        if not s_arts:
+            st.info("선택한 기간에 수집된 당사 뉴스 기사가 없습니다. 기간을 넓혀 다시 실행해 보세요.")
+        else:
+            tot_cnt = len(s_arts)
+            daily_avg = tot_cnt / float(s_period_days)
+            pos_cnt = sum(1 for a in s_arts if a.get("tone") == "긍정")
+            neu_cnt = sum(1 for a in s_arts if a.get("tone") == "중립")
+            neg_cnt = sum(1 for a in s_arts if a.get("tone") == "부정")
+            pos_pct = (pos_cnt / tot_cnt) * 100.0
+            neu_pct = (neu_cnt / tot_cnt) * 100.0
+            neg_pct = (neg_cnt / tot_cnt) * 100.0
+
+            outlet_counts: dict[str, int] = {}
+            for a in s_arts:
+                ol = str(a.get("outlet") or "미상").strip() or "미상"
+                outlet_counts[ol] = outlet_counts.get(ol, 0) + 1
+            top_outlets = sorted(outlet_counts.items(), key=lambda x: (-x[1], x[0]))
+            top_outlet_str = f"{top_outlets[0][0]} ({top_outlets[0][1]}건)" if top_outlets else "-"
+
+            # 1) 핵심 KPI 카드 4열
+            k1, k2, k3, k4 = st.columns(4)
+            with k1:
+                with st.container(border=True):
+                    st.metric("총 보도 건수", f"{tot_cnt:,}건")
+            with k2:
+                with st.container(border=True):
+                    st.metric("일평균 보도량", f"{daily_avg:.1f}건/일")
+            with k3:
+                with st.container(border=True):
+                    st.metric("긍정 / 부정 비중", f"{pos_pct:.0f}% / {neg_pct:.0f}%", delta=f"중립 {neu_pct:.0f}%", delta_color="off")
+            with k4:
+                with st.container(border=True):
+                    st.metric("최다 보도 매체", top_outlet_str)
+
+            # 2) 일자별 보도량 추이 (논조별 스택 막대 차트)
+            st.markdown("**일자별 보도량 추이**")
+            daily_rows: dict[str, dict[str, int]] = {}
+            for a in s_arts:
+                dt_k = str(a.get("published_at") or "-")[:10]
+                if len(dt_k) != 10:
+                    continue
+                bucket = daily_rows.setdefault(dt_k, {"긍정": 0, "중립": 0, "부정": 0})
+                t_k = a.get("tone", "중립")
+                if t_k not in bucket:
+                    t_k = "중립"
+                bucket[t_k] += 1
+            if daily_rows:
+                df_daily = pd.DataFrame.from_dict(daily_rows, orient="index").sort_index()
+                st.bar_chart(df_daily, color=["#0D9488", "#94A3B8", "#DC2626"], use_container_width=True)
+            else:
+                st.caption("일자 정보가 포함된 기사가 없어 일별 추이 차트를 생략합니다.")
+
+            # 3) 논조 분포 & 주제(카테고리) 분포 (2열)
+            st_col_l, st_col_r = st.columns(2)
+            with st_col_l:
+                st.markdown("**논조별 분포**")
+                tone_df = pd.DataFrame(
+                    [
+                        {"논조": "긍정", "건수": pos_cnt, "비중(%)": round(pos_pct, 1)},
+                        {"논조": "중립", "건수": neu_cnt, "비중(%)": round(neu_pct, 1)},
+                        {"논조": "부정", "건수": neg_cnt, "비중(%)": round(neg_pct, 1)},
+                    ]
+                )
+                st.dataframe(tone_df, hide_index=True, use_container_width=True)
+            with st_col_r:
+                st.markdown("**주제별 분포**")
+                cat_counts: dict[str, int] = {}
+                for a in s_arts:
+                    ck = str(a.get("category") or "기타")
+                    cat_counts[ck] = cat_counts.get(ck, 0) + 1
+                cat_sorted = sorted(cat_counts.items(), key=lambda x: (-x[1], x[0]))
+                cat_df = pd.DataFrame(
+                    [
+                        {"주제": k, "건수": v, "비중(%)": round((v / tot_cnt) * 100.0, 1)}
+                        for k, v in cat_sorted
+                    ]
+                )
+                st.dataframe(cat_df, hide_index=True, use_container_width=True)
+
+            # 4) 매체별 TOP 15 & 핵심 키워드 TOP 15 (2열)
+            st_m_l, st_m_r = st.columns(2)
+            with st_m_l:
+                st.markdown("**매체별 보도 건수 (상위 15)**")
+                outlet_rows = []
+                for ol_nm, ol_cnt in top_outlets[:15]:
+                    ol_pos = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "긍정")
+                    ol_neg = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "부정")
+                    outlet_rows.append(
+                        {
+                            "매체명": ol_nm,
+                            "건수": ol_cnt,
+                            "비중(%)": round((ol_cnt / tot_cnt) * 100.0, 1),
+                            "긍정": ol_pos,
+                            "부정": ol_neg,
+                        }
+                    )
+                st.dataframe(pd.DataFrame(outlet_rows), hide_index=True, use_container_width=True)
+            with st_m_r:
+                st.markdown("**핵심 키워드 빈도 (상위 15)**")
+                top_kws = _extract_stats_keywords(s_arts, top_n=15)
+                if top_kws:
+                    kw_df = pd.DataFrame(
+                        [{"키워드": kw, "출현 기사 수": cnt} for kw, cnt in top_kws]
+                    )
+                    st.dataframe(kw_df, hide_index=True, use_container_width=True)
+                else:
+                    st.caption("추출된 키워드가 없습니다.")
+
+            # 5) AI 뉴스 동향 종합 리포트
+            if s_ai_rep:
+                st.divider()
+                render_comment_card(
+                    title=f"{company_name} 뉴스 동향 종합 리포트 ({s_period_lbl})",
+                    subtitle=f"수집 기사 {tot_cnt}건 분석 (긍정 {pos_cnt} · 중립 {neu_cnt} · 부정 {neg_cnt})",
+                    body=str(s_ai_rep.get("executive_summary") or ""),
+                    variant="basic",
+                    copy_label="종합 리포트 복사",
+                    copy_key="tab9_stats_report_copy",
+                )
+                r_c1, r_c2 = st.columns(2)
+                with r_c1:
+                    with st.container(border=True):
+                        st.markdown("**긍정 보도 견인 요인**")
+                        _p_drvs = s_ai_rep.get("positive_drivers") or []
+                        st.markdown("\n".join(f"- {x}" for x in _p_drvs) if _p_drvs else "- 특이 사항 없음")
+                with r_c2:
+                    with st.container(border=True):
+                        st.markdown("**부정·주의 보도 요인**")
+                        _n_drvs = s_ai_rep.get("risk_drivers") or []
+                        st.markdown("\n".join(f"- {x}" for x in _n_drvs) if _n_drvs else "- 특이 부정 이슈 없음")
+                _imp_list = s_ai_rep.get("pr_implications") or []
+                if _imp_list:
+                    with st.container(border=True):
+                        st.markdown("**홍보·리스크 대응 시사점**")
+                        st.markdown("\n".join(f"- {x}" for x in _imp_list))
+
+            # 6) 수집 기사 전체 리스트 (필터 + 10줄 표 + 엑셀 다운로드)
+            st.divider()
+            sl_h1, sl_h2, sl_h3, sl_h4 = st.columns([1.8, 1.0, 1.2, 1.0], vertical_alignment="center")
+            with sl_h1:
+                st.markdown(f"**수집 뉴스 리스트 ({tot_cnt}건)**")
+            with sl_h2:
+                sf_tone = st.selectbox("논조", ["전체", "긍정", "중립", "부정"], key="tab9_sf_tone", label_visibility="collapsed")
+            with sl_h3:
+                _all_cats = ["전체"] + sorted({str(a.get("category") or "기타") for a in s_arts})
+                sf_cat = st.selectbox("주제", _all_cats, key="tab9_sf_cat", label_visibility="collapsed")
+            with sl_h4:
+                _stats_xl_bytes = build_excel_bytes(
+                    {
+                        "뉴스목록": [
+                            {
+                                "날짜": a.get("published_at", ""),
+                                "매체명": a.get("outlet", ""),
+                                "논조": a.get("tone", ""),
+                                "주제": a.get("category", ""),
+                                "제목": a.get("title", ""),
+                                "링크": a.get("url", ""),
+                            }
+                            for a in s_arts
+                        ],
+                        "매체통계": outlet_rows,
+                        "주제통계": cat_df.to_dict(orient="records"),
+                    }
+                )
+                st.download_button(
+                    "엑셀 저장",
+                    data=_stats_xl_bytes,
+                    file_name=f"{company_name}_뉴스통계_{s_period_lbl.replace(' ', '')}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    key="tab9_stats_xl_dl",
+                )
+
+            filtered_s_arts = [
+                a
+                for a in s_arts
+                if (sf_tone == "전체" or a.get("tone") == sf_tone)
+                and (sf_cat == "전체" or a.get("category") == sf_cat)
+            ]
+            sf_total = len(filtered_s_arts)
+            sf_page_size = 10
+            sf_total_pages = max(1, (sf_total + sf_page_size - 1) // sf_page_size)
+            sf_cur_page = max(1, min(sf_total_pages, int(st.session_state.get("tab9_stats_page", 1))))
+            st.session_state["tab9_stats_page"] = sf_cur_page
+            sf_start = (sf_cur_page - 1) * sf_page_size
+            sf_slice = filtered_s_arts[sf_start : sf_start + sf_page_size]
+
+            if not sf_slice:
+                st.info("선택한 필터 조건에 일치하는 기사가 없습니다.")
+            else:
+                with st.container(border=True, key="otr_file_tbl_stats"):
+                    _st_col_spec = [0.50, 0.90, 0.88, 0.62, 0.95, 2.75, 0.45]
+                    with st.container(key="otr_file_hdr_stats"):
+                        sh1, sh2, sh3, sh4, sh5, sh6, sh7 = st.columns(_st_col_spec, vertical_alignment="center")
+                        sh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+                        sh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+                        sh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
+                        sh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>논조</div>", unsafe_allow_html=True)
+                        sh5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>주제</div>", unsafe_allow_html=True)
+                        sh6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                        sh7.markdown("", unsafe_allow_html=True)
+
+                    for idx_sa, sa in enumerate(sf_slice):
+                        sa_no = sf_total - (sf_start + idx_sa)
+                        sa_tone = str(sa.get("tone") or "중립")
+                        sa_tone_color = {"긍정": "#0F766E", "부정": "#DC2626", "중립": "#475569"}.get(sa_tone, "#475569")
+                        _sa_stripe = "even" if idx_sa % 2 == 0 else "odd"
+                        with st.container(key=f"otr_file_row_{_sa_stripe}_stats_{sf_cur_page}_{idx_sa}"):
+                            sr1, sr2, sr3, sr4, sr5, sr6, sr7 = st.columns(_st_col_spec, vertical_alignment="center")
+                            sr1.markdown(f"<div style='text-align:center;font-size:0.85rem;'>{sa_no}</div>", unsafe_allow_html=True)
+                            sr2.markdown(f"<div style='text-align:center;font-size:0.84rem;white-space:nowrap;'>{_html_mod.escape(str(sa.get('published_at') or '-'))}</div>", unsafe_allow_html=True)
+                            sr3.markdown(f"<div style='text-align:center;font-size:0.84rem;word-break:keep-all;'>{_html_mod.escape(str(sa.get('outlet') or '-'))}</div>", unsafe_allow_html=True)
+                            sr4.markdown(f"<div style='text-align:center;font-size:0.83rem;font-weight:700;color:{sa_tone_color};white-space:nowrap;'>{_html_mod.escape(sa_tone)}</div>", unsafe_allow_html=True)
+                            sr5.markdown(f"<div style='text-align:center;font-size:0.82rem;color:#1B4F72;word-break:keep-all;'>{_html_mod.escape(str(sa.get('category') or '기타'))}</div>", unsafe_allow_html=True)
+                            sr6.markdown(f"<div style='font-size:0.87rem;line-height:1.42;word-break:keep-all;'>{_html_mod.escape(str(sa.get('title') or ''))}</div>", unsafe_allow_html=True)
+                            if sa.get("url"):
+                                sr7.link_button("", sa["url"], icon=":material/open_in_new:", help="기사 원문 보기", use_container_width=True)
+                            else:
+                                sr7.markdown("", unsafe_allow_html=True)
+
+                if sf_total_pages > 1:
+                    sp1, sp2, sp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
+                    with sp1:
+                        if st.button("<", key="tab9_stats_prev", disabled=(sf_cur_page <= 1), use_container_width=True):
+                            st.session_state["tab9_stats_page"] = max(1, sf_cur_page - 1)
+                            st.rerun()
+                    with sp2:
+                        st.markdown(
+                            f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
+                            f"{sf_cur_page} / {sf_total_pages} 페이지 (총 {sf_total}건)</div>",
+                            unsafe_allow_html=True,
+                        )
+                    with sp3:
+                        if st.button(">", key="tab9_stats_next", disabled=(sf_cur_page >= sf_total_pages), use_container_width=True):
+                            st.session_state["tab9_stats_page"] = min(sf_total_pages, sf_cur_page + 1)
+                            st.rerun()

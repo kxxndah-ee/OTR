@@ -248,6 +248,95 @@ class GeminiProvider(BaseAIProvider):
         resp.parsed_json = _extract_json_safely(resp.text)
         return resp
 
+    def generate_json_with_image(
+        self,
+        *,
+        model: str,
+        system_instruction: str,
+        user_prompt: str,
+        image_bytes: bytes,
+        mime_type: str,
+        json_schema: dict[str, Any],
+    ) -> AIResponse:
+        """멀티모달 이미지 입력(기사 스크린샷·지면 캡처)에서 구조화 JSON을 추출합니다."""
+        import base64
+        from google.genai import types
+
+        client = self._get_client()
+        b64_img = base64.b64encode(image_bytes).decode("ascii")
+        text = ""
+        in_tok = 0
+        out_tok = 0
+
+        try:
+            interaction = client.interactions.create(
+                model=model,
+                input=[
+                    {"type": "image", "data": b64_img, "mime_type": mime_type},
+                    {"type": "text", "text": user_prompt},
+                ],
+                system_instruction=system_instruction,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": json_schema,
+                },
+                store=False,
+            )
+            text = (getattr(interaction, "output_text", None) or "").strip()
+            if not text:
+                steps = getattr(interaction, "steps", None) or []
+                chunks: list[str] = []
+                for step in steps:
+                    if getattr(step, "type", "") == "model_output":
+                        for part in getattr(step, "content", None) or []:
+                            if getattr(part, "type", "") == "text" and getattr(part, "text", ""):
+                                chunks.append(part.text)
+                text = "\n".join(chunks).strip()
+            in_tok, out_tok = _extract_usage_tokens(
+                interaction,
+                fallback_input=f"{system_instruction}\n{user_prompt}",
+                fallback_output=text,
+            )
+        except Exception as exc:
+            translated = translate_provider_error(exc)
+            if translated is not None:
+                raise translated from exc
+            try:
+                gc_resp = client.models.generate_content(
+                    model=model,
+                    contents=[
+                        types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                        user_prompt,
+                    ],
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        response_mime_type="application/json",
+                        response_json_schema=json_schema,
+                    ),
+                )
+                text = (getattr(gc_resp, "text", None) or "").strip()
+                in_tok, out_tok = _extract_usage_tokens(
+                    gc_resp,
+                    fallback_input=f"{system_instruction}\n{user_prompt}",
+                    fallback_output=text,
+                )
+            except Exception as exc2:
+                translated2 = translate_provider_error(exc2)
+                if translated2 is not None:
+                    raise translated2 from exc2
+                raise
+
+        resp = AIResponse(
+            text=text,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            model_id=model,
+            provider=self.provider_name,
+        )
+        resp.parsed_json = _extract_json_safely(resp.text)
+        return resp
+
 
 class FutureAdapterPlaceholder(BaseAIProvider):
     """추후 Claude(Anthropic) 또는 OpenAI 어댑터 연결용 확장 템플릿."""

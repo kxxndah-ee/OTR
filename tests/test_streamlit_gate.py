@@ -53,6 +53,7 @@ def main() -> None:
             "6. KGC",
             "7. 업계",
             "8. 메모",
+            "9. 통계",
         ]
         for lbl in expected_main:
             assert lbl in tab_labels, f"필수 탭 누락: {lbl} (실제: {tab_labels})"

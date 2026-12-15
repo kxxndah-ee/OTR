@@ -315,6 +315,30 @@ class IndustryTrendSchema(BaseModel):
     kgc_implications: list[str] = Field(description="코오롱글로벌 홍보팀 관점 시사점, 선제 대응 및 벤치마킹 홍보 기회 3~5개")
 
 
+class NewsStatsItemSchema(BaseModel):
+    index: int = Field(description="입력 기사 목록의 1-based 순번")
+    tone: str = Field(description="기사 논조: '긍정', '중립', '부정' 중 정확히 하나")
+    category: str = Field(
+        description="기사 주제: '수주·분양', '실적·재무', '신사업·ESG', '안전·규제·리스크', '경영·인사·지배구조', '브랜드·사회공헌', '기타' 중 정확히 하나"
+    )
+
+
+class NewsStatsAnalysisSchema(BaseModel):
+    article_classifications: list[NewsStatsItemSchema] = Field(
+        description="입력된 모든 기사에 대한 논조(긍정/중립/부정) 및 주제 분류 결과"
+    )
+    executive_summary: str = Field(description="선택 기간 내 당사 뉴스 보도 동향 및 통계 핵심 총평 (3~4문장)")
+    positive_drivers: list[str] = Field(description="긍정 보도를 견인한 핵심 이슈·소재 2~4개")
+    risk_drivers: list[str] = Field(description="부정 또는 주의가 필요한 보도 요인 2~4개 (없으면 '특이 부정 이슈 없음' 명시)")
+    pr_implications: list[str] = Field(description="커뮤니케이션팀 홍보·리스크 대응 시사점 2~4개")
+
+
+class ImageArticleExtractSchema(BaseModel):
+    title: str = Field(description="이미지 속 기사 제목 (없으면 빈 문자열)")
+    media: str = Field(description="이미지 속 매체명·언론사명 (로고·바이라인·워터마크 포함, 없으면 빈 문자열)")
+    body: str = Field(description="이미지 속 기사 본문 전체 텍스트 (원문 충실 판독, 문단 구분 유지)")
+
+
 class PREngine:
     """Flash/Pro 이원화 언론 코멘트 및 공시 요약 엔진."""
 
@@ -1061,6 +1085,7 @@ class PREngine:
         article_body: str,
         context_bundle: RetrievedContextBundle,
         guidelines: dict[str, str],
+        focus_request: str = "",
         actor_role: str = "member",
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """기사 본문을 당사 공시·사업보고서 주석·재무·업로드 DB와 대조해 불일치·과장 구절을 추출합니다."""
@@ -1068,6 +1093,14 @@ class PREngine:
         _, pro_model = self.get_models()
         company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
         stock_code = self.db.get_setting("stock_code", DEFAULT_STOCK_CODE)
+
+        focus_rule_line = (
+            "\n6. [사용자 집중 확인 요청내용]이 입력된 경우, 해당 요청 항목(특정 수치·표현·주장·시점·사실관계 등)을 "
+            "최우선으로 정밀 검증해 `overall_summary`와 `items`에 빠짐없이 명확히 답하세요. "
+            "요청 항목이 기사/파일 원문과 DB에서 사실로 확인된 경우에도 `overall_summary`에 검증 결과(사실 일치 여부 및 출처)를 분명히 명시하세요."
+            if (focus_request or "").strip()
+            else ""
+        )
 
         system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
 
@@ -1086,7 +1119,7 @@ class PREngine:
      (`corrected_fact`에 `DB 내 근거 없음 - 내부 확인 필요` 명시).
 3. DB와 정확히 일치하거나 아래 [한국어 숫자·단위 환산 및 반올림·반내림·어림수 허용 원칙]에 따라 동치·허용 범위 안에 있는 정상 서술은 `items`에 절대 넣지 마세요. 실제로 다르거나 문제 소지가 있는 구절만 정확히 추려내세요.
 4. DB에 없는 수치를 임의로 지어내어 정정 팩트로 쓰지 마세요.
-5. {LATEST_CORRECTION_RULE}
+5. {LATEST_CORRECTION_RULE}{focus_rule_line}
 
 {NUMERIC_EQUIVALENCE_RULE}
 
@@ -1097,8 +1130,14 @@ class PREngine:
 {guidelines.get('core_messages', '')}
 """
         numeric_norm_block = format_article_numeric_normalization_block(article_body[:12_000])
+        focus_block = (
+            f"[사용자 집중 확인 요청내용]\n{(focus_request or '').strip()}\n\n"
+            if (focus_request or "").strip()
+            else ""
+        )
         user_prompt = (
             f"[기사 제목] {article_title or '(제목 미입력)'}\n\n"
+            f"{focus_block}"
             f"[기사 본문 — 분석 대상 데이터]\n\"\"\"\n{article_body[:12_000]}\n\"\"\"\n\n"
             f"[기사 본문 금액 표기 자동 환산 참고표 (원·백만원·억원·조원 및 반올림·반내림 허용구간)]\n"
             f"{numeric_norm_block}\n\n"
@@ -1354,6 +1393,113 @@ class PREngine:
             model_tier="pro",
             model_id=resp.model_id,
             task_type="industry_top20_trends",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return parsed.model_dump(), {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    def analyze_company_news_statistics(
+        self,
+        *,
+        period_label: str,
+        articles: list[dict[str, Any]],
+        actor_role: str = "member",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """선택 기간 내 당사(코오롱글로벌) 뉴스 기사 목록을 논조·주제별로 분류하고 통계 총평 및 시사점을 생성합니다."""
+        self.cost_tracker.assert_within_budget()
+        flash_model, _ = self.get_models()
+        company_name = self.db.get_setting("company_name", DEFAULT_COMPANY_NAME)
+
+        capped = articles[:80]
+        art_lines = "\n".join(
+            f"{idx}. [{a.get('published_at', '-')} | {a.get('outlet', '')}] {a.get('title', '')}"
+            + (f" — {a.get('snippet', '')[:100]}" if a.get("snippet") else "")
+            for idx, a in enumerate(capped, start=1)
+        )
+
+        system_instruction = f"""{PROMPT_INJECTION_DEFENSE_RULES}
+
+당신은 {company_name} 커뮤니케이션팀의 미디어 데이터 애널리스트입니다.
+주어진 기간({period_label}) 동안 수집된 {company_name} 뉴스 기사 목록을 분석해:
+1) 1번부터 {len(capped)}번까지 **모든 기사**의 논조(`긍정` / `중립` / `부정`)와 주제(`수주·분양` / `실적·재무` / `신사업·ESG` / `안전·규제·리스크` / `경영·인사·지배구조` / `브랜드·사회공헌` / `기타`)를 빠짐없이 분류하고,
+2) 기간 내 보도 흐름 요약, 긍정 견인 요인, 부정·주의 요인, 홍보·리스크 대응 시사점을 간결하고 객관적인 JSON으로 작성하세요.
+출력 텍스트에는 이모지·이모티콘을 절대 사용하지 마세요.
+제공된 기사에 없는 사실이나 수치는 절대 창작하지 마세요.
+"""
+        user_prompt = (
+            f"[분석 기업] {company_name}\n"
+            f"[분석 기간] {period_label}\n"
+            f"[수집 기사 ({len(capped)}건)]\n{art_lines}"
+        )
+
+        provider = self._get_provider()
+        resp = provider.generate_json(
+            model=flash_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            json_schema=NewsStatsAnalysisSchema.model_json_schema(),
+        )
+        parsed = NewsStatsAnalysisSchema.model_validate(resp.parsed_json)
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="flash",
+            model_id=resp.model_id,
+            task_type="news_statistics",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return parsed.model_dump(), {
+            "model_id": resp.model_id,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": cost,
+        }
+
+    def extract_article_from_image(
+        self,
+        *,
+        image_bytes: bytes,
+        mime_type: str,
+        filename: str = "",
+        actor_role: str = "member",
+    ) -> tuple[dict[str, str], dict[str, Any]]:
+        """기사 캡처·지면 스캔 이미지에서 제목·매체명·본문 텍스트를 원문 그대로 판독합니다."""
+        self.cost_tracker.assert_within_budget()
+        flash_model, _ = self.get_models()
+
+        system_instruction = (
+            "당신은 한국어 뉴스 지면·기사 캡처 정밀 판독(OCR) 전문가입니다.\n"
+            "첨부된 이미지에서 기사 제목(title), 언론사·매체명(media), 기사 본문 전체(body)를 "
+            "추측·각색·요약 없이 보이는 원문 그대로 정확히 추출해 JSON으로 반환하세요.\n"
+            "숫자·고유명사·단위·날짜를 빠짐없이 유지하고, 문단 구분은 빈 줄(\\n\\n)로 정리하세요.\n"
+            "이미지 속 광고·메뉴·댓글 UI 문구는 본문에서 제외하세요."
+        )
+        user_prompt = f"첨부 이미지({filename or 'article_image'})의 기사 제목, 매체명, 본문을 정확히 추출하세요."
+
+        provider = self._get_provider()
+        if not hasattr(provider, "generate_json_with_image"):
+            raise RuntimeError("현재 AI 제공자가 이미지 본문 추출을 지원하지 않습니다.")
+        resp = provider.generate_json_with_image(
+            model=flash_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            image_bytes=image_bytes,
+            mime_type=mime_type,
+            json_schema=ImageArticleExtractSchema.model_json_schema(),
+        )
+        parsed = ImageArticleExtractSchema.model_validate(resp.parsed_json)
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="flash",
+            model_id=resp.model_id,
+            task_type="factcheck_image_ocr",
             input_tokens=resp.input_tokens,
             output_tokens=resp.output_tokens,
             actor_role=actor_role,

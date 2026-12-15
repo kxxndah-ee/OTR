@@ -570,14 +570,40 @@ if db.get_setting("unify_uploaded_comments_to_archive_20261214", "") != "1":
     if _unified_cnt > 0 and st.session_state.get("_vault_pull_ok", True):
         vault_sync.auto_push_if_enabled(f"unify {_unified_cnt} uploaded comments to comment db")
 
+# 일회성 데이터 정리: 기존 '기존 Q&A' 분류를 'Q&A'로 통합
+if not db.get_setting("rename_doc_type_qa_20261215", ""):
+    _qa_renamed_cnt = 0
+    for _rd_qa in db.list_reference_docs(crypto, limit=2000):
+        _cur_qa_dt = str(_rd_qa.get("doc_type") or "").strip().strip("[]")
+        if _cur_qa_dt == "기존 Q&A":
+            db.update_reference_doc_info(
+                crypto,
+                int(_rd_qa["id"]),
+                title=str(_rd_qa.get("title") or "").strip(),
+                doc_type="Q&A",
+                filename=str(_rd_qa.get("filename") or "").strip(),
+            )
+            _qa_renamed_cnt += 1
+    db.set_setting("rename_doc_type_qa_20261215", "1")
+    if _qa_renamed_cnt > 0 and st.session_state.get("_vault_pull_ok", True):
+        vault_sync.auto_push_if_enabled(f"rename {_qa_renamed_cnt} doc_type to Q&A")
+
 UPLOAD_DOC_TYPES = [
     "보도자료",
     "기획자료",
     "IR 자료",
     "코멘트",
-    "기존 Q&A",
+    "Q&A",
     "기타",
 ]
+
+
+def _normalize_doc_type(raw_type: Any) -> str:
+    """저장된 분류명을 최신 표기('기존 Q&A' -> 'Q&A')로 정규화합니다."""
+    cleaned = str(raw_type or "").strip().strip("[]")
+    if cleaned == "기존 Q&A":
+        return "Q&A"
+    return cleaned
 
 
 def _render_busy_progress(slot: Any, verb: str, pct: int, *, secondary: bool = False) -> None:
@@ -903,7 +929,7 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
     rd_id = rd["id"]
     rd_key = f"upload:{rd_id}"
     rd_brief = db.get_disclosure_briefing(crypto, rd_key)
-    cur_doc_type = str(rd.get("doc_type") or "기타")
+    cur_doc_type = _normalize_doc_type(rd.get("doc_type") or "기타") or "기타"
     type_choices = UPLOAD_DOC_TYPES if cur_doc_type in UPLOAD_DOC_TYPES else [cur_doc_type] + UPLOAD_DOC_TYPES
     cur_type_idx = type_choices.index(cur_doc_type)
     cur_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
@@ -3659,7 +3685,7 @@ with tab_press:
                 if rec_t in PUSHBACK_TYPES:
                     st.session_state["_pb_pending_type"] = rec_t
 
-        st.markdown("**이슈 분석 및 아이템 도출**")
+        st.markdown("**이슈 분석 · 아이템 도출**")
         _pb_iss_up_nonce = int(st.session_state.get("pb_iss_uploader_nonce", 0))
         _pb_iss_rep_nonce = int(st.session_state.get("pb_iss_replace_nonce", 0))
         _pb_iss_files = list(st.session_state.get("pb_iss_attached_files") or [])
@@ -3838,7 +3864,7 @@ with tab_press:
                 except BudgetHardCapError as exc:
                     st.error(str(exc))
                 except Exception as exc:
-                    st.error(f"이슈 분석 및 아이템 도출 오류: {exc}")
+                    st.error(f"이슈 분석 · 아이템 도출 오류: {exc}")
 
 
         if st.session_state.get("last_pushback_proposals") or st.session_state.get("last_pushback"):
@@ -4908,9 +4934,9 @@ with tab_search:
             return
 
         _s_extra_types = [
-            str(r.get("doc_type") or "").strip()
+            _normalize_doc_type(r.get("doc_type"))
             for r in matched_list
-            if str(r.get("doc_type") or "").strip() and str(r.get("doc_type") or "").strip() not in UPLOAD_DOC_TYPES
+            if _normalize_doc_type(r.get("doc_type")) and _normalize_doc_type(r.get("doc_type")) not in UPLOAD_DOC_TYPES
         ]
         _s_ordered_types = list(UPLOAD_DOC_TYPES)
         for _sety in _s_extra_types:
@@ -4933,7 +4959,7 @@ with tab_search:
             up_slice = docs_subset[up_start : up_start + up_page_size]
 
             with st.container(border=True):
-                _up_col_spec = [0.58, 0.96, 0.74, 0.72, 3.10, 0.50, 0.50, 0.50]
+                _up_col_spec = [0.50, 0.92, 0.78, 0.98, 2.92, 0.50, 0.50, 0.50]
                 th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
                 th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                 th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
@@ -4952,7 +4978,7 @@ with tab_search:
                     rd_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
                         rd.get("title", ""), rd.get("filename", "")
                     )
-                    rd_type_clean = str(rd.get("doc_type") or "").strip().strip("[]")
+                    rd_type_clean = _normalize_doc_type(rd.get("doc_type"))
                     rd_title_clean = str(rd.get("title") or "").strip()
                     r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_up_col_spec, vertical_alignment="center")
                     r1.markdown(
@@ -4965,12 +4991,12 @@ with tab_search:
                         unsafe_allow_html=True,
                     )
                     r3.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;'>"
+                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;white-space:nowrap;'>"
                         f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
                         unsafe_allow_html=True,
                     )
                     r4.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};'>"
+                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};word-break:keep-all;'>"
                         f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
                         unsafe_allow_html=True,
                     )
@@ -5028,7 +5054,7 @@ with tab_search:
             ("all", f"전체 ({len(matched_list)})", matched_list)
         ]
         for _s_idx, _s_ty in enumerate(_s_ordered_types, start=1):
-            _s_sub = [r for r in matched_list if str(r.get("doc_type") or "").strip() == _s_ty]
+            _s_sub = [r for r in matched_list if _normalize_doc_type(r.get("doc_type")) == _s_ty]
             _s_buckets.append((f"st{_s_idx}", f"{_s_ty} ({len(_s_sub)})", _s_sub))
 
         _s_tabs = st.tabs([lbl for _, lbl, _ in _s_buckets])
@@ -5533,8 +5559,8 @@ with tab_db:
                 label_visibility="collapsed",
             )
             du_auto_brief = st.checkbox(
-                "예상 Q&A 작성 (단일 파일 업로드 시 실행)",
-                value=True,
+                "예상 Q&A 작성",
+                value=False,
                 disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
                 key=f"tab6_du_auto_brief_{_up_ver}",
             )

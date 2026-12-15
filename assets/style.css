@@ -474,7 +474,7 @@ a.otr-top-billing-btn:hover {
     height: 54px !important;
     margin: 0 !important;
     padding: 8px 12px !important;
-    border: 1.5px dashed #CBD5E1 !important;
+    border: 1px solid #CBD5E1 !important;
     border-radius: 10px !important;
     background: #FFFFFF !important;
     display: flex !important;

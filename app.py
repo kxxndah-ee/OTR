@@ -110,6 +110,7 @@ if (
     or "reporter_reporting_gaps" not in _ai_engine_mod.PressReleaseSchema.model_fields
     or not hasattr(_ai_engine_mod.PREngine, "propose_pushback_items")
     or "article_type" not in _ai_engine_mod.PREngine.generate_press_release.__code__.co_varnames
+    or "ceo_weekly_agenda" not in _ai_engine_mod.KGCAnalysisSchema.model_fields
 ):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
 if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
@@ -6285,6 +6286,67 @@ with tab_kgc:
                     hide_index=True,
                     column_config={"링크": st.column_config.LinkColumn("원문", display_text="기사 보기")},
                 )
+
+        # 가장 마지막 섹션: CEO 주간회의 보고용 주간 아젠다 (주간회의 Summary 양식 + 보고서 작성 가이드 v1.2)
+        ceo_agenda_items = list(k_res.get("ceo_weekly_agenda") or [])
+        if ceo_agenda_items:
+            st.divider()
+            st.markdown("#### 5. CEO 주간회의 보고 — 주간 아젠다 (커뮤니케이션팀)")
+            _now_kst = datetime.now(KST)
+            _summary_dt = f"{_now_kst.year}. {_now_kst.month}. {_now_kst.day}"
+            _agenda_html_rows: list[str] = []
+            _agenda_copy_lines: list[str] = []
+            for _ag in ceo_agenda_items:
+                _ag_title = str(_ag.get("agenda_title") or "").strip()
+                _ag_subs = [str(s).strip() for s in (_ag.get("sub_bullets") or []) if str(s).strip()]
+                if not _ag_title:
+                    continue
+                _agenda_copy_lines.append(f"• {_ag_title}")
+                _sub_html = "".join(
+                    f"<div style='margin:3px 0 3px 14px; text-indent:-10px; padding-left:10px; "
+                    f"font-size:0.9rem; color:#1E293B; line-height:1.55;'>- {_html_mod.escape(sb)}</div>"
+                    for sb in _ag_subs
+                )
+                for sb in _ag_subs:
+                    _agenda_copy_lines.append(f"  - {sb}")
+                _agenda_html_rows.append(
+                    f"<div style='margin-bottom:10px;'>"
+                    f"<div style='font-size:0.94rem; font-weight:700; color:#0F172A; line-height:1.5;'>"
+                    f"• {_html_mod.escape(_ag_title)}</div>"
+                    f"{_sub_html}"
+                    f"</div>"
+                )
+            _summary_table_html = (
+                "<div style='background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; padding:18px 20px; margin-bottom:10px;'>"
+                "<div style='text-align:center; font-size:1.18rem; font-weight:800; color:#0F172A; "
+                "text-decoration:underline; text-underline-offset:4px; margin-bottom:4px;'>주간회의 Summary</div>"
+                f"<div style='text-align:right; font-size:0.84rem; color:#475569; margin-bottom:10px;'>{_summary_dt}</div>"
+                "<table style='width:100%; border-collapse:collapse; table-layout:fixed;'>"
+                "<thead>"
+                "<tr style='background:#E2E8F0;'>"
+                "<th style='width:22%; border:1px solid #475569; padding:8px 10px; text-align:center; font-size:0.9rem; font-weight:700; color:#0F172A;'>구분</th>"
+                "<th style='width:78%; border:1px solid #475569; padding:8px 10px; text-align:center; font-size:0.9rem; font-weight:700; color:#0F172A;'>주요 현안</th>"
+                "</tr>"
+                "</thead>"
+                "<tbody>"
+                "<tr>"
+                "<td style='border:1px solid #475569; padding:12px 10px; text-align:center; vertical-align:top; "
+                "font-size:0.92rem; font-weight:700; color:#0F172A;'>커뮤니케이션팀</td>"
+                f"<td style='border:1px solid #475569; padding:12px 14px; vertical-align:top;'>{''.join(_agenda_html_rows)}</td>"
+                "</tr>"
+                "</tbody>"
+                "</table>"
+                "</div>"
+            )
+            st.markdown(_summary_table_html, unsafe_allow_html=True)
+            render_comment_card(
+                title="CEO 주간회의 Summary 복사용 텍스트 (커뮤니케이션팀)",
+                subtitle=f"코오롱글로벌 커뮤니케이션팀 보고서 작성 가이드 v1.2 기준 · {last_kgc['period']}",
+                body="\n".join(_agenda_copy_lines),
+                variant="short",
+                copy_label="주간 아젠다 복사",
+                copy_key="tab7_kgc_ceo_agenda",
+            )
 
 
 # ======================================================================

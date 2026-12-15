@@ -1601,7 +1601,7 @@ def render_accumulated_history_table(
                         else:
                             open_comment_edit_dialog(it)
 
-        if total_pages > 1:
+        if total > 0:
             p_prev, p_info, p_next = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
             with p_prev:
                 if st.button(
@@ -1615,7 +1615,7 @@ def render_accumulated_history_table(
             with p_info:
                 st.markdown(
                     f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                    f"{cur_page} / {total_pages} 페이지 (표시 {start_idx + 1}~{min(start_idx + page_size, total)} / 총 {total}건)</div>",
+                    f"{cur_page} / {total_pages} ({start_idx + 1}~{min(start_idx + page_size, total)} / {total})</div>",
                     unsafe_allow_html=True,
                 )
             with p_next:
@@ -1713,7 +1713,7 @@ def render_accumulated_history_table(
                 ):
                     open_factcheck_edit_dialog(it)
 
-    if total_pages > 1:
+    if total > 0:
         p_prev, p_info, p_next = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
         with p_prev:
             if st.button(
@@ -1727,7 +1727,7 @@ def render_accumulated_history_table(
         with p_info:
             st.markdown(
                 f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                f"{cur_page} / {total_pages} 페이지 (표시 {start_idx + 1}~{min(start_idx + page_size, total)} / 총 {total}건)</div>",
+                f"{cur_page} / {total_pages} ({start_idx + 1}~{min(start_idx + page_size, total)} / {total})</div>",
                 unsafe_allow_html=True,
             )
         with p_next:
@@ -5169,7 +5169,7 @@ with tab_search:
                             except Exception as exc:
                                 st.error(f"공시 브리핑 생성 오류: {exc}")
 
-            if dart_total_pages > 1:
+            if disc_total > 0:
                 dp1, dp2, dp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
                 with dp1:
                     if st.button("<", key="tab6_dart_prev", disabled=(dart_cur_page <= 1), use_container_width=True):
@@ -5178,8 +5178,8 @@ with tab_search:
                 with dp2:
                     st.markdown(
                         f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                        f"{dart_cur_page} / {dart_total_pages} 페이지 "
-                        f"(표시 {dart_start_idx + 1}~{min(dart_start_idx + dart_page_size, disc_total)} / 총 {disc_total:,}건)</div>",
+                        f"{dart_cur_page} / {dart_total_pages} "
+                        f"({dart_start_idx + 1}~{min(dart_start_idx + dart_page_size, disc_total)} / {disc_total:,})</div>",
                         unsafe_allow_html=True,
                     )
                 with dp3:
@@ -5595,7 +5595,7 @@ with tab_search:
                             ):
                                 open_ref_doc_edit_dialog(rd)
 
-                if up_total_pages > 1:
+                if up_total > 0:
                     up_p1, up_p2, up_p3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
                     with up_p1:
                         if st.button("<", key=f"tab5_up_prev_{scope_prefix}_{tab_slug}", disabled=(up_cur_page <= 1), use_container_width=True):
@@ -5604,7 +5604,7 @@ with tab_search:
                     with up_p2:
                         st.markdown(
                             f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                            f"{up_cur_page} / {up_total_pages} 페이지 (표시 {up_start + 1}~{min(up_start + up_page_size, up_total)} / 총 {up_total}건)</div>",
+                            f"{up_cur_page} / {up_total_pages} ({up_start + 1}~{min(up_start + up_page_size, up_total)} / {up_total})</div>",
                             unsafe_allow_html=True,
                         )
                     with up_p3:
@@ -7002,7 +7002,7 @@ with tab_memo:
                 ):
                     open_memo_edit_dialog(mm)
 
-        if m_total_pages > 1:
+        if m_total > 0:
             mp1, mp2, mp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
             with mp1:
                 if st.button("<", key="tab9_memo_prev", disabled=(m_cur_page <= 1), use_container_width=True):
@@ -7011,7 +7011,7 @@ with tab_memo:
             with mp2:
                 st.markdown(
                     f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                    f"{m_cur_page} / {m_total_pages} 페이지 (총 {m_total}건)</div>",
+                    f"{m_cur_page} / {m_total_pages} ({m_start + 1}~{min(m_start + m_page_size, m_total)} / {m_total})</div>",
                     unsafe_allow_html=True,
                 )
             with mp3:
@@ -7471,7 +7471,7 @@ with tab_stats:
                             else:
                                 sr7.markdown("", unsafe_allow_html=True)
 
-                if sf_total_pages > 1:
+                if sf_total > 0:
                     sp1, sp2, sp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
                     with sp1:
                         if st.button("<", key="tab9_stats_prev", disabled=(sf_cur_page <= 1), use_container_width=True):
@@ -7480,7 +7480,7 @@ with tab_stats:
                     with sp2:
                         st.markdown(
                             f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                            f"{sf_cur_page} / {sf_total_pages} 페이지 (총 {sf_total}건)</div>",
+                            f"{sf_cur_page} / {sf_total_pages} ({sf_start + 1}~{min(sf_start + sf_page_size, sf_total)} / {sf_total})</div>",
                             unsafe_allow_html=True,
                         )
                     with sp3:

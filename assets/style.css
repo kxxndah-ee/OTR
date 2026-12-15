@@ -70,19 +70,13 @@ header[data-testid="stHeader"] [role="button"] div {
     background: #FFFFFF !important;
     border-bottom: 1px solid #E2E8F0 !important;
     color: #0F2942 !important;
-    padding: 0 12.6rem 0 3.6rem !important;
+    padding: 0 18.6rem 0 3.6rem !important;
     border-radius: 0 !important;
     margin: 0 !important;
     box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
     box-sizing: border-box !important;
     gap: 0 !important;
     pointer-events: auto !important;
-    transition: padding-right 0.15s ease !important;
-}
-
-/* 실행 중(달리는 사람·Stop 표시)일 때만 우측 버튼 묶음을 왼쪽으로 이동해 겹침 방지 */
-body:has([data-testid="stStatusWidget"]) .st-key-otr_top_banner {
-    padding-right: 19.2rem !important;
 }
 
 .st-key-otr_top_banner > div,
@@ -1205,27 +1199,44 @@ div[data-testid="stTextArea"] textarea {
 }
 
 :is([class*="st-key-otr_ext_hdr_"], [class*="st-key-otr_file_hdr_"]) {
-    padding: 0.25rem 0.35rem 0.45rem 0.35rem !important;
-    border-bottom: 1px solid #E2E8F0 !important;
-    margin-bottom: 0.15rem !important;
+    padding: 0.35rem 0.35rem 0.45rem 0.35rem !important;
+    margin-bottom: 0.1rem !important;
 }
 
 :is([class*="st-key-otr_ext_row_even_"], [class*="st-key-otr_file_row_even_"]) {
     background: #FFFFFF !important;
     border-radius: 6px !important;
-    padding: 0.28rem 0.35rem !important;
+    padding: 0.32rem 0.35rem !important;
     transition: background-color 0.12s ease;
 }
 
 :is([class*="st-key-otr_ext_row_odd_"], [class*="st-key-otr_file_row_odd_"]) {
     background: #F4F7FA !important;
     border-radius: 6px !important;
-    padding: 0.28rem 0.35rem !important;
+    padding: 0.32rem 0.35rem !important;
     transition: background-color 0.12s ease;
 }
 
 :is([class*="st-key-otr_ext_row_"], [class*="st-key-otr_file_row_"]):hover {
     background: #EBF1F6 !important;
+}
+
+:is([class*="st-key-otr_ext_tbl_"], [class*="st-key-otr_file_tbl_"]) [data-testid="stHorizontalBlock"] {
+    align-items: center !important;
+}
+
+:is([class*="st-key-otr_ext_tbl_"], [class*="st-key-otr_file_tbl_"]) [data-testid="stColumn"] {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+}
+
+:is([class*="st-key-otr_ext_tbl_"], [class*="st-key-otr_file_tbl_"]) [data-testid="stElementContainer"],
+:is([class*="st-key-otr_ext_tbl_"], [class*="st-key-otr_file_tbl_"]) [data-testid="stMarkdown"],
+:is([class*="st-key-otr_ext_tbl_"], [class*="st-key-otr_file_tbl_"]) [data-testid="stMarkdownContainer"],
+:is([class*="st-key-otr_ext_tbl_"], [class*="st-key-otr_file_tbl_"]) [data-testid="stMarkdownContainer"] p {
+    margin: 0 !important;
+    padding: 0 !important;
 }
 
 /* 모바일 반응형 (스마트폰 화면 최적화) */

@@ -305,7 +305,7 @@ if db.get_setting("pricing_migrated_202612", "") != "1":
         vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
 
 # 수동 수정되지 않은 기본 작성 가이드 5종(코멘트·Q&A·보도자료·기획기사·밀어내기) 1회 자동 갱신
-if db.get_setting("guides_v11_migrated_202612", "") != "1":
+if db.get_setting("guides_v12_migrated_202612", "") != "1":
     upgraded_g = db.upgrade_system_default_guidelines(
         crypto,
         {
@@ -316,9 +316,9 @@ if db.get_setting("guides_v11_migrated_202612", "") != "1":
             "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
         },
     )
-    db.set_setting("guides_v11_migrated_202612", "1")
+    db.set_setting("guides_v12_migrated_202612", "1")
     if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled("update lead CEO notation to 대표이사 사장 정항기 across guides")
+        vault_sync.auto_push_if_enabled("add partner descriptor rule in lead across article/pushback guides")
 
 # 2020년 IR 업로드 자료 유형을 'IR 자료'로 1회 자동 보정
 if db.get_setting("fix_2020_ir_doctype_20261214", "") != "1":

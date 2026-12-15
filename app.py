@@ -7105,7 +7105,7 @@ with tab_stats:
                 break
         return tone, cat
 
-    def _extract_stats_keywords(arts: list[dict[str, Any]], top_n: int = 15) -> list[tuple[str, int]]:
+    def _extract_stats_keywords(arts: list[dict[str, Any]], top_n: int | None = None) -> list[tuple[str, int]]:
         counts: dict[str, int] = {}
         for a in arts:
             txt = f"{a.get('title', '')} {a.get('snippet', '')}"
@@ -7119,7 +7119,8 @@ with tab_stats:
                     continue
                 seen_in_art.add(tok_clean)
                 counts[tok_clean] = counts.get(tok_clean, 0) + 1
-        return sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:top_n]
+        ordered = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+        return ordered[:top_n] if top_n is not None else ordered
 
     st_c1, st_c2 = st.columns([2.8, 1.1], vertical_alignment="bottom")
     with st_c1:
@@ -7267,6 +7268,8 @@ with tab_stats:
                     "generated_at": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
                 }
                 st.session_state["tab9_stats_page"] = 1
+                st.session_state["tab8_ol_page"] = 1
+                st.session_state["tab8_kw_page"] = 1
                 st.rerun()
             except BudgetHardCapError as exc:
                 st.error(str(exc))
@@ -7546,9 +7549,9 @@ with tab_stats:
                                 unsafe_allow_html=True,
                             )
 
-            # 4) 매체별 TOP 15 & 핵심 키워드 TOP 15 (헤더 가운데 정렬 · 건수 클릭 시 해당 기사 보기)
+            # 4) 매체별 보도 건수 전체 & 핵심 키워드 전체 (10줄씩 페이지네이션 · 건수 클릭 시 해당 기사 보기)
             outlet_rows = []
-            for ol_nm, ol_cnt in top_outlets[:15]:
+            for ol_nm, ol_cnt in top_outlets:
                 ol_pos = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "긍정")
                 ol_neg = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "부정")
                 outlet_rows.append(
@@ -7560,11 +7563,19 @@ with tab_stats:
                         "부정": ol_neg,
                     }
                 )
-            top_kws = _extract_stats_keywords(s_arts, top_n=15)
+            top_kws = _extract_stats_keywords(s_arts, top_n=None)
             st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
             st_m_l, st_m_r = st.columns([1.50, 0.90])
             with st_m_l:
-                st.markdown("**매체별 보도 건수 (상위 15)**")
+                st.markdown("**매체별 보도 건수**")
+                ol_total = len(outlet_rows)
+                ol_page_size = 10
+                ol_total_pages = max(1, (ol_total + ol_page_size - 1) // ol_page_size)
+                ol_cur_page = max(1, min(ol_total_pages, int(st.session_state.get("tab8_ol_page", 1))))
+                st.session_state["tab8_ol_page"] = ol_cur_page
+                ol_start = (ol_cur_page - 1) * ol_page_size
+                ol_slice = outlet_rows[ol_start : ol_start + ol_page_size]
+
                 with st.container(border=True, key="otr_st_tbl_outlet"):
                     _o_spec = [1.85, 0.58, 0.82, 0.58, 0.58]
                     with st.container(key="otr_st_hdr_outlet"):
@@ -7574,19 +7585,19 @@ with tab_stats:
                         oh3.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>비중</div>", unsafe_allow_html=True)
                         oh4.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>긍정</div>", unsafe_allow_html=True)
                         oh5.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>부정</div>", unsafe_allow_html=True)
-                    for _oi, _orow in enumerate(outlet_rows):
+                    for _oi, _orow in enumerate(ol_slice):
                         _ol_nm = str(_orow["매체명"])
                         _ol_cnt = int(_orow["건수"])
                         _ol_pos = int(_orow["긍정"])
                         _ol_neg = int(_orow["부정"])
                         _st_sp = "even" if _oi % 2 == 0 else "odd"
-                        with st.container(key=f"otr_st_row_{_st_sp}_outlet_{_oi}"):
+                        with st.container(key=f"otr_st_row_{_st_sp}_outlet_{ol_cur_page}_{_oi}"):
                             or1, or2, or3, or4, or5 = st.columns(_o_spec, vertical_alignment="center")
                             or1.markdown(
                                 f"<div style='text-align:left;font-size:0.83rem;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' title='{_html_mod.escape(_ol_nm)}'>{_html_mod.escape(_ol_nm)}</div>",
                                 unsafe_allow_html=True,
                             )
-                            if or2.button(f"{_ol_cnt}", key=f"st_btn_ol_all_{_oi}", type="tertiary", help=f"{_ol_nm} 전체 기사 보기", use_container_width=True):
+                            if or2.button(f"{_ol_cnt}", key=f"st_btn_ol_all_{ol_cur_page}_{_oi}", type="tertiary", help=f"{_ol_nm} 전체 기사 보기", use_container_width=True):
                                 open_stats_articles_dialog(
                                     f"매체: {_ol_nm}",
                                     [a for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == _ol_nm],
@@ -7596,7 +7607,7 @@ with tab_stats:
                                 unsafe_allow_html=True,
                             )
                             if _ol_pos > 0:
-                                if or4.button(f"{_ol_pos}", key=f"st_btn_ol_pos_{_oi}", type="tertiary", help=f"{_ol_nm} 긍정 기사 보기", use_container_width=True):
+                                if or4.button(f"{_ol_pos}", key=f"st_btn_ol_pos_{ol_cur_page}_{_oi}", type="tertiary", help=f"{_ol_nm} 긍정 기사 보기", use_container_width=True):
                                     open_stats_articles_dialog(
                                         f"매체: {_ol_nm} · 긍정",
                                         [a for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == _ol_nm and a.get("tone") == "긍정"],
@@ -7604,33 +7615,54 @@ with tab_stats:
                             else:
                                 or4.markdown("<div style='text-align:center;font-size:0.82rem;color:#94A3B8;'>0</div>", unsafe_allow_html=True)
                             if _ol_neg > 0:
-                                if or5.button(f"{_ol_neg}", key=f"st_btn_ol_neg_{_oi}", type="tertiary", help=f"{_ol_nm} 부정 기사 보기", use_container_width=True):
+                                if or5.button(f"{_ol_neg}", key=f"st_btn_ol_neg_{ol_cur_page}_{_oi}", type="tertiary", help=f"{_ol_nm} 부정 기사 보기", use_container_width=True):
                                     open_stats_articles_dialog(
                                         f"매체: {_ol_nm} · 부정",
                                         [a for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == _ol_nm and a.get("tone") == "부정"],
                                     )
                             else:
                                 or5.markdown("<div style='text-align:center;font-size:0.82rem;color:#94A3B8;'>0</div>", unsafe_allow_html=True)
+                if ol_total > 0:
+                    render_table_pagination(
+                        cur_page=ol_cur_page,
+                        total_pages=ol_total_pages,
+                        state_key="tab8_ol_page",
+                        key_prefix="tab8_ol",
+                    )
 
             with st_m_r:
-                st.markdown("**핵심 키워드 빈도 (상위 15)**")
+                st.markdown("**핵심 키워드**")
                 if top_kws:
+                    kw_total = len(top_kws)
+                    kw_page_size = 10
+                    kw_total_pages = max(1, (kw_total + kw_page_size - 1) // kw_page_size)
+                    kw_cur_page = max(1, min(kw_total_pages, int(st.session_state.get("tab8_kw_page", 1))))
+                    st.session_state["tab8_kw_page"] = kw_cur_page
+                    kw_start = (kw_cur_page - 1) * kw_page_size
+                    kw_slice = top_kws[kw_start : kw_start + kw_page_size]
+
                     with st.container(border=True, key="otr_st_tbl_kw"):
                         _k_spec = [1.55, 0.85]
                         with st.container(key="otr_st_hdr_kw"):
                             kh1, kh2 = st.columns(_k_spec, vertical_alignment="center")
                             kh1.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>키워드</div>", unsafe_allow_html=True)
                             kh2.markdown("<div style='text-align:center;font-size:0.81rem;font-weight:700;color:#475569;white-space:nowrap;'>건수</div>", unsafe_allow_html=True)
-                        for _ki, (_kw_txt, _kw_cnt) in enumerate(top_kws):
+                        for _ki, (_kw_txt, _kw_cnt) in enumerate(kw_slice):
                             _st_sp = "even" if _ki % 2 == 0 else "odd"
-                            with st.container(key=f"otr_st_row_{_st_sp}_kw_{_ki}"):
+                            with st.container(key=f"otr_st_row_{_st_sp}_kw_{kw_cur_page}_{_ki}"):
                                 kr1, kr2 = st.columns(_k_spec, vertical_alignment="center")
                                 kr1.markdown(
                                     f"<div style='text-align:left;font-size:0.83rem;font-weight:600;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' title='{_html_mod.escape(_kw_txt)}'>{_html_mod.escape(_kw_txt)}</div>",
                                     unsafe_allow_html=True,
                                 )
-                                if kr2.button(f"{_kw_cnt}", key=f"st_btn_kw_{_ki}", type="tertiary", help=f"'{_kw_txt}' 포함 기사 보기", use_container_width=True):
+                                if kr2.button(f"{_kw_cnt}", key=f"st_btn_kw_{kw_cur_page}_{_ki}", type="tertiary", help=f"'{_kw_txt}' 포함 기사 보기", use_container_width=True):
                                     open_stats_articles_dialog(f"키워드: {_kw_txt}", _match_articles_by_kw(_kw_txt))
+                    render_table_pagination(
+                        cur_page=kw_cur_page,
+                        total_pages=kw_total_pages,
+                        state_key="tab8_kw_page",
+                        key_prefix="tab8_kw",
+                    )
                 else:
                     st.caption("추출된 키워드가 없습니다.")
 

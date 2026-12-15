@@ -1499,18 +1499,18 @@ def render_table_pagination(
     total_pages: int,
     state_key: str,
     key_prefix: str,
+    win_size: int = 10,
 ) -> None:
-    """표 하단에 '|<  1  2  3  4  5  >|' 스타일의 간결한 숫자 페이지네이션을 렌더링합니다."""
+    """표 하단에 '|<  1  2  ...  10  >|' 스타일의 간결한 숫자 페이지네이션을 렌더링합니다."""
     total_pages = max(1, int(total_pages))
     cur_page = max(1, min(total_pages, int(cur_page)))
-    win_size = 5
+    win_size = max(1, int(win_size))
     if total_pages <= win_size:
         page_nums = list(range(1, total_pages + 1))
     else:
-        win_start = max(1, cur_page - 2)
-        win_end = min(total_pages, win_start + win_size - 1)
-        win_start = max(1, win_end - win_size + 1)
-        page_nums = list(range(win_start, win_end + 1))
+        block_start = ((cur_page - 1) // win_size) * win_size + 1
+        block_end = min(total_pages, block_start + win_size - 1)
+        page_nums = list(range(block_start, block_end + 1))
 
     with st.container(key=f"otr_pager_{key_prefix}"):
         cols = st.columns(len(page_nums) + 2, vertical_alignment="center")
@@ -7662,6 +7662,7 @@ with tab_stats:
                         total_pages=kw_total_pages,
                         state_key="tab8_kw_page",
                         key_prefix="tab8_kw",
+                        win_size=5,
                     )
                 else:
                     st.caption("추출된 키워드가 없습니다.")

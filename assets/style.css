@@ -1221,10 +1221,10 @@ div[data-testid="stTextArea"] textarea {
 }
 
 [class*="st-key-otr_pager_"] [data-testid="stButton"] button {
-    min-width: 32px !important;
+    min-width: 28px !important;
     height: 30px !important;
     min-height: 30px !important;
-    padding: 0 6px !important;
+    padding: 0 5px !important;
     border: none !important;
     background: transparent !important;
     color: #94A3B8 !important;
@@ -1258,9 +1258,9 @@ div[data-testid="stTextArea"] textarea {
 }
 
 .otr-pager-active {
-    min-width: 32px;
+    min-width: 28px;
     height: 30px;
-    padding: 0 6px;
+    padding: 0 5px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1270,14 +1270,14 @@ div[data-testid="stTextArea"] textarea {
     line-height: 1;
 }
 
-/* 데이터 검색 대상 라디오: 코멘트와 Open Dart 브리핑 · 예상 Q&A 사이 세로 구분선(|) */
-:is(.st-key-tab4_scope_wrap, .st-key-tab5_db_scope) [role="radiogroup"] label:last-of-type {
+/* 데이터 검색 대상 라디오: 코멘트와 Open Dart 브리핑 · 예상 Q&A 사이 세로 구분선(|) 1개만 표시 */
+:is(.st-key-tab4_scope_wrap, .st-key-tab5_db_scope) [role="radiogroup"] > :last-child {
     position: relative !important;
-    margin-left: 0.9rem !important;
+    margin-left: 0.75rem !important;
     padding-left: 1.05rem !important;
 }
 
-:is(.st-key-tab4_scope_wrap, .st-key-tab5_db_scope) [role="radiogroup"] label:last-of-type::before {
+:is(.st-key-tab4_scope_wrap, .st-key-tab5_db_scope) [role="radiogroup"] > :last-child::before {
     content: "" !important;
     position: absolute !important;
     left: 0 !important;

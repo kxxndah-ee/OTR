@@ -7317,58 +7317,96 @@ with tab_stats:
                                 }
                             )
                 label_angle = 0 if len(ordered_labels) <= 14 else -35
+                bar_sz = 26 if len(ordered_labels) <= 12 else 14
+                max_daily_tot = max(
+                    sum(int(daily_rows[d_iso].get(tk, 0)) for tk in ("긍정", "중립", "부정"))
+                    for d_iso in sorted_dts
+                )
+                y_max = max(5, int(max_daily_tot * 1.18) + 1)
                 st.vega_lite_chart(
                     chart_records,
                     {
-                        "height": 270,
-                        "mark": {"type": "bar", "cornerRadiusTopLeft": 3, "cornerRadiusTopRight": 3, "size": 24 if len(ordered_labels) <= 12 else 14},
-                        "encoding": {
-                            "x": {
-                                "field": "일자",
-                                "type": "ordinal",
-                                "sort": ordered_labels,
-                                "axis": {
-                                    "title": None,
-                                    "labelAngle": label_angle,
-                                    "labelFontSize": 12,
-                                    "labelColor": "#334155",
-                                    "labelPadding": 8,
-                                    "labelOverlap": "parity",
+                        "height": 285,
+                        "layer": [
+                            {
+                                "mark": {
+                                    "type": "bar",
+                                    "cornerRadiusTopLeft": 3,
+                                    "cornerRadiusTopRight": 3,
+                                    "size": bar_sz,
+                                },
+                                "encoding": {
+                                    "x": {
+                                        "field": "일자",
+                                        "type": "ordinal",
+                                        "sort": ordered_labels,
+                                        "axis": {
+                                            "title": None,
+                                            "labelAngle": label_angle,
+                                            "labelFontSize": 12,
+                                            "labelColor": "#334155",
+                                            "labelPadding": 8,
+                                            "labelOverlap": "parity",
+                                        },
+                                    },
+                                    "y": {
+                                        "field": "건수",
+                                        "type": "quantitative",
+                                        "scale": {"domain": [0, y_max]},
+                                        "axis": {
+                                            "title": "기사 수(건)",
+                                            "titleAngle": 0,
+                                            "titleAlign": "left",
+                                            "titleAnchor": "end",
+                                            "titleX": -28,
+                                            "titleY": -12,
+                                            "titleFontSize": 12,
+                                            "titleFontWeight": 600,
+                                            "titleColor": "#475569",
+                                            "labelFontSize": 12,
+                                            "labelColor": "#475569",
+                                            "tickMinStep": 1,
+                                            "format": "d",
+                                            "gridColor": "#E2E8F0",
+                                        },
+                                    },
+                                    "color": {
+                                        "field": "논조",
+                                        "type": "nominal",
+                                        "scale": {
+                                            "domain": ["긍정", "중립", "부정"],
+                                            "range": ["#0D9488", "#94A3B8", "#DC2626"],
+                                        },
+                                        "legend": {
+                                            "title": None,
+                                            "orient": "top",
+                                            "direction": "horizontal",
+                                            "labelFontSize": 12,
+                                            "labelColor": "#334155",
+                                        },
+                                    },
+                                    "tooltip": [
+                                        {"field": "전체날짜", "type": "nominal", "title": "날짜"},
+                                        {"field": "논조", "type": "nominal", "title": "논조"},
+                                        {"field": "건수", "type": "quantitative", "title": "건수"},
+                                    ],
                                 },
                             },
-                            "y": {
-                                "field": "건수",
-                                "type": "quantitative",
-                                "axis": {
-                                    "title": "기사 수",
-                                    "titleColor": "#475569",
-                                    "labelColor": "#475569",
-                                    "tickMinStep": 1,
-                                    "format": "d",
-                                    "gridColor": "#E2E8F0",
+                            {
+                                "mark": {
+                                    "type": "text",
+                                    "dy": -7,
+                                    "fontSize": 12,
+                                    "fontWeight": 700,
+                                    "color": "#0F172A",
+                                },
+                                "encoding": {
+                                    "x": {"field": "일자", "type": "ordinal", "sort": ordered_labels},
+                                    "y": {"aggregate": "sum", "field": "건수", "type": "quantitative"},
+                                    "text": {"aggregate": "sum", "field": "건수", "type": "quantitative", "format": "d"},
                                 },
                             },
-                            "color": {
-                                "field": "논조",
-                                "type": "nominal",
-                                "scale": {
-                                    "domain": ["긍정", "중립", "부정"],
-                                    "range": ["#0D9488", "#94A3B8", "#DC2626"],
-                                },
-                                "legend": {
-                                    "title": None,
-                                    "orient": "top",
-                                    "direction": "horizontal",
-                                    "labelFontSize": 12,
-                                    "labelColor": "#334155",
-                                },
-                            },
-                            "tooltip": [
-                                {"field": "전체날짜", "type": "nominal", "title": "날짜"},
-                                {"field": "논조", "type": "nominal", "title": "논조"},
-                                {"field": "건수", "type": "quantitative", "title": "건수"},
-                            ],
-                        },
+                        ],
                         "config": {"view": {"stroke": "transparent"}},
                     },
                     use_container_width=True,

@@ -2406,7 +2406,8 @@ with tab_comment:
 
         c_tone, c_tag = st.columns(2)
         with c_tone:
-            selected_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=1, key="tab1_tone")
+            _t1_tone_idx = TONE_OPTIONS.index("부정") if "부정" in TONE_OPTIONS else 0
+            selected_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=_t1_tone_idx, key="tab1_tone")
         with c_tag:
             selected_tag = st.selectbox("이슈 태그", ISSUE_TAGS, index=0, key="tab1_tag")
 

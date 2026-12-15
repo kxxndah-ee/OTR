@@ -1432,7 +1432,7 @@ def render_accumulated_history_table(
     st.divider()
     sorted_items = sorted(items, key=lambda x: (str(x.get("created_at", "")), int(x.get("id", 0))), reverse=True)
     total = len(sorted_items)
-    st.markdown(f"#### {section_title} ({total}건)")
+    st.markdown(f"**{section_title} ({total}건)**")
 
     if total == 0:
         return
@@ -3655,7 +3655,7 @@ with tab_press:
                 if rec_t in PUSHBACK_TYPES:
                     st.session_state["_pb_pending_type"] = rec_t
 
-        st.markdown("#### 이슈 분석 및 아이템 도출")
+        st.markdown("**이슈 분석 및 아이템 도출**")
         _pb_iss_up_nonce = int(st.session_state.get("pb_iss_uploader_nonce", 0))
         _pb_iss_rep_nonce = int(st.session_state.get("pb_iss_replace_nonce", 0))
         _pb_iss_files = list(st.session_state.get("pb_iss_attached_files") or [])
@@ -3786,23 +3786,13 @@ with tab_press:
         for _piw in st.session_state.pop("pb_iss_warnings", []) or []:
             st.warning(_piw)
 
-        if "_pb_pending_neg" in st.session_state:
-            st.session_state["pb_neg"] = st.session_state.pop("_pb_pending_neg")
-        elif "pb_neg" not in st.session_state:
-            st.session_state["pb_neg"] = st.session_state.get("pb_neg_text", "")
-        pb_neg = st.text_area(
-            "이슈",
-            height="content",
-            key="pb_neg",
-        )
-
         if pb_analyze_clicked:
             if not secrets.gemini_api_key:
                 st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
             else:
                 try:
                     _render_busy_progress(pb_analyze_btn_slot, "실행", 0, secondary=True)
-                    target_issue_body = pb_neg.strip()
+                    target_issue_body = str(st.session_state.get("pb_neg", "") or st.session_state.get("pb_neg_text", "")).strip()
                     target_url = pb_url.strip() or st.session_state.get("pb_neg_url", "")
                     target_title = st.session_state.get("pb_neg_title", "")
 
@@ -3846,468 +3836,482 @@ with tab_press:
                 except Exception as exc:
                     st.error(f"이슈 분석 및 아이템 도출 오류: {exc}")
 
-        # 1단계: 이슈 분석 및 밀어내기 아이템 추천 결과
-        last_pb_props = st.session_state.get("last_pushback_proposals")
-        pb_proposals_list: list[dict[str, Any]] = []
-        if last_pb_props:
-            p_res = last_pb_props["result"]
-            p_meta = last_pb_props["meta"]
-            pb_proposals_list = list(p_res.get("proposals") or [])
+
+        if st.session_state.get("last_pushback_proposals") or st.session_state.get("last_pushback"):
+            if "_pb_pending_neg" in st.session_state:
+                st.session_state["pb_neg"] = st.session_state.pop("_pb_pending_neg")
+            elif "pb_neg" not in st.session_state:
+                st.session_state["pb_neg"] = st.session_state.get("pb_neg_text", "")
+            pb_neg = st.text_area(
+                "이슈",
+                height="content",
+                key="pb_neg",
+            )
+
+
+            # 1단계: 이슈 분석 및 밀어내기 아이템 추천 결과
+            last_pb_props = st.session_state.get("last_pushback_proposals")
+            pb_proposals_list: list[dict[str, Any]] = []
+            if last_pb_props:
+                p_res = last_pb_props["result"]
+                p_meta = last_pb_props["meta"]
+                pb_proposals_list = list(p_res.get("proposals") or [])
+                st.divider()
+                st.markdown("#### 1. 이슈 분석 및 밀어내기 아이템 추천")
+                st.caption(
+                    f"모델: `{p_meta.get('model_id')}` · 추정 비용 ${p_meta.get('cost_usd', 0.0):.4f}"
+                )
+                if p_res.get("article_risk_assessment"):
+                    st.warning(f"[이슈 분석 · 위기 안전가드 진단] {p_res['article_risk_assessment']}")
+                if p_res.get("neutral_target_keywords"):
+                    st.info("상위 노출 전환 키워드: " + ", ".join(p_res["neutral_target_keywords"]))
+
+                for p_idx, p_item in enumerate(pb_proposals_list, start=1):
+                    p_title = str(p_item.get("item_title", "")).strip()
+                    p_type_rec = str(p_item.get("recommended_type", PUSHBACK_TYPES[0])).strip()
+                    p_why = str(p_item.get("pushback_rationale", "")).strip()
+                    p_facts = p_item.get("db_evidence_facts") or []
+                    p_draft = str(p_item.get("draft_preview", "")).strip()
+
+                    with st.container(border=True):
+                        st.markdown(f"**아이템 {p_idx}. {p_title}**")
+                        st.caption(f"추천 자료 성격: {p_type_rec}")
+                        if p_why:
+                            st.markdown(f"- **전환·상위 노출 포인트:** {p_why}")
+                        if p_facts:
+                            st.markdown("- **DB 확인 근거 팩트:**\n" + "\n".join(f"  - {f}" for f in p_facts))
+                        if p_draft:
+                            with st.expander(f"아이템 {p_idx} 간략 초안 미리보기", expanded=False):
+                                st.markdown(p_draft)
+
+            # 2단계: 아이템 선택 · 자료 성격 · 강조 메시지 입력 → 초안 작성
             st.divider()
-            st.markdown("#### 1. 이슈 분석 및 밀어내기 아이템 추천")
-            st.caption(
-                f"모델: `{p_meta.get('model_id')}` · 추정 비용 ${p_meta.get('cost_usd', 0.0):.4f}"
-            )
-            if p_res.get("article_risk_assessment"):
-                st.warning(f"[이슈 분석 · 위기 안전가드 진단] {p_res['article_risk_assessment']}")
-            if p_res.get("neutral_target_keywords"):
-                st.info("상위 노출 전환 키워드: " + ", ".join(p_res["neutral_target_keywords"]))
+            st.markdown("**초안 작성**")
+            selected_prop_item: dict[str, Any] | None = None
+            if pb_proposals_list:
+                prop_radio_indices = list(range(len(pb_proposals_list))) + [-1]
 
-            for p_idx, p_item in enumerate(pb_proposals_list, start=1):
-                p_title = str(p_item.get("item_title", "")).strip()
-                p_type_rec = str(p_item.get("recommended_type", PUSHBACK_TYPES[0])).strip()
-                p_why = str(p_item.get("pushback_rationale", "")).strip()
-                p_facts = p_item.get("db_evidence_facts") or []
-                p_draft = str(p_item.get("draft_preview", "")).strip()
+                def _fmt_prop_choice(i: int) -> str:
+                    if i == -1:
+                        return "직접 방향 지정 (아래 자료 성격·작성 가이드 기준)"
+                    it = pb_proposals_list[i]
+                    return f"아이템 {i + 1}. {str(it.get('item_title', '')).strip()}"
 
-                with st.container(border=True):
-                    st.markdown(f"**아이템 {p_idx}. {p_title}**")
-                    st.caption(f"추천 자료 성격: {p_type_rec}")
-                    if p_why:
-                        st.markdown(f"- **전환·상위 노출 포인트:** {p_why}")
-                    if p_facts:
-                        st.markdown("- **DB 확인 근거 팩트:**\n" + "\n".join(f"  - {f}" for f in p_facts))
-                    if p_draft:
-                        with st.expander(f"아이템 {p_idx} 간략 초안 미리보기", expanded=False):
-                            st.markdown(p_draft)
+                cur_sel_idx = int(st.session_state.get("pb_selected_item_idx", 0))
+                if cur_sel_idx not in prop_radio_indices:
+                    cur_sel_idx = 0
+                picked_idx = st.radio(
+                    "밀어내기 아이템 선택",
+                    prop_radio_indices,
+                    index=prop_radio_indices.index(cur_sel_idx),
+                    format_func=_fmt_prop_choice,
+                    key="pb_selected_item_idx",
+                )
+                if picked_idx >= 0:
+                    selected_prop_item = pb_proposals_list[picked_idx]
 
-        # 2단계: 아이템 선택 · 자료 성격 · 강조 메시지 입력 → 초안 작성
-        st.divider()
-        st.markdown("#### 초안 작성")
-        selected_prop_item: dict[str, Any] | None = None
-        if pb_proposals_list:
-            prop_radio_indices = list(range(len(pb_proposals_list))) + [-1]
+            if "_pb_pending_type" in st.session_state:
+                st.session_state["pb_type"] = st.session_state.pop("_pb_pending_type")
+            pb_c1, pb_c2 = st.columns(2)
+            with pb_c1:
+                pb_type = st.selectbox("자료 성격", PUSHBACK_TYPES, key="pb_type", label_visibility="collapsed")
+            with pb_c2:
+                pb_media = st.selectbox("타깃 매체", TARGET_MEDIA_TYPES, index=0, key="pb_media", label_visibility="collapsed")
 
-            def _fmt_prop_choice(i: int) -> str:
-                if i == -1:
-                    return "직접 방향 지정 (아래 자료 성격·작성 가이드 기준)"
-                it = pb_proposals_list[i]
-                return f"아이템 {i + 1}. {str(it.get('item_title', '')).strip()}"
+            _pb_up_nonce = int(st.session_state.get("pb_ref_uploader_nonce", 0))
+            _pb_rep_nonce = int(st.session_state.get("pb_ref_replace_nonce", 0))
+            _pb_ref_list = list(st.session_state.get("pb_ref_files") or [])
 
-            cur_sel_idx = int(st.session_state.get("pb_selected_item_idx", 0))
-            if cur_sel_idx not in prop_radio_indices:
-                cur_sel_idx = 0
-            picked_idx = st.radio(
-                "밀어내기 아이템 선택",
-                prop_radio_indices,
-                index=prop_radio_indices.index(cur_sel_idx),
-                format_func=_fmt_prop_choice,
-                key="pb_selected_item_idx",
-            )
-            if picked_idx >= 0:
-                selected_prop_item = pb_proposals_list[picked_idx]
-
-        if "_pb_pending_type" in st.session_state:
-            st.session_state["pb_type"] = st.session_state.pop("_pb_pending_type")
-        pb_c1, pb_c2 = st.columns(2)
-        with pb_c1:
-            pb_type = st.selectbox("자료 성격", PUSHBACK_TYPES, key="pb_type", label_visibility="collapsed")
-        with pb_c2:
-            pb_media = st.selectbox("타깃 매체", TARGET_MEDIA_TYPES, index=0, key="pb_media", label_visibility="collapsed")
-
-        _pb_up_nonce = int(st.session_state.get("pb_ref_uploader_nonce", 0))
-        _pb_rep_nonce = int(st.session_state.get("pb_ref_replace_nonce", 0))
-        _pb_ref_list = list(st.session_state.get("pb_ref_files") or [])
-
-        if _pb_ref_list:
-            with st.container(key="tab3_ref_file_bar"):
-                pfb_up, pfb_name, pfb_chg, pfb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
-                with pfb_up:
-                    with st.container(key="tab3_ref_file_btn"):
-                        pb_ref_uploaded = st.file_uploader(
-                            "파일",
-                            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                            accept_multiple_files=True,
-                            key=f"pb_ref_files_{_pb_up_nonce}",
-                            label_visibility="collapsed",
+            if _pb_ref_list:
+                with st.container(key="tab3_ref_file_bar"):
+                    pfb_up, pfb_name, pfb_chg, pfb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+                    with pfb_up:
+                        with st.container(key="tab3_ref_file_btn"):
+                            pb_ref_uploaded = st.file_uploader(
+                                "파일",
+                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                                accept_multiple_files=True,
+                                key=f"pb_ref_files_{_pb_up_nonce}",
+                                label_visibility="collapsed",
+                            )
+                    with pfb_name:
+                        _pb_name_html_items = [
+                            f"{_html_mod.escape(str(_pf.get('name') or '첨부파일'))}"
+                            f" <span class='otr-fb-len'>({len(str(_pf.get('text') or '').strip()):,}자)</span>"
+                            for _pf in _pb_ref_list
+                        ]
+                        st.markdown(
+                            f'<div class="otr-fb-filename"><span>{" · ".join(_pb_name_html_items)}</span></div>',
+                            unsafe_allow_html=True,
                         )
-                with pfb_name:
-                    _pb_name_html_items = [
-                        f"{_html_mod.escape(str(_pf.get('name') or '첨부파일'))}"
-                        f" <span class='otr-fb-len'>({len(str(_pf.get('text') or '').strip()):,}자)</span>"
-                        for _pf in _pb_ref_list
-                    ]
-                    st.markdown(
-                        f'<div class="otr-fb-filename"><span>{" · ".join(_pb_name_html_items)}</span></div>',
-                        unsafe_allow_html=True,
+                    with pfb_chg:
+                        with st.container(key="tab3_ref_change_btn"):
+                            pb_ref_replaced = st.file_uploader(
+                                "변경",
+                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                                accept_multiple_files=True,
+                                key=f"pb_ref_replace_{_pb_rep_nonce}",
+                                label_visibility="collapsed",
+                            )
+                    with pfb_del:
+                        if st.button("삭제", key="pb_rf_del_all", use_container_width=True):
+                            st.session_state["pb_ref_files"] = []
+                            st.rerun()
+            else:
+                pb_ref_replaced = None
+                with st.container(key="tab3_dropzone_full"):
+                    pb_ref_uploaded = st.file_uploader(
+                        "파일",
+                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
+                        key=f"pb_ref_files_{_pb_up_nonce}",
+                        label_visibility="collapsed",
                     )
-                with pfb_chg:
-                    with st.container(key="tab3_ref_change_btn"):
-                        pb_ref_replaced = st.file_uploader(
-                            "변경",
-                            type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                            accept_multiple_files=True,
-                            key=f"pb_ref_replace_{_pb_rep_nonce}",
-                            label_visibility="collapsed",
-                        )
-                with pfb_del:
-                    if st.button("삭제", key="pb_rf_del_all", use_container_width=True):
-                        st.session_state["pb_ref_files"] = []
-                        st.rerun()
-        else:
-            pb_ref_replaced = None
-            with st.container(key="tab3_dropzone_full"):
-                pb_ref_uploaded = st.file_uploader(
-                    "파일",
-                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                    accept_multiple_files=True,
-                    key=f"pb_ref_files_{_pb_up_nonce}",
+
+            if pb_ref_uploaded:
+                _cur_pb_refs = list(st.session_state.get("pb_ref_files") or [])
+                _pb_ref_warns: list[str] = []
+                for _pf in list(pb_ref_uploaded):
+                    try:
+                        _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                        if _pf_txt:
+                            _existing_idx = next(
+                                (idx for idx, item in enumerate(_cur_pb_refs) if item.get("name") == _pf.name),
+                                None,
+                            )
+                            _new_entry = {"name": _pf.name, "text": _pf_txt}
+                            if _existing_idx is not None:
+                                _cur_pb_refs[_existing_idx] = _new_entry
+                            else:
+                                _cur_pb_refs.append(_new_entry)
+                        else:
+                            _pb_ref_warns.append(f"참고 파일({_pf.name})에서 추출할 텍스트가 없습니다.")
+                    except Exception as _pf_exc:
+                        _pb_ref_warns.append(f"참고 파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
+                st.session_state["pb_ref_files"] = _cur_pb_refs
+                st.session_state["pb_ref_uploader_nonce"] = _pb_up_nonce + 1
+                if _pb_ref_warns:
+                    st.session_state["pb_ref_warnings"] = _pb_ref_warns
+                st.rerun()
+
+            if pb_ref_replaced:
+                _new_pb_refs: list[dict[str, Any]] = []
+                _pb_rep_warns: list[str] = []
+                for _pf in list(pb_ref_replaced):
+                    try:
+                        _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                        if _pf_txt:
+                            _new_pb_refs.append({"name": _pf.name, "text": _pf_txt})
+                        else:
+                            _pb_rep_warns.append(f"참고 파일({_pf.name})에서 추출할 텍스트가 없습니다.")
+                    except Exception as _pf_exc:
+                        _pb_rep_warns.append(f"참고 파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
+                if _new_pb_refs:
+                    st.session_state["pb_ref_files"] = _new_pb_refs
+                st.session_state["pb_ref_replace_nonce"] = _pb_rep_nonce + 1
+                if _pb_rep_warns:
+                    st.session_state["pb_ref_warnings"] = _pb_rep_warns
+                st.rerun()
+
+            for _pw in st.session_state.pop("pb_ref_warnings", []) or []:
+                st.warning(_pw)
+
+            pb_ref_parts: list[str] = []
+            for _pf in _pb_ref_list:
+                _pf_name = str(_pf.get("name") or "참고파일")
+                _pf_txt = str(_pf.get("text") or "").strip()
+                if _pf_txt:
+                    pb_ref_parts.append(f"[첨부파일 원문: {_pf_name}]\n{_pf_txt[:9000]}")
+            pb_ref_files_block = "\n\n".join(pb_ref_parts)[:14_000]
+
+            pb_msg_col, pb_auto_col = st.columns([3.0, 1.1], vertical_alignment="center")
+            with pb_msg_col:
+                pb_pos = st.text_area(
+                    "작성 가이드",
+                    placeholder="작성 가이드",
+                    height="content",
+                    key="pb_pos",
                     label_visibility="collapsed",
                 )
+            with pb_auto_col:
+                pb_auto_strength = st.checkbox(
+                    "강점 자동 선별",
+                    value=True,
+                    key="pb_auto_strength",
+                    help="체크 시 공시·재무·사업보고서 주석에서 긍정 강점을 자동 선별해 결합합니다.",
+                )
 
-        if pb_ref_uploaded:
-            _cur_pb_refs = list(st.session_state.get("pb_ref_files") or [])
-            _pb_ref_warns: list[str] = []
-            for _pf in list(pb_ref_uploaded):
-                try:
-                    _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
-                    if _pf_txt:
-                        _existing_idx = next(
-                            (idx for idx, item in enumerate(_cur_pb_refs) if item.get("name") == _pf.name),
-                            None,
-                        )
-                        _new_entry = {"name": _pf.name, "text": _pf_txt}
-                        if _existing_idx is not None:
-                            _cur_pb_refs[_existing_idx] = _new_entry
-                        else:
-                            _cur_pb_refs.append(_new_entry)
-                    else:
-                        _pb_ref_warns.append(f"참고 파일({_pf.name})에서 추출할 텍스트가 없습니다.")
-                except Exception as _pf_exc:
-                    _pb_ref_warns.append(f"참고 파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
-            st.session_state["pb_ref_files"] = _cur_pb_refs
-            st.session_state["pb_ref_uploader_nonce"] = _pb_up_nonce + 1
-            if _pb_ref_warns:
-                st.session_state["pb_ref_warnings"] = _pb_ref_warns
-            st.rerun()
-
-        if pb_ref_replaced:
-            _new_pb_refs: list[dict[str, Any]] = []
-            _pb_rep_warns: list[str] = []
-            for _pf in list(pb_ref_replaced):
-                try:
-                    _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
-                    if _pf_txt:
-                        _new_pb_refs.append({"name": _pf.name, "text": _pf_txt})
-                    else:
-                        _pb_rep_warns.append(f"참고 파일({_pf.name})에서 추출할 텍스트가 없습니다.")
-                except Exception as _pf_exc:
-                    _pb_rep_warns.append(f"참고 파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
-            if _new_pb_refs:
-                st.session_state["pb_ref_files"] = _new_pb_refs
-            st.session_state["pb_ref_replace_nonce"] = _pb_rep_nonce + 1
-            if _pb_rep_warns:
-                st.session_state["pb_ref_warnings"] = _pb_rep_warns
-            st.rerun()
-
-        for _pw in st.session_state.pop("pb_ref_warnings", []) or []:
-            st.warning(_pw)
-
-        pb_ref_parts: list[str] = []
-        for _pf in _pb_ref_list:
-            _pf_name = str(_pf.get("name") or "참고파일")
-            _pf_txt = str(_pf.get("text") or "").strip()
-            if _pf_txt:
-                pb_ref_parts.append(f"[첨부파일 원문: {_pf_name}]\n{_pf_txt[:9000]}")
-        pb_ref_files_block = "\n\n".join(pb_ref_parts)[:14_000]
-
-        pb_msg_col, pb_auto_col = st.columns([3.0, 1.1], vertical_alignment="center")
-        with pb_msg_col:
-            pb_pos = st.text_area(
-                "작성 가이드",
-                placeholder="작성 가이드",
-                height="content",
-                key="pb_pos",
-                label_visibility="collapsed",
+            pb_has_draft_input = bool(
+                pb_neg.strip()
+                or pb_url.strip()
+                or (last_pb_props and last_pb_props.get("source_issue"))
+                or pb_pos.strip()
+                or pb_ref_files_block
             )
-        with pb_auto_col:
-            pb_auto_strength = st.checkbox(
-                "강점 자동 선별",
-                value=True,
-                key="pb_auto_strength",
-                help="체크 시 공시·재무·사업보고서 주석에서 긍정 강점을 자동 선별해 결합합니다.",
+            pb_gen_btn_slot = st.empty()
+            pb_gen_clicked = pb_gen_btn_slot.button(
+                "작성",
+                type="primary",
+                use_container_width=True,
+                disabled=budget_status.is_hard_capped or not pb_has_draft_input,
+                key="pb_gen_btn",
             )
-
-        pb_has_draft_input = bool(
-            pb_neg.strip()
-            or pb_url.strip()
-            or (last_pb_props and last_pb_props.get("source_issue"))
-            or pb_pos.strip()
-            or pb_ref_files_block
-        )
-        pb_gen_btn_slot = st.empty()
-        pb_gen_clicked = pb_gen_btn_slot.button(
-            "작성",
-            type="primary",
-            use_container_width=True,
-            disabled=budget_status.is_hard_capped or not pb_has_draft_input,
-            key="pb_gen_btn",
-        )
-        if pb_gen_clicked:
-            if not secrets.gemini_api_key:
-                st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
-            else:
-                try:
-                    _render_busy_progress(pb_gen_btn_slot, "작성", 0)
-                    combined_pb_issue = pb_neg.strip() or (
-                        str(last_pb_props.get("source_issue", "")).strip() if last_pb_props else ""
-                    )
-                    if not combined_pb_issue and pb_url.strip():
-                        _render_busy_progress(pb_gen_btn_slot, "작성", 15)
-                        _auto_pb = fetch_article_from_url(pb_url.strip())
-                        if _auto_pb.ok:
-                            st.session_state["pb_neg_title"] = _auto_pb.title
-                            st.session_state["pb_neg_url"] = _auto_pb.url
-                            combined_pb_issue = f"[기사 제목] {_auto_pb.title}\n\n{_auto_pb.body[:3000]}"
-                        else:
-                            combined_pb_issue = f"[기사 링크] {pb_url.strip()}"
-
-                    _render_busy_progress(pb_gen_btn_slot, "작성", 30)
-                    extra_angle_note = ""
-                    if selected_prop_item is not None:
-                        _sp_title = str(selected_prop_item.get("item_title", "")).strip()
-                        _sp_why = str(selected_prop_item.get("pushback_rationale", "")).strip()
-                        _sp_facts = selected_prop_item.get("db_evidence_facts") or []
-                        _sp_draft = str(selected_prop_item.get("draft_preview", "")).strip()
-                        extra_angle_note = (
-                            f"[사용자가 선택한 밀어내기 추천 아이템]\n"
-                            f"- 제목 방향: {_sp_title}\n"
-                            f"- 전환 전략: {_sp_why}\n"
-                            f"- 핵심 DB 근거: {' / '.join(_sp_facts)}\n"
-                            f"- 간략 방향:\n{_sp_draft}"
+            if pb_gen_clicked:
+                if not secrets.gemini_api_key:
+                    st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+                else:
+                    try:
+                        _render_busy_progress(pb_gen_btn_slot, "작성", 0)
+                        combined_pb_issue = pb_neg.strip() or (
+                            str(last_pb_props.get("source_issue", "")).strip() if last_pb_props else ""
                         )
-                    merged_angles = "\n\n".join(
-                        x for x in [extra_angle_note.strip(), pb_pos.strip(), pb_ref_files_block] if x
-                    )
-                    pb_display_issue = (
-                        (str(selected_prop_item.get("item_title", "")).strip() if selected_prop_item else "")
-                        or st.session_state.get("pb_neg_title", "")
-                        or combined_pb_issue[:120]
-                        or "밀어내기 자료"
-                    )
+                        if not combined_pb_issue and pb_url.strip():
+                            _render_busy_progress(pb_gen_btn_slot, "작성", 15)
+                            _auto_pb = fetch_article_from_url(pb_url.strip())
+                            if _auto_pb.ok:
+                                st.session_state["pb_neg_title"] = _auto_pb.title
+                                st.session_state["pb_neg_url"] = _auto_pb.url
+                                combined_pb_issue = f"[기사 제목] {_auto_pb.title}\n\n{_auto_pb.body[:3000]}"
+                            else:
+                                combined_pb_issue = f"[기사 링크] {pb_url.strip()}"
 
-                    combined_q = f"{combined_pb_issue[:2500]}\n{merged_angles}"
-                    plan = local_analyze_query(combined_q, "사건/사고/민원", "부정")
-                    ctx = build_selective_context(
-                        db,
+                        _render_busy_progress(pb_gen_btn_slot, "작성", 30)
+                        extra_angle_note = ""
+                        if selected_prop_item is not None:
+                            _sp_title = str(selected_prop_item.get("item_title", "")).strip()
+                            _sp_why = str(selected_prop_item.get("pushback_rationale", "")).strip()
+                            _sp_facts = selected_prop_item.get("db_evidence_facts") or []
+                            _sp_draft = str(selected_prop_item.get("draft_preview", "")).strip()
+                            extra_angle_note = (
+                                f"[사용자가 선택한 밀어내기 추천 아이템]\n"
+                                f"- 제목 방향: {_sp_title}\n"
+                                f"- 전환 전략: {_sp_why}\n"
+                                f"- 핵심 DB 근거: {' / '.join(_sp_facts)}\n"
+                                f"- 간략 방향:\n{_sp_draft}"
+                            )
+                        merged_angles = "\n\n".join(
+                            x for x in [extra_angle_note.strip(), pb_pos.strip(), pb_ref_files_block] if x
+                        )
+                        pb_display_issue = (
+                            (str(selected_prop_item.get("item_title", "")).strip() if selected_prop_item else "")
+                            or st.session_state.get("pb_neg_title", "")
+                            or combined_pb_issue[:120]
+                            or "밀어내기 자료"
+                        )
+
+                        combined_q = f"{combined_pb_issue[:2500]}\n{merged_angles}"
+                        plan = local_analyze_query(combined_q, "사건/사고/민원", "부정")
+                        ctx = build_selective_context(
+                            db,
+                            crypto,
+                            stock_code=stock_code,
+                            query=combined_q,
+                            issue_tag="사건/사고/민원",
+                            analysis=plan,
+                            decrypted_archives=get_session_decrypted_archives(),
+                        )
+                        media_ctx = build_media_study_context(
+                            db.list_media_articles(stock_code, limit=16),
+                            db.get_media_study_summary(crypto),
+                        )
+                        guidelines = db.get_guidelines(crypto)
+                        _render_busy_progress(pb_gen_btn_slot, "작성", 60)
+                        pb_res, pb_meta = pr_engine.generate_pushback_material(
+                            negative_issue=combined_pb_issue,
+                            material_type=pb_type,
+                            target_media=pb_media,
+                            positive_angles=merged_angles,
+                            context_bundle=ctx,
+                            media_study_context=media_ctx,
+                            guidelines=guidelines,
+                            negative_article_url=pb_url.strip() or st.session_state.get("pb_neg_url", ""),
+                            negative_article_title=st.session_state.get("pb_neg_title", ""),
+                            auto_select_strengths=pb_auto_strength,
+                            actor_role=current_role,
+                        )
+                        _render_busy_progress(pb_gen_btn_slot, "작성", 100)
+                        _pb_auto_heads = "\n".join(f"{i}. {h}" for i, h in enumerate(pb_res.get("headlines", []), start=1))
+                        _pb_auto_chk_parts = []
+                        _pb_auto_v = format_checkpoints_text(pb_res.get("verification_and_additions", []))
+                        _pb_auto_g = format_reporter_gaps_text(pb_res.get("reporter_reporting_gaps", []))
+                        _pb_auto_w = format_checkpoints_text(pb_res.get("risk_warnings", []))
+                        _pb_auto_f = format_checkpoints_text(pb_res.get("key_facts", []))
+                        if _pb_auto_v:
+                            _pb_auto_chk_parts.append(f"[추가 보완 및 내부 확인 필요 항목]\n{_pb_auto_v}")
+                        if _pb_auto_g:
+                            _pb_auto_chk_parts.append(f"[기자 시점 추가 취재 필요 포인트]\n{_pb_auto_g}")
+                        if _pb_auto_w:
+                            _pb_auto_chk_parts.append(f"[역효과 방지 주의사항]\n{_pb_auto_w}")
+                        _pb_auto_chk = "\n\n".join(_pb_auto_chk_parts)
+                        _pb_auto_qa = format_followup_qa_text(pb_res.get("defense_qa", []))
+                        _pb_auto_query = f"[밀어내기: {pb_type}] {pb_display_issue[:180]}"
+                        saved_pb_aid = db.add_qa_archive(
+                            crypto,
+                            query=_pb_auto_query,
+                            issue_tag="사건/사고/민원",
+                            tone="부정",
+                            status="검토 초안",
+                            basic_comment=pb_res.get("body", ""),
+                            short_comment=_pb_auto_heads,
+                            risk_comment=pb_res.get("strategy_summary", ""),
+                            checkpoints=_pb_auto_chk,
+                            citations=_pb_auto_f,
+                            followup_qa=_pb_auto_qa,
+                            memo=f"밀어내기 작성 시 자동 저장 · 타깃: {pb_media}",
+                            author_role=current_role,
+                        )
+                        _pb_ref_t, _pb_ref_b = _build_comment_ref_doc_entry(
+                            query_text=_pb_auto_query,
+                            issue_tag="사건/사고/민원",
+                            tone="부정",
+                            basic_comment=pb_res.get("body", ""),
+                            short_comment=_pb_auto_heads,
+                            risk_comment=pb_res.get("strategy_summary", ""),
+                            checkpoints=_pb_auto_chk,
+                            citations=_pb_auto_f,
+                            created_date=today_kst_iso,
+                        )
+                        if _pb_auto_qa:
+                            _pb_ref_b += f"\n\n[예상 반문 및 방어 Q&A]\n{_pb_auto_qa}"
+                        db.add_reference_doc(
+                            crypto,
+                            title=_pb_ref_t,
+                            doc_type="코멘트",
+                            filename=f"comment_archive_{saved_pb_aid}.txt",
+                            content=_pb_ref_b,
+                            uploaded_by=current_role,
+                        )
+                        sync_vault_after_mutation(f"auto-save pushback #{saved_pb_aid}")
+                        st.session_state["last_pushback"] = {
+                            "saved_archive_id": saved_pb_aid,
+                            "negative_issue": pb_display_issue[:200],
+                            "material_type": pb_type,
+                            "target_media": pb_media,
+                            "result": pb_res,
+                            "meta": pb_meta,
+                        }
+                        st.session_state["tab3_pb_ext_hist_page"] = 1
+                        st.rerun()
+                    except BudgetHardCapError as exc:
+                        st.error(str(exc))
+                    except Exception as exc:
+                        st.error(f"밀어내기 초안 작성 오류: {exc}")
+
+            last_pb = st.session_state.get("last_pushback")
+            if last_pb:
+                pb_res = last_pb["result"]
+                pb_meta = last_pb["meta"]
+                st.divider()
+                st.markdown("### 생성된 밀어내기 자료")
+                st.caption(
+                    f"성격: {last_pb['material_type']} · 타깃: {last_pb['target_media']} · "
+                    f"모델: `{pb_meta.get('model_id')}` · 추정 비용 ${pb_meta.get('cost_usd', 0.0):.4f}"
+                )
+
+                target_kws = pb_res.get("target_keywords", [])
+                if target_kws:
+                    st.info("상위 노출 핵심 키워드: " + ", ".join(target_kws))
+
+                render_comment_card(
+                    title="1. 프레임 전환 및 상위 노출 전략",
+                    subtitle="부정 기사 상단 노출·상쇄 방향",
+                    body=pb_res.get("strategy_summary", ""),
+                    variant="short",
+                    copy_label="전략 요약 복사",
+                    copy_key="pb_strat",
+                )
+                pb_heads = "\n".join(f"{i}. {h}" for i, h in enumerate(pb_res.get("headlines", []), start=1))
+                render_comment_card(
+                    title="2. 기사화용 제목 후보 3종",
+                    subtitle=last_pb["target_media"],
+                    body=pb_heads,
+                    variant="match",
+                    copy_label="제목 후보 복사",
+                    copy_key="pb_heads",
+                )
+                render_comment_card(
+                    title="3. 밀어내기 자료 본문 완성본",
+                    subtitle=last_pb["material_type"],
+                    body=pb_res.get("body", ""),
+                    variant="basic",
+                    copy_label="밀어내기 본문 복사",
+                    copy_key="pb_body",
+                )
+
+                pb_verify_md = format_checkpoints_text(pb_res.get("verification_and_additions", []))
+                pb_gaps_md = format_reporter_gaps_text(pb_res.get("reporter_reporting_gaps", []))
+                facts_md = format_checkpoints_text(pb_res.get("key_facts", []))
+                warns_md = format_checkpoints_text(pb_res.get("risk_warnings", []))
+                render_comment_card(
+                    title="4. 추가 보완 및 내부 확인 필요 항목",
+                    subtitle="누락 팩트 · 유관부서 확인 · 상위 노출/시각자료 보강",
+                    body=pb_verify_md or "- 추가 보완 필요 항목 없음",
+                    variant="risk",
+                    copy_label="보완·확인 항목 복사",
+                    copy_key="pb_verify_add",
+                )
+                render_comment_card(
+                    title="5. 기자 시점 추가 취재 필요 포인트",
+                    subtitle="출입기자·데스크 예상 추가 취재 질문 및 사전 대응 가이드",
+                    body=pb_gaps_md or "- 추가 취재 필요 포인트 없음",
+                    variant="match",
+                    copy_label="기자 추가 취재 포인트 복사",
+                    copy_key="pb_reporter_gaps",
+                )
+                with st.container(border=True):
+                    st.markdown("#### 6. 기자 설득용 핵심 팩트")
+                    st.markdown(facts_md or "- 없음")
+                    st.markdown("#### 7. 역효과 방지 리스크 주의사항")
+                    st.markdown(warns_md or "- 없음")
+
+                def_qa = pb_res.get("defense_qa", [])
+                if def_qa:
+                    st.markdown("#### 8. 예상 반문 및 방어 Q&A")
+                    for idx, dq in enumerate(def_qa, start=1):
+                        render_comment_card(
+                            title=f"Q{idx}. {dq.get('question', '')}",
+                            subtitle=f"주의: {dq.get('caution', '')}" if dq.get("caution") else "방어 답변",
+                            body=dq.get("recommended_answer", ""),
+                            variant="risk",
+                            copy_label=f"방어 답변 Q{idx} 복사",
+                            copy_key=f"pb_dqa_{idx}",
+                        )
+
+                if st.button("아카이브에 저장", use_container_width=True, key="pb_save_arch"):
+                    pb_chk_parts = []
+                    if pb_verify_md:
+                        pb_chk_parts.append(f"[추가 보완 및 내부 확인 필요 항목]\n{pb_verify_md}")
+                    if pb_gaps_md:
+                        pb_chk_parts.append(f"[기자 시점 추가 취재 필요 포인트]\n{pb_gaps_md}")
+                    if warns_md:
+                        pb_chk_parts.append(f"[역효과 방지 주의사항]\n{warns_md}")
+                    combined_pb_chk = "\n\n".join(pb_chk_parts)
+                    new_aid = db.add_qa_archive(
                         crypto,
-                        stock_code=stock_code,
-                        query=combined_q,
-                        issue_tag="사건/사고/민원",
-                        analysis=plan,
-                        decrypted_archives=get_session_decrypted_archives(),
-                    )
-                    media_ctx = build_media_study_context(
-                        db.list_media_articles(stock_code, limit=16),
-                        db.get_media_study_summary(crypto),
-                    )
-                    guidelines = db.get_guidelines(crypto)
-                    _render_busy_progress(pb_gen_btn_slot, "작성", 60)
-                    pb_res, pb_meta = pr_engine.generate_pushback_material(
-                        negative_issue=combined_pb_issue,
-                        material_type=pb_type,
-                        target_media=pb_media,
-                        positive_angles=merged_angles,
-                        context_bundle=ctx,
-                        media_study_context=media_ctx,
-                        guidelines=guidelines,
-                        negative_article_url=pb_url.strip() or st.session_state.get("pb_neg_url", ""),
-                        negative_article_title=st.session_state.get("pb_neg_title", ""),
-                        auto_select_strengths=pb_auto_strength,
-                        actor_role=current_role,
-                    )
-                    _render_busy_progress(pb_gen_btn_slot, "작성", 100)
-                    _pb_auto_heads = "\n".join(f"{i}. {h}" for i, h in enumerate(pb_res.get("headlines", []), start=1))
-                    _pb_auto_chk_parts = []
-                    _pb_auto_v = format_checkpoints_text(pb_res.get("verification_and_additions", []))
-                    _pb_auto_g = format_reporter_gaps_text(pb_res.get("reporter_reporting_gaps", []))
-                    _pb_auto_w = format_checkpoints_text(pb_res.get("risk_warnings", []))
-                    _pb_auto_f = format_checkpoints_text(pb_res.get("key_facts", []))
-                    if _pb_auto_v:
-                        _pb_auto_chk_parts.append(f"[추가 보완 및 내부 확인 필요 항목]\n{_pb_auto_v}")
-                    if _pb_auto_g:
-                        _pb_auto_chk_parts.append(f"[기자 시점 추가 취재 필요 포인트]\n{_pb_auto_g}")
-                    if _pb_auto_w:
-                        _pb_auto_chk_parts.append(f"[역효과 방지 주의사항]\n{_pb_auto_w}")
-                    _pb_auto_chk = "\n\n".join(_pb_auto_chk_parts)
-                    _pb_auto_qa = format_followup_qa_text(pb_res.get("defense_qa", []))
-                    _pb_auto_query = f"[밀어내기: {pb_type}] {pb_display_issue[:180]}"
-                    saved_pb_aid = db.add_qa_archive(
-                        crypto,
-                        query=_pb_auto_query,
+                        query=f"[밀어내기: {last_pb['material_type']}] {last_pb['negative_issue'][:180]}",
                         issue_tag="사건/사고/민원",
                         tone="부정",
                         status="검토 초안",
                         basic_comment=pb_res.get("body", ""),
-                        short_comment=_pb_auto_heads,
+                        short_comment=pb_heads,
                         risk_comment=pb_res.get("strategy_summary", ""),
-                        checkpoints=_pb_auto_chk,
-                        citations=_pb_auto_f,
-                        followup_qa=_pb_auto_qa,
-                        memo=f"밀어내기 작성 시 자동 저장 · 타깃: {pb_media}",
+                        checkpoints=combined_pb_chk,
+                        citations=facts_md,
+                        followup_qa=format_followup_qa_text(def_qa),
+                        memo=f"타깃: {last_pb['target_media']}",
                         author_role=current_role,
                     )
-                    _pb_ref_t, _pb_ref_b = _build_comment_ref_doc_entry(
-                        query_text=_pb_auto_query,
-                        issue_tag="사건/사고/민원",
-                        tone="부정",
-                        basic_comment=pb_res.get("body", ""),
-                        short_comment=_pb_auto_heads,
-                        risk_comment=pb_res.get("strategy_summary", ""),
-                        checkpoints=_pb_auto_chk,
-                        citations=_pb_auto_f,
-                        created_date=today_kst_iso,
-                    )
-                    if _pb_auto_qa:
-                        _pb_ref_b += f"\n\n[예상 반문 및 방어 Q&A]\n{_pb_auto_qa}"
-                    db.add_reference_doc(
-                        crypto,
-                        title=_pb_ref_t,
-                        doc_type="코멘트",
-                        filename=f"comment_archive_{saved_pb_aid}.txt",
-                        content=_pb_ref_b,
-                        uploaded_by=current_role,
-                    )
-                    sync_vault_after_mutation(f"auto-save pushback #{saved_pb_aid}")
-                    st.session_state["last_pushback"] = {
-                        "saved_archive_id": saved_pb_aid,
-                        "negative_issue": pb_display_issue[:200],
-                        "material_type": pb_type,
-                        "target_media": pb_media,
-                        "result": pb_res,
-                        "meta": pb_meta,
-                    }
-                    st.session_state["tab3_pb_ext_hist_page"] = 1
-                    st.rerun()
-                except BudgetHardCapError as exc:
-                    st.error(str(exc))
-                except Exception as exc:
-                    st.error(f"밀어내기 초안 작성 오류: {exc}")
+                    sync_vault_after_mutation(f"save pushback material #{new_aid}")
+                    st.success(f"아카이브(#{new_aid})에 저장되었습니다.")
 
-        last_pb = st.session_state.get("last_pushback")
-        if last_pb:
-            pb_res = last_pb["result"]
-            pb_meta = last_pb["meta"]
-            st.divider()
-            st.markdown("### 생성된 밀어내기 자료")
-            st.caption(
-                f"성격: {last_pb['material_type']} · 타깃: {last_pb['target_media']} · "
-                f"모델: `{pb_meta.get('model_id')}` · 추정 비용 ${pb_meta.get('cost_usd', 0.0):.4f}"
+            render_accumulated_history_table(
+                get_unified_external_response_items(),
+                section_title="외부 대응 리스트",
+                mode="unified",
+                state_prefix="tab3_pb_ext_hist",
+                page_size=10,
             )
 
-            target_kws = pb_res.get("target_keywords", [])
-            if target_kws:
-                st.info("상위 노출 핵심 키워드: " + ", ".join(target_kws))
-
-            render_comment_card(
-                title="1. 프레임 전환 및 상위 노출 전략",
-                subtitle="부정 기사 상단 노출·상쇄 방향",
-                body=pb_res.get("strategy_summary", ""),
-                variant="short",
-                copy_label="전략 요약 복사",
-                copy_key="pb_strat",
-            )
-            pb_heads = "\n".join(f"{i}. {h}" for i, h in enumerate(pb_res.get("headlines", []), start=1))
-            render_comment_card(
-                title="2. 기사화용 제목 후보 3종",
-                subtitle=last_pb["target_media"],
-                body=pb_heads,
-                variant="match",
-                copy_label="제목 후보 복사",
-                copy_key="pb_heads",
-            )
-            render_comment_card(
-                title="3. 밀어내기 자료 본문 완성본",
-                subtitle=last_pb["material_type"],
-                body=pb_res.get("body", ""),
-                variant="basic",
-                copy_label="밀어내기 본문 복사",
-                copy_key="pb_body",
-            )
-
-            pb_verify_md = format_checkpoints_text(pb_res.get("verification_and_additions", []))
-            pb_gaps_md = format_reporter_gaps_text(pb_res.get("reporter_reporting_gaps", []))
-            facts_md = format_checkpoints_text(pb_res.get("key_facts", []))
-            warns_md = format_checkpoints_text(pb_res.get("risk_warnings", []))
-            render_comment_card(
-                title="4. 추가 보완 및 내부 확인 필요 항목",
-                subtitle="누락 팩트 · 유관부서 확인 · 상위 노출/시각자료 보강",
-                body=pb_verify_md or "- 추가 보완 필요 항목 없음",
-                variant="risk",
-                copy_label="보완·확인 항목 복사",
-                copy_key="pb_verify_add",
-            )
-            render_comment_card(
-                title="5. 기자 시점 추가 취재 필요 포인트",
-                subtitle="출입기자·데스크 예상 추가 취재 질문 및 사전 대응 가이드",
-                body=pb_gaps_md or "- 추가 취재 필요 포인트 없음",
-                variant="match",
-                copy_label="기자 추가 취재 포인트 복사",
-                copy_key="pb_reporter_gaps",
-            )
-            with st.container(border=True):
-                st.markdown("#### 6. 기자 설득용 핵심 팩트")
-                st.markdown(facts_md or "- 없음")
-                st.markdown("#### 7. 역효과 방지 리스크 주의사항")
-                st.markdown(warns_md or "- 없음")
-
-            def_qa = pb_res.get("defense_qa", [])
-            if def_qa:
-                st.markdown("#### 8. 예상 반문 및 방어 Q&A")
-                for idx, dq in enumerate(def_qa, start=1):
-                    render_comment_card(
-                        title=f"Q{idx}. {dq.get('question', '')}",
-                        subtitle=f"주의: {dq.get('caution', '')}" if dq.get("caution") else "방어 답변",
-                        body=dq.get("recommended_answer", ""),
-                        variant="risk",
-                        copy_label=f"방어 답변 Q{idx} 복사",
-                        copy_key=f"pb_dqa_{idx}",
-                    )
-
-            if st.button("아카이브에 저장", use_container_width=True, key="pb_save_arch"):
-                pb_chk_parts = []
-                if pb_verify_md:
-                    pb_chk_parts.append(f"[추가 보완 및 내부 확인 필요 항목]\n{pb_verify_md}")
-                if pb_gaps_md:
-                    pb_chk_parts.append(f"[기자 시점 추가 취재 필요 포인트]\n{pb_gaps_md}")
-                if warns_md:
-                    pb_chk_parts.append(f"[역효과 방지 주의사항]\n{warns_md}")
-                combined_pb_chk = "\n\n".join(pb_chk_parts)
-                new_aid = db.add_qa_archive(
-                    crypto,
-                    query=f"[밀어내기: {last_pb['material_type']}] {last_pb['negative_issue'][:180]}",
-                    issue_tag="사건/사고/민원",
-                    tone="부정",
-                    status="검토 초안",
-                    basic_comment=pb_res.get("body", ""),
-                    short_comment=pb_heads,
-                    risk_comment=pb_res.get("strategy_summary", ""),
-                    checkpoints=combined_pb_chk,
-                    citations=facts_md,
-                    followup_qa=format_followup_qa_text(def_qa),
-                    memo=f"타깃: {last_pb['target_media']}",
-                    author_role=current_role,
-                )
-                sync_vault_after_mutation(f"save pushback material #{new_aid}")
-                st.success(f"아카이브(#{new_aid})에 저장되었습니다.")
-
-        render_accumulated_history_table(
-            get_unified_external_response_items(),
-            section_title="외부 대응 리스트",
-            mode="unified",
-            state_prefix="tab3_pb_ext_hist",
-            page_size=10,
-        )
 
 
 # ======================================================================
@@ -4894,7 +4898,7 @@ with tab_search:
 
     def _render_uploaded_files_section(matched_list: list[dict[str, Any]], scope_prefix: str) -> None:
         """파일 리스트(유형별 탭 · 10줄 표 · 열기/저장/수정 아이콘)를 렌더링합니다."""
-        st.markdown(f"#### 파일 리스트 ({len(matched_list)}건)")
+        st.markdown(f"**파일 리스트 ({len(matched_list)}건)**")
         if not all_ref_docs_search:
             st.caption("업로드된 자료가 없습니다. [6. 업로드 및 Q&A] 탭에서 파일을 등록하세요.")
             return
@@ -6677,7 +6681,7 @@ with tab_memo:
     else:
         filtered_memos = all_memos
 
-    st.markdown(f"#### 저장된 메모 ({len(filtered_memos)}건)")
+    st.markdown(f"**저장된 메모 ({len(filtered_memos)}건)**")
     if not filtered_memos:
         st.caption("저장된 메모가 없습니다.")
     else:

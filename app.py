@@ -1015,77 +1015,6 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
         render_briefing_block(rd_brief, source_url="", key_prefix=f"dlgbr_{rd_id}")
 
 
-@st.dialog("업로드 파일 변경")
-def open_pr_file_replace_dialog(file_idx: int) -> None:
-    """2번 탭(보도자료) 첨부파일을 새 파일로 교체합니다."""
-    attached = list(st.session_state.get("pr_attached_files") or [])
-    if file_idx < 0 or file_idx >= len(attached):
-        st.warning("변경할 첨부파일을 찾을 수 없습니다.")
-        return
-    cur = attached[file_idx]
-    st.caption(f"현재 파일: {cur['name']} ({len(cur['text']):,}자)")
-    rep_file = st.file_uploader(
-        "새 파일 선택",
-        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-        key=f"pr_rep_file_up_{file_idx}_{cur.get('rev', 0)}",
-    )
-    if rep_file is not None:
-        try:
-            rep_txt = extract_text_from_bytes(rep_file.name, rep_file.getvalue()).strip()
-            if not rep_txt:
-                st.warning("선택한 파일에서 추출된 텍스트가 없습니다.")
-            else:
-                st.caption(f"교체될 파일: {rep_file.name} ({len(rep_txt):,}자)")
-                if st.button("이 파일로 변경", type="primary", use_container_width=True, key=f"pr_rep_apply_{file_idx}"):
-                    attached[file_idx] = {
-                        "name": rep_file.name,
-                        "text": rep_txt,
-                        "edited": False,
-                        "rev": int(cur.get("rev", 0)) + 1,
-                    }
-                    st.session_state["pr_attached_files"] = attached
-                    st.rerun()
-        except Exception as exc:
-            st.error(f"파일 텍스트 추출 실패: {exc}")
-
-
-@st.dialog("업로드 파일 내용 수정", width="large")
-def open_pr_file_edit_dialog(file_idx: int) -> None:
-    """2번 탭(보도자료) 첨부파일의 파일명과 추출된 본문을 직접 수정합니다."""
-    attached = list(st.session_state.get("pr_attached_files") or [])
-    if file_idx < 0 or file_idx >= len(attached):
-        st.warning("수정할 첨부파일을 찾을 수 없습니다.")
-        return
-    cur = attached[file_idx]
-    rev = int(cur.get("rev", 0))
-    new_name = st.text_input("파일명", value=str(cur.get("name") or ""), key=f"pr_edit_fname_{file_idx}_{rev}")
-    new_text = st.text_area(
-        "추출된 본문 내용",
-        value=str(cur.get("text") or ""),
-        height=360,
-        key=f"pr_edit_ftext_{file_idx}_{rev}",
-    )
-    ec1, ec2 = st.columns([1.4, 0.8])
-    with ec1:
-        if st.button("수정 저장", type="primary", use_container_width=True, key=f"pr_edit_save_{file_idx}_{rev}"):
-            if not new_text.strip():
-                st.error("본문 내용이 비어 있습니다.")
-            else:
-                attached[file_idx] = {
-                    "name": new_name.strip() or cur["name"],
-                    "text": new_text.strip(),
-                    "edited": True,
-                    "rev": rev + 1,
-                }
-                st.session_state["pr_attached_files"] = attached
-                st.rerun()
-    with ec2:
-        if st.button("파일 삭제", use_container_width=True, key=f"pr_edit_del_{file_idx}_{rev}"):
-            attached.pop(file_idx)
-            st.session_state["pr_attached_files"] = attached
-            st.rerun()
-
-
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
     cache = st.session_state.get("_session_archive_cache")
     if cache is None:
@@ -2863,24 +2792,67 @@ with tab_press:
         label_visibility="collapsed",
     )
     st.markdown("**초안**")
+    pr_topic = st.text_area(
+        "초안",
+        height="content",
+        key="pr_topic",
+        label_visibility="collapsed",
+    )
+
     _pr_up_nonce = int(st.session_state.get("pr_uploader_nonce", 0))
-    with st.container(key="tab2_draft_bar"):
-        pr_draft_col, pr_up_col = st.columns([4.4, 0.85], vertical_alignment="top")
-        with pr_draft_col:
-            pr_topic = st.text_area(
-                "초안",
-                height="content",
-                key="pr_topic",
-                label_visibility="collapsed",
-            )
-        with pr_up_col:
-            pr_draft_files = st.file_uploader(
-                "업로드",
-                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                accept_multiple_files=True,
-                key=f"pr_draft_files_{_pr_up_nonce}",
-                label_visibility="collapsed",
-            )
+    _pr_rep_nonce = int(st.session_state.get("pr_replace_nonce", 0))
+    _pr_attached_list = list(st.session_state.get("pr_attached_files") or [])
+
+    with st.container(key="tab2_draft_file_bar"):
+        fb_up, fb_name, fb_chg, fb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+        with fb_up:
+            with st.container(key="tab2_file_btn"):
+                pr_draft_files = st.file_uploader(
+                    "파일",
+                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                    accept_multiple_files=True,
+                    key=f"pr_draft_files_{_pr_up_nonce}",
+                    label_visibility="collapsed",
+                )
+        with fb_name:
+            if _pr_attached_list:
+                _name_html_items = [
+                    f"{_html_mod.escape(str(_af.get('name') or '첨부파일'))}"
+                    f" <span class='otr-fb-len'>({len(str(_af.get('text') or '').strip()):,}자)</span>"
+                    for _af in _pr_attached_list
+                ]
+                st.markdown(
+                    f'<div class="otr-fb-filename">{" · ".join(_name_html_items)}</div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    '<div class="otr-fb-filename otr-fb-placeholder">업로드 파일명</div>',
+                    unsafe_allow_html=True,
+                )
+        with fb_chg:
+            if _pr_attached_list:
+                with st.container(key="tab2_change_btn"):
+                    pr_replace_files = st.file_uploader(
+                        "변경",
+                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
+                        key=f"pr_replace_files_{_pr_rep_nonce}",
+                        label_visibility="collapsed",
+                    )
+            else:
+                pr_replace_files = None
+                st.button("변경", key="pr_af_chg_disabled", use_container_width=True, disabled=True)
+        with fb_del:
+            if st.button(
+                "삭제",
+                key="pr_af_del_all",
+                use_container_width=True,
+                disabled=not bool(_pr_attached_list),
+            ):
+                st.session_state["pr_attached_files"] = []
+                st.rerun()
+
     if pr_draft_files:
         _cur_attached = list(st.session_state.get("pr_attached_files") or [])
         _ingest_errors: list[str] = []
@@ -2892,12 +2864,7 @@ with tab_press:
                         (idx for idx, item in enumerate(_cur_attached) if item.get("name") == _pf.name),
                         None,
                     )
-                    _new_entry = {
-                        "name": _pf.name,
-                        "text": _pf_txt,
-                        "edited": False,
-                        "rev": (int(_cur_attached[_existing_idx].get("rev", 0)) + 1) if _existing_idx is not None else 0,
-                    }
+                    _new_entry = {"name": _pf.name, "text": _pf_txt}
                     if _existing_idx is not None:
                         _cur_attached[_existing_idx] = _new_entry
                     else:
@@ -2912,35 +2879,36 @@ with tab_press:
             st.session_state["pr_attach_warnings"] = _ingest_errors
         st.rerun()
 
+    if pr_replace_files:
+        _new_attached: list[dict[str, Any]] = []
+        _rep_errors: list[str] = []
+        for _pf in list(pr_replace_files):
+            try:
+                _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                if _pf_txt:
+                    _new_attached.append({"name": _pf.name, "text": _pf_txt})
+                else:
+                    _rep_errors.append(f"첨부파일({_pf.name})에서 추출할 텍스트가 없습니다.")
+            except Exception as _pf_exc:
+                _rep_errors.append(f"첨부파일({_pf.name}) 텍스트 추출 실패: {_pf_exc}")
+        if _new_attached:
+            st.session_state["pr_attached_files"] = _new_attached
+        st.session_state["pr_replace_nonce"] = _pr_rep_nonce + 1
+        if _rep_errors:
+            st.session_state["pr_attach_warnings"] = _rep_errors
+        st.rerun()
+
     for _aw in st.session_state.pop("pr_attach_warnings", []) or []:
         st.warning(_aw)
 
-    _pr_attached_list = list(st.session_state.get("pr_attached_files") or [])
     pr_file_parts: list[str] = []
     pr_file_labels: list[str] = []
-    if _pr_attached_list:
-        with st.container(key="pr_attached_list"):
-            for _aidx, _af in enumerate(_pr_attached_list):
-                _af_name = str(_af.get("name") or "첨부파일")
-                _af_txt = str(_af.get("text") or "").strip()
-                _af_edited_tag = "수정됨 · " if _af.get("edited") else ""
-                if _af_txt:
-                    pr_file_parts.append(f"[첨부파일 원문: {_af_name}]\n{_af_txt[:9000]}")
-                    pr_file_labels.append(f"{_af_name} ({_af_edited_tag}{len(_af_txt):,}자)")
-                fc_info, fc_chg, fc_edit, fc_del = st.columns([3.8, 0.55, 0.55, 0.55], vertical_alignment="center")
-                with fc_info:
-                    st.caption(f"보도자료 작성에 반영될 첨부파일: {_af_name} ({_af_edited_tag}{len(_af_txt):,}자)")
-                with fc_chg:
-                    if st.button("변경", key=f"pr_af_chg_{_aidx}", use_container_width=True):
-                        open_pr_file_replace_dialog(_aidx)
-                with fc_edit:
-                    if st.button("수정", key=f"pr_af_edit_{_aidx}", use_container_width=True):
-                        open_pr_file_edit_dialog(_aidx)
-                with fc_del:
-                    if st.button("삭제", key=f"pr_af_del_{_aidx}", use_container_width=True):
-                        _pr_attached_list.pop(_aidx)
-                        st.session_state["pr_attached_files"] = _pr_attached_list
-                        st.rerun()
+    for _af in _pr_attached_list:
+        _af_name = str(_af.get("name") or "첨부파일")
+        _af_txt = str(_af.get("text") or "").strip()
+        if _af_txt:
+            pr_file_parts.append(f"[첨부파일 원문: {_af_name}]\n{_af_txt[:9000]}")
+            pr_file_labels.append(f"{_af_name} ({len(_af_txt):,}자)")
     pr_files_block = "\n\n".join(pr_file_parts)[:14_000]
 
     st.markdown("**강조 메시지**")

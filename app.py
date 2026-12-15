@@ -7305,20 +7305,20 @@ with tab_stats:
             top_ol_cnt = top_outlets[0][1] if top_outlets else 0
             top_ol_pct = (top_ol_cnt / tot_cnt) * 100.0 if tot_cnt else 0.0
 
-            # 1) 핵심 KPI 카드 4열 (동일 높이 · 말줄임 방지 · 일관된 3단 구조)
+            # 1) 핵심 KPI 카드 4열 (동일 높이 · 말줄임 방지 · 가운데 정렬 3단 구조)
             kpi_html = f"""
             <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:6px 0 18px 0;">
-                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;box-sizing:border-box;">
+                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
                     <div style="font-size:0.80rem;font-weight:600;color:#64748B;">총 보도 건수</div>
                     <div style="font-size:1.38rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;">{tot_cnt:,}건</div>
                     <div style="font-size:0.78rem;color:#64748B;">분석 기간 {s_period_days}일</div>
                 </div>
-                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;box-sizing:border-box;">
+                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
                     <div style="font-size:0.80rem;font-weight:600;color:#64748B;">일평균 보도량</div>
                     <div style="font-size:1.38rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;">{daily_avg:.1f}건/일</div>
                     <div style="font-size:0.78rem;color:#64748B;">보도 매체 {len(outlet_counts):,}곳</div>
                 </div>
-                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;box-sizing:border-box;">
+                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
                     <div style="font-size:0.80rem;font-weight:600;color:#64748B;">긍정 / 부정 비중</div>
                     <div style="font-size:1.32rem;font-weight:700;line-height:1.25;margin:4px 0;white-space:nowrap;">
                         <span style="color:#0F766E;">{pos_pct:.0f}%</span>
@@ -7327,7 +7327,7 @@ with tab_stats:
                     </div>
                     <div style="font-size:0.78rem;color:#64748B;">중립 {neu_pct:.0f}% ({neu_cnt}건)</div>
                 </div>
-                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;box-sizing:border-box;">
+                <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;min-height:98px;box-sizing:border-box;">
                     <div style="font-size:0.80rem;font-weight:600;color:#64748B;">최다 보도 매체</div>
                     <div style="font-size:1.22rem;font-weight:700;color:#0F172A;line-height:1.25;margin:4px 0;word-break:keep-all;">{_html_mod.escape(top_ol_name)}</div>
                     <div style="font-size:0.78rem;color:#64748B;">{top_ol_cnt}건 ({top_ol_pct:.1f}%)</div>

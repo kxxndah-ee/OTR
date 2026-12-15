@@ -5421,7 +5421,7 @@ with tab_db:
             )
             du_btn_slot = st.empty()
             du_submit = du_btn_slot.button(
-                "실행",
+                "실행 및 저장",
                 type="primary",
                 use_container_width=True,
                 key=f"tab6_du_submit_{_up_ver}",
@@ -5634,9 +5634,11 @@ with tab_db:
             with mc1:
                 m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag")
             with mc2:
-                m_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=1, key="m_tone")
+                _m_tone_idx = TONE_OPTIONS.index("부정") if "부정" in TONE_OPTIONS else 0
+                m_tone = st.selectbox("기사 성향", TONE_OPTIONS, index=_m_tone_idx, key="m_tone")
             with mc3:
-                m_status = st.selectbox("상태", ARCHIVE_STATUSES, index=1, key="m_status")
+                _m_status_idx = ARCHIVE_STATUSES.index("팀 공식 확정") if "팀 공식 확정" in ARCHIVE_STATUSES else 0
+                m_status = st.selectbox("상태", ARCHIVE_STATUSES, index=_m_status_idx, key="m_status")
             m_basic = st.text_area("1. 기본형 코멘트 *", height="content")
             m_short = st.text_area("2. 축약형 (단신·인용용)", height="content")
             m_risk = st.text_area("3. 리스크 방어형", height="content")

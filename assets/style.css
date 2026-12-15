@@ -1323,17 +1323,16 @@ div[data-testid="stTextArea"] textarea {
     padding: 0 !important;
 }
 
-/* 9. 통계 요약 4개 표 (컴팩트 교차 배경 · 클릭 가능한 건수 링크 버튼 · 스크롤/잘림 방지) */
+/* 8. 통계 요약 4개 표 (파일 리스트와 동일한 색 교차 줄 구분 · 구분선 없음 · 일정한 행 간격) */
 [class*="st-key-otr_st_tbl_"] {
-    padding: 0 !important;
+    padding: 0.85rem 0.9rem !important;
     border: 1px solid #E2E8F0 !important;
-    border-radius: 8px !important;
-    overflow: hidden !important;
+    border-radius: 10px !important;
     background: #FFFFFF !important;
 }
 
 [class*="st-key-otr_st_tbl_"] [data-testid="stVerticalBlock"] {
-    gap: 0 !important;
+    gap: 0.22rem !important;
 }
 
 [class*="st-key-otr_st_tbl_"] [data-testid="stElementContainer"],
@@ -1348,6 +1347,7 @@ div[data-testid="stTextArea"] textarea {
 [class*="st-key-otr_st_tbl_"] [data-testid="stHorizontalBlock"] {
     gap: 0 !important;
     align-items: center !important;
+    min-height: 32px !important;
     margin: 0 !important;
     padding: 0 !important;
 }
@@ -1358,29 +1358,33 @@ div[data-testid="stTextArea"] textarea {
     justify-content: center !important;
     align-items: stretch !important;
     min-width: 0 !important;
-    padding: 6px 6px !important;
+    padding: 0 6px !important;
 }
 
 [class*="st-key-otr_st_hdr_"] {
-    background: #F8FAFC !important;
-    border-bottom: 1px solid #E2E8F0 !important;
-    margin: 0 !important;
-    padding: 2px 2px !important;
+    background: transparent !important;
+    border: none !important;
+    margin: 0 0 0.1rem 0 !important;
+    padding: 0.15rem 0.35rem 0.35rem 0.35rem !important;
 }
 
 [class*="st-key-otr_st_row_even_"] {
     background: #FFFFFF !important;
-    border-bottom: 1px solid #F1F5F9 !important;
+    border: none !important;
+    border-radius: 6px !important;
     margin: 0 !important;
-    padding: 0 2px !important;
+    padding: 0.24rem 0.35rem !important;
+    min-height: 36px !important;
     transition: background-color 0.12s ease;
 }
 
 [class*="st-key-otr_st_row_odd_"] {
     background: #F4F7FA !important;
-    border-bottom: 1px solid #F1F5F9 !important;
+    border: none !important;
+    border-radius: 6px !important;
     margin: 0 !important;
-    padding: 0 2px !important;
+    padding: 0.24rem 0.35rem !important;
+    min-height: 36px !important;
     transition: background-color 0.12s ease;
 }
 

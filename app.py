@@ -1015,6 +1015,81 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
         render_briefing_block(rd_brief, source_url="", key_prefix=f"dlgbr_{rd_id}")
 
 
+@st.dialog("메모 원문 보기", width="large")
+def open_memo_view_dialog(mm: dict[str, Any]) -> None:
+    """8번 탭(메모) 표에서 [원문 보기] 아이콘 클릭 시 메모 제목과 본문 전체를 표시합니다."""
+    mid = int(mm["id"])
+    m_title = str(mm.get("title") or "(제목 없음)").strip()
+    m_dt = str(mm.get("updated_at") or mm.get("created_at") or "")[:16]
+    m_body = str(mm.get("content") or "")
+    pin_txt = " · 상단 고정" if mm.get("is_pinned") else ""
+    st.markdown(f"### {m_title}")
+    st.caption(f"날짜: {m_dt}{pin_txt}")
+    render_comment_card(
+        title="메모 본문",
+        subtitle=m_dt,
+        body=m_body or "(내용 없음)",
+        variant="basic",
+        copy_label="메모 내용 복사",
+        copy_key=f"dlg_memo_view_cp_{mid}",
+    )
+
+
+@st.dialog("메모 수정", width="large")
+def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
+    """8번 탭(메모) 표에서 [수정] 아이콘 클릭 시 제목·내용·고정 수정, 스티커 보내기, 삭제를 제공합니다."""
+    mid = int(mm["id"])
+    em1, em2 = st.columns([3.0, 1.0], vertical_alignment="center")
+    with em1:
+        ed_m_title = st.text_input(
+            "제목",
+            value=str(mm.get("title") or ""),
+            placeholder="제목",
+            key=f"dlg_memo_ed_title_{mid}",
+            label_visibility="collapsed",
+        )
+    with em2:
+        ed_m_pin = st.checkbox("상단 고정", value=bool(mm.get("is_pinned")), key=f"dlg_memo_ed_pin_{mid}")
+    ed_m_body = st.text_area(
+        "내용",
+        value=str(mm.get("content") or ""),
+        placeholder="내용",
+        height=320,
+        key=f"dlg_memo_ed_body_{mid}",
+        label_visibility="collapsed",
+    )
+    mb1, mb2, mb3 = st.columns([1.2, 1.3, 0.8])
+    with mb1:
+        if st.button("수정 저장", type="primary", key=f"dlg_memo_save_{mid}", use_container_width=True):
+            db.update_memo(
+                crypto,
+                mid,
+                title=ed_m_title.strip() or "제목 없음",
+                content=ed_m_body,
+                is_pinned=ed_m_pin,
+            )
+            sync_vault_after_mutation(f"update memo #{mid}")
+            st.rerun()
+    with mb2:
+        if st.button("스티커 메모로 보내기", key=f"dlg_memo_sticky_{mid}", use_container_width=True):
+            sticky_txt = f"[{ed_m_title.strip()}]\n{ed_m_body}".strip() if ed_m_title.strip() else ed_m_body
+            db.add_memo(
+                crypto,
+                title=ed_m_title.strip(),
+                content=sticky_txt,
+                is_sticky=True,
+                color="yellow",
+                author_role=current_role,
+            )
+            sync_vault_after_mutation(f"copy memo #{mid} to sticky")
+            st.rerun()
+    with mb3:
+        if st.button("삭제", key=f"dlg_memo_del_{mid}", use_container_width=True):
+            db.delete_memo(mid)
+            sync_vault_after_mutation(f"delete memo #{mid}")
+            st.rerun()
+
+
 def get_session_decrypted_archives() -> list[dict[str, Any]]:
     cache = st.session_state.get("_session_archive_cache")
     if cache is None:
@@ -6618,55 +6693,69 @@ with tab_memo:
         m_start = (m_cur_page - 1) * m_page_size
         m_slice = filtered_memos[m_start : m_start + m_page_size]
 
-        for mm in m_slice:
-            mid = mm["id"]
-            pin_prefix = "[고정] " if mm["is_pinned"] else ""
-            preview_line = (mm["content"].strip().splitlines()[0][:45] if mm["content"].strip() else "")
-            exp_lbl = f"{pin_prefix}[{mm['updated_at'][:10]}] {mm['title']}" + (f" — {preview_line}" if preview_line else "")
-            with st.expander(exp_lbl, expanded=False):
-                em1, em2 = st.columns([3.0, 1.0], vertical_alignment="center")
-                with em1:
-                    ed_m_title = st.text_input("제목", value=mm["title"], key=f"tab9_ed_title_{mid}")
-                with em2:
-                    st.markdown("<div style='height:1.5rem;'></div>", unsafe_allow_html=True)
-                    ed_m_pin = st.checkbox("상단 고정", value=mm["is_pinned"], key=f"tab9_ed_pin_{mid}")
-                ed_m_body = st.text_area("내용", value=mm["content"], height="content", key=f"tab9_ed_body_{mid}")
+        with st.container(border=True):
+            _mm_col_spec = [0.60, 1.00, 3.80, 0.50, 0.50, 0.50]
+            mh1, mh2, mh3, mh4, mh5, mh6 = st.columns(_mm_col_spec, vertical_alignment="center")
+            mh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+            mh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+            mh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+            mh4.markdown("", unsafe_allow_html=True)
+            mh5.markdown("", unsafe_allow_html=True)
+            mh6.markdown("", unsafe_allow_html=True)
 
-                mb1, mb2, mb3 = st.columns([1.2, 1.3, 0.8])
-                with mb1:
-                    if st.button("수정 저장", type="primary", key=f"tab9_save_ed_{mid}", use_container_width=True):
-                        db.update_memo(
-                            crypto,
-                            mid,
-                            title=ed_m_title.strip() or "제목 없음",
-                            content=ed_m_body,
-                            is_pinned=ed_m_pin,
-                        )
-                        sync_vault_after_mutation(f"update memo #{mid}")
-                        st.success("메모가 수정 저장되었습니다.")
-                        st.rerun()
-                with mb2:
-                    if st.button("스티커 메모로 보내기", key=f"tab9_to_sticky_{mid}", use_container_width=True):
-                        sticky_txt = f"[{ed_m_title.strip()}]\n{ed_m_body}".strip() if ed_m_title.strip() else ed_m_body
-                        db.add_memo(
-                            crypto,
-                            title=ed_m_title.strip(),
-                            content=sticky_txt,
-                            is_sticky=True,
-                            color="yellow",
-                            author_role=current_role,
-                        )
-                        sync_vault_after_mutation(f"copy memo #{mid} to sticky")
-                        st.success("우측 스티커 메모에 추가되었습니다.")
-                        st.rerun()
-                with mb3:
-                    if st.button("삭제", key=f"tab9_del_{mid}", use_container_width=True):
-                        db.delete_memo(mid)
-                        sync_vault_after_mutation(f"delete memo #{mid}")
-                        st.rerun()
-
-                if mm["content"].strip():
-                    render_copy_button(mm["content"], label="메모 내용 복사", key=f"tab9_cp_{mid}")
+            for m_off, mm in enumerate(m_slice):
+                row_no = m_total - (m_start + m_off)
+                mid = int(mm["id"])
+                m_dt_short = str(mm.get("updated_at") or mm.get("created_at") or "")[:10]
+                m_title_clean = str(mm.get("title") or "(제목 없음)").strip()
+                pin_badge = (
+                    "<span style='display:inline-block;padding:0.05rem 0.34rem;margin-right:0.28rem;"
+                    "border-radius:4px;background:#FEF3C7;color:#92400E;font-size:0.72rem;font-weight:700;'>고정</span>"
+                    if mm.get("is_pinned")
+                    else ""
+                )
+                mr1, mr2, mr3, mr4, mr5, mr6 = st.columns(_mm_col_spec, vertical_alignment="center")
+                mr1.markdown(
+                    f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
+                    unsafe_allow_html=True,
+                )
+                mr2.markdown(
+                    f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(m_dt_short or '-')}</div>",
+                    unsafe_allow_html=True,
+                )
+                mr3.markdown(
+                    f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
+                    f"{pin_badge}{_html_mod.escape(m_title_clean)}</div>",
+                    unsafe_allow_html=True,
+                )
+                if mr4.button(
+                    "",
+                    icon=":material/open_in_new:",
+                    help="원문 보기",
+                    key=f"tab9_memo_open_{mid}_{m_cur_page}",
+                    use_container_width=True,
+                ):
+                    open_memo_view_dialog(mm)
+                _m_dl_body = f"[제목] {m_title_clean}\n[날짜] {m_dt_short}\n\n{str(mm.get('content') or '')}"
+                _m_dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", m_title_clean).strip() or f"memo_{mid}"
+                mr5.download_button(
+                    "",
+                    data=("\ufeff" + _m_dl_body).encode("utf-8"),
+                    file_name=f"{_m_dl_stem}.txt",
+                    mime="text/plain",
+                    icon=":material/download:",
+                    help="다운로드",
+                    key=f"tab9_memo_dl_{mid}_{m_cur_page}",
+                    use_container_width=True,
+                )
+                if mr6.button(
+                    "",
+                    icon=":material/edit:",
+                    help="수정 / 삭제",
+                    key=f"tab9_memo_edit_{mid}_{m_cur_page}",
+                    use_container_width=True,
+                ):
+                    open_memo_edit_dialog(mm)
 
         if m_total_pages > 1:
             mp1, mp2, mp3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")

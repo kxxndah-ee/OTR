@@ -497,11 +497,27 @@ a.otr-top-billing-btn:hover {
     background: #F8FAFC !important;
 }
 
+.st-key-tab2_draft_file_bar [data-testid="stMarkdownContainer"],
+.st-key-tab2_draft_file_bar [data-testid="stMarkdownContainer"] p {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
 .otr-fb-filename {
+    display: flex;
+    align-items: center;
+    min-height: 38px;
     font-size: 0.9rem;
     color: #0F172A;
-    line-height: 1.4;
+    line-height: 1.25;
     padding: 0 6px;
+    margin: 0;
+    overflow: hidden;
+}
+
+.otr-fb-filename > span {
+    display: block;
+    width: 100%;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -510,10 +526,6 @@ a.otr-top-billing-btn:hover {
 .otr-fb-filename .otr-fb-len {
     font-size: 0.82rem;
     color: #64748B;
-}
-
-.otr-fb-placeholder {
-    color: #94A3B8 !important;
 }
 
 /* 모든 실행·작성 버튼 진행률 표시 (실행중...(0%) / 작성중...(0%)) */

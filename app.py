@@ -2804,34 +2804,28 @@ with tab_press:
     _pr_attached_list = list(st.session_state.get("pr_attached_files") or [])
 
     with st.container(key="tab2_draft_file_bar"):
-        fb_up, fb_name, fb_chg, fb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
-        with fb_up:
-            with st.container(key="tab2_file_btn"):
-                pr_draft_files = st.file_uploader(
-                    "파일",
-                    type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                    accept_multiple_files=True,
-                    key=f"pr_draft_files_{_pr_up_nonce}",
-                    label_visibility="collapsed",
-                )
-        with fb_name:
-            if _pr_attached_list:
+        if _pr_attached_list:
+            fb_up, fb_name, fb_chg, fb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+            with fb_up:
+                with st.container(key="tab2_file_btn"):
+                    pr_draft_files = st.file_uploader(
+                        "파일",
+                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
+                        key=f"pr_draft_files_{_pr_up_nonce}",
+                        label_visibility="collapsed",
+                    )
+            with fb_name:
                 _name_html_items = [
                     f"{_html_mod.escape(str(_af.get('name') or '첨부파일'))}"
                     f" <span class='otr-fb-len'>({len(str(_af.get('text') or '').strip()):,}자)</span>"
                     for _af in _pr_attached_list
                 ]
                 st.markdown(
-                    f'<div class="otr-fb-filename">{" · ".join(_name_html_items)}</div>',
+                    f'<div class="otr-fb-filename"><span>{" · ".join(_name_html_items)}</span></div>',
                     unsafe_allow_html=True,
                 )
-            else:
-                st.markdown(
-                    '<div class="otr-fb-filename otr-fb-placeholder">업로드 파일명</div>',
-                    unsafe_allow_html=True,
-                )
-        with fb_chg:
-            if _pr_attached_list:
+            with fb_chg:
                 with st.container(key="tab2_change_btn"):
                     pr_replace_files = st.file_uploader(
                         "변경",
@@ -2840,18 +2834,22 @@ with tab_press:
                         key=f"pr_replace_files_{_pr_rep_nonce}",
                         label_visibility="collapsed",
                     )
-            else:
-                pr_replace_files = None
-                st.button("변경", key="pr_af_chg_disabled", use_container_width=True, disabled=True)
-        with fb_del:
-            if st.button(
-                "삭제",
-                key="pr_af_del_all",
-                use_container_width=True,
-                disabled=not bool(_pr_attached_list),
-            ):
-                st.session_state["pr_attached_files"] = []
-                st.rerun()
+            with fb_del:
+                if st.button("삭제", key="pr_af_del_all", use_container_width=True):
+                    st.session_state["pr_attached_files"] = []
+                    st.rerun()
+        else:
+            pr_replace_files = None
+            fb_up, _fb_empty = st.columns([0.68, 4.98], vertical_alignment="center")
+            with fb_up:
+                with st.container(key="tab2_file_btn"):
+                    pr_draft_files = st.file_uploader(
+                        "파일",
+                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
+                        key=f"pr_draft_files_{_pr_up_nonce}",
+                        label_visibility="collapsed",
+                    )
 
     if pr_draft_files:
         _cur_attached = list(st.session_state.get("pr_attached_files") or [])

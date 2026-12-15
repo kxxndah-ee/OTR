@@ -3836,9 +3836,9 @@ with tab_press:
             st.session_state["pb_type"] = st.session_state.pop("_pb_pending_type")
         pb_c1, pb_c2 = st.columns(2)
         with pb_c1:
-            pb_type = st.selectbox("자료 성격", PUSHBACK_TYPES, key="pb_type")
+            pb_type = st.selectbox("자료 성격", PUSHBACK_TYPES, key="pb_type", label_visibility="collapsed")
         with pb_c2:
-            pb_media = st.selectbox("타깃 매체", TARGET_MEDIA_TYPES, index=0, key="pb_media")
+            pb_media = st.selectbox("타깃 매체", TARGET_MEDIA_TYPES, index=0, key="pb_media", label_visibility="collapsed")
 
         _pb_up_nonce = int(st.session_state.get("pb_ref_uploader_nonce", 0))
         _pb_rep_nonce = int(st.session_state.get("pb_ref_replace_nonce", 0))
@@ -3946,15 +3946,16 @@ with tab_press:
                 pb_ref_parts.append(f"[첨부파일 원문: {_pf_name}]\n{_pf_txt[:9000]}")
         pb_ref_files_block = "\n\n".join(pb_ref_parts)[:14_000]
 
-        pb_msg_col, pb_auto_col = st.columns([3.0, 1.1])
+        pb_msg_col, pb_auto_col = st.columns([3.0, 1.1], vertical_alignment="center")
         with pb_msg_col:
             pb_pos = st.text_area(
                 "작성 가이드",
+                placeholder="작성 가이드",
                 height="content",
                 key="pb_pos",
+                label_visibility="collapsed",
             )
         with pb_auto_col:
-            st.markdown("<div style='height:2.0rem;'></div>", unsafe_allow_html=True)
             pb_auto_strength = st.checkbox(
                 "강점 자동 선별",
                 value=True,
@@ -4359,22 +4360,28 @@ with tab_factcheck:
     fc_t1, fc_t2 = st.columns([2.5, 1.2])
     with fc_t1:
         fc_title = st.text_input(
-            "기사 제목",
+            "기사제목",
             value=st.session_state.get("fc_article_title", ""),
+            placeholder="기사제목",
             key="fc_title_edit",
+            label_visibility="collapsed",
         )
     with fc_t2:
         fc_media = st.text_input(
             "매체명",
             value=st.session_state.get("fc_article_media", ""),
+            placeholder="매체명",
             key="fc_media_edit",
+            label_visibility="collapsed",
         )
 
     fc_body = st.text_area(
         "기사 본문",
         value=st.session_state.get("fc_article_body", ""),
+        placeholder="기사 본문",
         height="content",
         key="fc_body_edit",
+        label_visibility="collapsed",
     )
 
     fc_btn_slot = st.empty()
@@ -4784,10 +4791,6 @@ with tab_search:
     cnt_fin_all = db.count_financials(stock_code)
     all_ref_docs_search = db.list_reference_docs(crypto, include_content=True)
     cnt_arch_all = db.count_qa_archive()
-    st.caption(
-        f"DB 현황: 공시 {cnt_disc_all:,}건 (본문·주석 {cnt_notes_all}섹션 · 재무 {cnt_fin_all}행 포함) · "
-        f"파일 리스트 {len(all_ref_docs_search)}건 (코멘트 {cnt_arch_all}건 통합)"
-    )
 
     kw_tokens = [t.strip().lower() for t in ds_kw.split() if t.strip()]
 
@@ -6549,11 +6552,21 @@ with tab_memo:
     with st.container(border=True):
         mc1, mc2 = st.columns([3.0, 1.0], vertical_alignment="center")
         with mc1:
-            new_memo_title = st.text_input("제목", key=f"tab9_new_title_{_memo_ver}")
+            new_memo_title = st.text_input(
+                "제목",
+                placeholder="제목",
+                key=f"tab9_new_title_{_memo_ver}",
+                label_visibility="collapsed",
+            )
         with mc2:
-            st.markdown("<div style='height:1.5rem;'></div>", unsafe_allow_html=True)
             new_memo_pin = st.checkbox("상단 고정", value=False, key=f"tab9_new_pin_{_memo_ver}")
-        new_memo_body = st.text_area("내용", height="content", key=f"tab9_new_body_{_memo_ver}")
+        new_memo_body = st.text_area(
+            "내용",
+            placeholder="내용",
+            height="content",
+            key=f"tab9_new_body_{_memo_ver}",
+            label_visibility="collapsed",
+        )
         if st.button("메모 저장", type="primary", use_container_width=True, key=f"tab9_new_save_{_memo_ver}"):
             if not new_memo_title.strip() and not new_memo_body.strip():
                 st.error("제목 또는 내용을 입력하세요.")
@@ -6573,7 +6586,18 @@ with tab_memo:
                 st.rerun()
 
     all_memos = db.list_memos(crypto, is_sticky=False)
-    memo_kw = st.text_input("메모 검색", key="tab9_memo_kw")
+    ms_col1, ms_col2 = st.columns([4.2, 0.9], vertical_alignment="center")
+    with ms_col1:
+        memo_kw = st.text_input(
+            "메모 검색",
+            placeholder="메모 검색",
+            key="tab9_memo_kw",
+            label_visibility="collapsed",
+        )
+    with ms_col2:
+        if st.button("검색", key="tab9_memo_search_btn", use_container_width=True):
+            st.session_state["tab9_memo_page"] = 1
+            st.rerun()
     if memo_kw.strip():
         _mk = memo_kw.strip().lower()
         filtered_memos = [

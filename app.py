@@ -7526,7 +7526,7 @@ with tab_stats:
                                 unsafe_allow_html=True,
                             )
                             if _t_cnt > 0:
-                                if tr2.button(f"{_t_cnt}", key=f"st_btn_tone_{_ti}", type="tertiary", help=f"{_t_nm} 기사 보기"):
+                                if tr2.button(f"{_t_cnt}", key=f"st_btn_tone_{_ti}", type="tertiary", help=f"{_t_nm} 기사 보기", use_container_width=True):
                                     open_stats_articles_dialog(f"논조: {_t_nm}", [a for a in s_arts if a.get("tone") == _t_nm])
                             else:
                                 tr2.markdown("<div style='text-align:center;font-size:0.83rem;color:#94A3B8;'>0</div>", unsafe_allow_html=True)
@@ -7552,7 +7552,7 @@ with tab_stats:
                                 f"<div style='text-align:left;font-size:0.83rem;font-weight:600;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' title='{_html_mod.escape(_c_nm)}'>{_html_mod.escape(_c_nm)}</div>",
                                 unsafe_allow_html=True,
                             )
-                            if cr2.button(f"{_c_cnt}", key=f"st_btn_cat_{_ci}", type="tertiary", help=f"{_c_nm} 기사 보기"):
+                            if cr2.button(f"{_c_cnt}", key=f"st_btn_cat_{_ci}", type="tertiary", help=f"{_c_nm} 기사 보기", use_container_width=True):
                                 open_stats_articles_dialog(f"주제: {_c_nm}", [a for a in s_arts if str(a.get("category") or "기타") == _c_nm])
                             cr3.markdown(
                                 f"<div style='text-align:center;font-size:0.83rem;color:#475569;white-space:nowrap;'>{(_c_cnt / tot_cnt) * 100.0:.1f}%</div>",
@@ -7599,7 +7599,7 @@ with tab_stats:
                                 f"<div style='text-align:left;font-size:0.83rem;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' title='{_html_mod.escape(_ol_nm)}'>{_html_mod.escape(_ol_nm)}</div>",
                                 unsafe_allow_html=True,
                             )
-                            if or2.button(f"{_ol_cnt}", key=f"st_btn_ol_all_{_oi}", type="tertiary", help=f"{_ol_nm} 전체 기사 보기"):
+                            if or2.button(f"{_ol_cnt}", key=f"st_btn_ol_all_{_oi}", type="tertiary", help=f"{_ol_nm} 전체 기사 보기", use_container_width=True):
                                 open_stats_articles_dialog(
                                     f"매체: {_ol_nm}",
                                     [a for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == _ol_nm],
@@ -7609,7 +7609,7 @@ with tab_stats:
                                 unsafe_allow_html=True,
                             )
                             if _ol_pos > 0:
-                                if or4.button(f"{_ol_pos}", key=f"st_btn_ol_pos_{_oi}", type="tertiary", help=f"{_ol_nm} 긍정 기사 보기"):
+                                if or4.button(f"{_ol_pos}", key=f"st_btn_ol_pos_{_oi}", type="tertiary", help=f"{_ol_nm} 긍정 기사 보기", use_container_width=True):
                                     open_stats_articles_dialog(
                                         f"매체: {_ol_nm} · 긍정",
                                         [a for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == _ol_nm and a.get("tone") == "긍정"],
@@ -7617,7 +7617,7 @@ with tab_stats:
                             else:
                                 or4.markdown("<div style='text-align:center;font-size:0.82rem;color:#94A3B8;'>0</div>", unsafe_allow_html=True)
                             if _ol_neg > 0:
-                                if or5.button(f"{_ol_neg}", key=f"st_btn_ol_neg_{_oi}", type="tertiary", help=f"{_ol_nm} 부정 기사 보기"):
+                                if or5.button(f"{_ol_neg}", key=f"st_btn_ol_neg_{_oi}", type="tertiary", help=f"{_ol_nm} 부정 기사 보기", use_container_width=True):
                                     open_stats_articles_dialog(
                                         f"매체: {_ol_nm} · 부정",
                                         [a for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == _ol_nm and a.get("tone") == "부정"],
@@ -7642,7 +7642,7 @@ with tab_stats:
                                     f"<div style='text-align:left;font-size:0.83rem;font-weight:600;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' title='{_html_mod.escape(_kw_txt)}'>{_html_mod.escape(_kw_txt)}</div>",
                                     unsafe_allow_html=True,
                                 )
-                                if kr2.button(f"{_kw_cnt}", key=f"st_btn_kw_{_ki}", type="tertiary", help=f"'{_kw_txt}' 포함 기사 보기"):
+                                if kr2.button(f"{_kw_cnt}", key=f"st_btn_kw_{_ki}", type="tertiary", help=f"'{_kw_txt}' 포함 기사 보기", use_container_width=True):
                                     open_stats_articles_dialog(f"키워드: {_kw_txt}", _match_articles_by_kw(_kw_txt))
                 else:
                     st.caption("추출된 키워드가 없습니다.")

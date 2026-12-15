@@ -1258,6 +1258,7 @@ div[data-testid="stTextArea"] textarea {
 [class*="st-key-otr_st_tbl_"] [data-testid="stMarkdownContainer"] p {
     margin: 0 !important;
     padding: 0 !important;
+    width: 100% !important;
 }
 
 [class*="st-key-otr_st_tbl_"] [data-testid="stHorizontalBlock"] {
@@ -1271,8 +1272,9 @@ div[data-testid="stTextArea"] textarea {
     display: flex !important;
     flex-direction: column !important;
     justify-content: center !important;
+    align-items: stretch !important;
     min-width: 0 !important;
-    padding: 5px 6px !important;
+    padding: 6px 6px !important;
 }
 
 [class*="st-key-otr_st_hdr_"] {
@@ -1305,15 +1307,21 @@ div[data-testid="stTextArea"] textarea {
 [class*="st-key-otr_st_tbl_"] [data-testid="stButton"] {
     display: flex !important;
     justify-content: center !important;
+    align-items: center !important;
     width: 100% !important;
     margin: 0 !important;
 }
 
 [class*="st-key-otr_st_tbl_"] [data-testid="stButton"] button {
+    width: 100% !important;
+    min-width: 0 !important;
     min-height: 22px !important;
     height: 22px !important;
-    padding: 0 4px !important;
-    margin: 0 !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
     border: none !important;
     background: transparent !important;
     color: #1B4F72 !important;

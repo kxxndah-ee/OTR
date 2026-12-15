@@ -1441,13 +1441,25 @@ div[data-testid="stTextArea"] textarea {
     margin: 0 !important;
 }
 
-/* 모바일 반응형 (스마트폰 화면 최적화) */
+/* PC 전용: 모바일용 10. 스티커 탭 숨김 (PC 화면은 기존 우측 스티커 도크 그대로 유지) */
+@media (min-width: 769px) {
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"]:nth-of-type(10) {
+        display: none !important;
+    }
+}
+
+/* 모바일 반응형 (스마트폰 화면 전용 최적화 — PC 레이아웃에 영향 없음) */
 @media (max-width: 768px) {
     .block-container {
         padding-top: 4.1rem !important;
         padding-left: 0.65rem !important;
         padding-right: 0.65rem !important;
         padding-bottom: 2rem !important;
+    }
+
+    /* 모바일에서는 우측 플로팅 도크 대신 10. 스티커 탭 사용 */
+    .st-key-otr_sticky_dock {
+        display: none !important;
     }
 
     .st-key-otr_top_banner {
@@ -1485,12 +1497,236 @@ div[data-testid="stTextArea"] textarea {
         line-height: 1.62;
     }
 
-    .stTabs [data-baseweb="tab"] {
-        font-size: 0.84rem;
-        padding: 0.45rem 0.6rem;
+    /* 모바일 메인 메뉴(1~10번): 화살표 스크롤 제거 + 5열 2줄 카드 탭 */
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) button[aria-label^="Scroll tabs"] {
+        display: none !important;
     }
 
-    /* 모바일 터치 편의성을 위한 버튼 높이·전체 너비 보장 */
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) > div:first-child {
+        overflow: visible !important;
+        height: auto !important;
+    }
+
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] {
+        display: grid !important;
+        grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+        gap: 5px !important;
+        overflow: visible !important;
+        height: auto !important;
+        border-bottom: none !important;
+        box-shadow: none !important;
+        padding: 2px 0 8px 0 !important;
+        width: 100% !important;
+    }
+
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"] {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        min-height: 36px !important;
+        height: auto !important;
+        padding: 6px 1px !important;
+        margin: 0 !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 8px !important;
+        background: #FFFFFF !important;
+        color: #334155 !important;
+        text-align: center !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+        overflow: hidden !important;
+    }
+
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"] p {
+        font-size: 0.66rem !important;
+        font-weight: 600 !important;
+        letter-spacing: -0.03em !important;
+        line-height: 1.15 !important;
+        margin: 0 !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"][aria-selected="true"] {
+        background: #1B4F72 !important;
+        border-color: #1B4F72 !important;
+        color: #FFFFFF !important;
+    }
+
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"][aria-selected="true"] p {
+        color: #FFFFFF !important;
+        font-weight: 700 !important;
+    }
+
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"]::after,
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [data-baseweb="tab-highlight"],
+    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [data-baseweb="tab-border"] {
+        display: none !important;
+    }
+
+    /* 모바일 10. 스티커 탭: 컬러선택 · 저장 · 추가 · 삭제 아이콘 한 줄 정렬 */
+    [class*="st-key-otr_mob_sticky_hdr_"] [data-testid="stHorizontalBlock"] {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 0.35rem !important;
+    }
+
+    [class*="st-key-otr_mob_sticky_hdr_"] [data-testid="stColumn"] {
+        min-width: 0 !important;
+    }
+
+    [class*="st-key-otr_mob_sticky_hdr_"] [data-testid="stColumn"]:first-child {
+        flex: 1 1 auto !important;
+        width: auto !important;
+    }
+
+    [class*="st-key-otr_mob_sticky_hdr_"] [data-testid="stColumn"]:not(:first-child) {
+        flex: 0 0 38px !important;
+        width: 38px !important;
+    }
+
+    [class*="st-key-otr_mob_sticky_hdr_"] [data-testid="stButton"] button {
+        min-height: 36px !important;
+        height: 36px !important;
+        padding: 0 !important;
+    }
+
+    /* 모바일 외부 대응 리스트: No · 날짜 · 분류 · 제목 · 원문 · 저장 · 수정 1줄 고정 + 색 교차 줄 구분 */
+    [class*="st-key-otr_ext_tbl_"] {
+        padding: 0.45rem 0.3rem !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stVerticalBlock"] {
+        gap: 0.12rem !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stHorizontalBlock"] {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 2px !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"] {
+        min-width: 0 !important;
+        padding: 0 1px !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(1) {
+        flex: 0 0 24px !important;
+        width: 24px !important;
+        overflow: hidden !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(2) {
+        flex: 0 0 62px !important;
+        width: 62px !important;
+        overflow: hidden !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(3) {
+        flex: 0 0 44px !important;
+        width: 44px !important;
+        overflow: hidden !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(4) {
+        flex: 1 1 auto !important;
+        width: auto !important;
+        overflow: hidden !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(5),
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(6),
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(7) {
+        flex: 0 0 24px !important;
+        width: 24px !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stMarkdownContainer"] div {
+        font-size: 0.68rem !important;
+        line-height: 1.25 !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(2) [data-testid="stMarkdownContainer"] div {
+        font-size: 0.66rem !important;
+        letter-spacing: -0.03em !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stColumn"]:nth-child(4) [data-testid="stMarkdownContainer"] div {
+        font-size: 0.72rem !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stButton"] button,
+    [class*="st-key-otr_ext_tbl_"] [data-testid="stDownloadButton"] button {
+        min-height: 24px !important;
+        height: 24px !important;
+        width: 24px !important;
+        min-width: 24px !important;
+        padding: 0 !important;
+        gap: 0 !important;
+        border-radius: 5px !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] button [data-testid="stIconMaterial"] {
+        font-size: 0.82rem !important;
+        line-height: 1 !important;
+    }
+
+    [class*="st-key-otr_ext_tbl_"] button [data-testid="stMarkdownContainer"] {
+        display: none !important;
+    }
+
+    [class*="st-key-otr_ext_hdr_"] {
+        padding: 0.2rem 0.18rem 0.3rem 0.18rem !important;
+    }
+
+    [class*="st-key-otr_ext_row_even_"] {
+        background: #FFFFFF !important;
+        border-radius: 5px !important;
+        padding: 0.24rem 0.18rem !important;
+    }
+
+    [class*="st-key-otr_ext_row_odd_"] {
+        background: #F4F7FA !important;
+        border-radius: 5px !important;
+        padding: 0.24rem 0.18rem !important;
+    }
+
+    /* 모바일 표 페이지네이션: 가로 1줄 유지 + 5페이지씩 표시 */
+    [class*="st-key-otr_pager_"] [data-testid="stHorizontalBlock"] {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        justify-content: center !important;
+        align-items: center !important;
+        gap: 2px !important;
+    }
+
+    [class*="st-key-otr_pager_"] [data-testid="stColumn"]:has([class*="st-key-otr_pg_pc_only_"]),
+    [class*="st-key-otr_pg_pc_only_"] {
+        display: none !important;
+    }
+
+    [class*="st-key-otr_pager_"] [data-testid="stButton"] button {
+        min-height: 28px !important;
+        height: 28px !important;
+        min-width: 28px !important;
+        padding: 0 4px !important;
+    }
+
+    [class*="st-key-otr_pager_"] .otr-pager-active {
+        height: 28px !important;
+        min-width: 28px !important;
+    }
+
+    /* 모바일 터치 편의성을 위한 일반 버튼 높이·전체 너비 보장 */
     .stButton > button,
     .stDownloadButton > button,
     .stLinkButton > a {

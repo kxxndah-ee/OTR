@@ -1512,6 +1512,9 @@ def render_table_pagination(
         block_end = min(total_pages, block_start + win_size - 1)
         page_nums = list(range(block_start, block_end + 1))
 
+    mob_win_start = ((cur_page - 1) // 5) * 5 + 1
+    mob_win_end = mob_win_start + 4
+
     with st.container(key=f"otr_pager_{key_prefix}"):
         cols = st.columns(len(page_nums) + 2, vertical_alignment="center")
         with cols[0]:
@@ -1527,7 +1530,17 @@ def render_table_pagination(
                 st.rerun()
         for idx_p, p_num in enumerate(page_nums, start=1):
             with cols[idx_p]:
-                if p_num == cur_page:
+                _is_mob_hidden = not (mob_win_start <= p_num <= mob_win_end)
+                if _is_mob_hidden:
+                    with st.container(key=f"otr_pg_pc_only_{key_prefix}_{p_num}"):
+                        if st.button(
+                            str(p_num),
+                            key=f"{key_prefix}_pg_n_{p_num}",
+                            type="tertiary",
+                        ):
+                            st.session_state[state_key] = p_num
+                            st.rerun()
+                elif p_num == cur_page:
                     st.markdown(f"<div class='otr-pager-active'>{p_num}</div>", unsafe_allow_html=True)
                 else:
                     if st.button(
@@ -1816,8 +1829,8 @@ _STICKY_COLOR_LABELS = {"yellow": "노랑", "mint": "민트", "sky": "하늘", "
 _STICKY_COLOR_KEYS = list(_STICKY_COLOR_LABELS.keys())
 
 
-def _get_sticky_state_text(memo_id: int, fallback: str = "") -> str:
-    raw = st.session_state.get(f"sticky_rich_{memo_id}")
+def _get_sticky_state_text(memo_id: int, fallback: str = "", *, key_prefix: str = "") -> str:
+    raw = st.session_state.get(f"{key_prefix}sticky_rich_{memo_id}")
     if isinstance(raw, dict) and isinstance(raw.get("value"), str):
         return raw["value"]
     if raw is not None and hasattr(raw, "get"):
@@ -1829,34 +1842,50 @@ def _get_sticky_state_text(memo_id: int, fallback: str = "") -> str:
     return fallback
 
 
-def _autosave_sticky_cb(memo_id: int) -> None:
-    new_val = _get_sticky_state_text(memo_id, fallback=str(st.session_state.get(f"_sticky_saved_val_{memo_id}", "")))
-    prev_saved = st.session_state.get(f"_sticky_saved_val_{memo_id}")
+def _autosave_sticky_cb(memo_id: int, *, key_prefix: str = "") -> None:
+    saved_key = f"_sticky_saved_{key_prefix}{memo_id}"
+    other_prefix = "mob_" if key_prefix == "" else ""
+    new_val = _get_sticky_state_text(
+        memo_id,
+        fallback=str(st.session_state.get(saved_key, "")),
+        key_prefix=key_prefix,
+    )
+    prev_saved = st.session_state.get(saved_key)
     if prev_saved is not None and new_val == prev_saved:
         return
     db.update_memo(crypto, memo_id, content=new_val)
-    st.session_state[f"_sticky_saved_val_{memo_id}"] = new_val
+    st.session_state[saved_key] = new_val
+    st.session_state[f"_sticky_saved_{other_prefix}{memo_id}"] = new_val
+    st.session_state[f"sticky_rev_{memo_id}"] = int(st.session_state.get(f"sticky_rev_{memo_id}", 0)) + 1
     sync_usage_to_vault_silently(f"autosave sticky memo #{memo_id}")
 
 
-def render_floating_sticky_notes() -> None:
-    """화면 우측 빈 여백에 접기 없이 상시 노출되는 윈도우 스티커 메모 도크를 렌더링합니다."""
-    with st.container(key="otr_sticky_dock"):
+def _render_sticky_cards_body(*, key_prefix: str = "", mobile_mode: bool = False) -> None:
+    """스티커 메모 카드 목록을 렌더링합니다(PC 우측 도크 및 모바일 전용 스티커 탭 공용)."""
+    other_prefix = "mob_" if key_prefix == "" else ""
+    sticky_notes = db.list_memos(crypto, is_sticky=True)
+    if not sticky_notes:
+        db.add_memo(crypto, title="", content="", is_sticky=True, color="yellow", author_role=current_role)
         sticky_notes = db.list_memos(crypto, is_sticky=True)
-        if not sticky_notes:
-            db.add_memo(crypto, title="", content="", is_sticky=True, color="yellow", author_role=current_role)
-            sticky_notes = db.list_memos(crypto, is_sticky=True)
 
-        for sn in sticky_notes:
-            sid = sn["id"]
-            scolor = sn["color"] if sn["color"] in _STICKY_COLOR_LABELS else "yellow"
-            if f"_sticky_saved_val_{sid}" not in st.session_state:
-                st.session_state[f"_sticky_saved_val_{sid}"] = sn["content"]
-            with st.container(key=f"otr_sticky_card_{scolor}_{sid}"):
-                st.markdown(
-                    f"<div class='otr-sticky-autosave-top'>{_html_mod.escape(sn['updated_at'][5:16])}</div>",
-                    unsafe_allow_html=True,
-                )
+    for sn in sticky_notes:
+        sid = sn["id"]
+        saved_key = f"_sticky_saved_{key_prefix}{sid}"
+        scolor = sn["color"] if sn["color"] in _STICKY_COLOR_LABELS else "yellow"
+        if saved_key not in st.session_state:
+            st.session_state[saved_key] = sn["content"]
+        card_key = f"otr_sticky_card_{scolor}_{key_prefix}{sid}"
+        with st.container(key=card_key):
+            st.markdown(
+                f"<div class='otr-sticky-autosave-top'>{_html_mod.escape(sn['updated_at'][5:16])}</div>",
+                unsafe_allow_html=True,
+            )
+            hdr_ctx = (
+                st.container(key=f"otr_mob_sticky_hdr_{sid}")
+                if mobile_mode
+                else st.container()
+            )
+            with hdr_ctx:
                 sc_top1, sc_top2, sc_top3, sc_top4 = st.columns([1.65, 0.7, 0.7, 0.7], vertical_alignment="center")
                 with sc_top1:
                     picked_color = st.selectbox(
@@ -1864,7 +1893,7 @@ def render_floating_sticky_notes() -> None:
                         _STICKY_COLOR_KEYS,
                         index=_STICKY_COLOR_KEYS.index(scolor),
                         format_func=lambda k: _STICKY_COLOR_LABELS[k],
-                        key=f"sticky_color_{sid}",
+                        key=f"{key_prefix}sticky_color_{sid}",
                         label_visibility="collapsed",
                     )
                     if picked_color != scolor:
@@ -1876,14 +1905,16 @@ def render_floating_sticky_notes() -> None:
                         "",
                         icon=":material/save:",
                         help="즉시 저장 (바깥 클릭 시 자동 저장)",
-                        key=f"sticky_save_btn_{sid}",
+                        key=f"{key_prefix}sticky_save_btn_{sid}",
                         use_container_width=True,
                     ):
-                        cur_txt = _get_sticky_state_text(sid, fallback=sn["content"])
+                        cur_txt = _get_sticky_state_text(sid, fallback=sn["content"], key_prefix=key_prefix)
                         if not cur_txt and sn["content"]:
                             cur_txt = sn["content"]
                         db.update_memo(crypto, sid, content=cur_txt)
-                        st.session_state[f"_sticky_saved_val_{sid}"] = cur_txt
+                        st.session_state[saved_key] = cur_txt
+                        st.session_state[f"_sticky_saved_{other_prefix}{sid}"] = cur_txt
+                        st.session_state[f"sticky_rev_{sid}"] = int(st.session_state.get(f"sticky_rev_{sid}", 0)) + 1
                         sync_usage_to_vault_silently(f"save sticky memo #{sid}")
                         st.toast("스티커 메모가 저장되었습니다.")
                 with sc_top3:
@@ -1891,7 +1922,7 @@ def render_floating_sticky_notes() -> None:
                         "",
                         icon=":material/add:",
                         help="새 스티커 추가",
-                        key=f"sticky_add_btn_{sid}",
+                        key=f"{key_prefix}sticky_add_btn_{sid}",
                         use_container_width=True,
                     ):
                         next_color = _STICKY_COLOR_KEYS[len(sticky_notes) % len(_STICKY_COLOR_KEYS)]
@@ -1903,33 +1934,35 @@ def render_floating_sticky_notes() -> None:
                         "",
                         icon=":material/close:",
                         help="스티커 삭제 (마지막 1개는 내용 비우기)",
-                        key=f"sticky_del_btn_{sid}",
+                        key=f"{key_prefix}sticky_del_btn_{sid}",
                         use_container_width=True,
                     ):
                         if len(sticky_notes) > 1:
                             db.delete_memo(sid)
-                            st.session_state.pop(f"sticky_rich_{sid}", None)
-                            st.session_state.pop(f"_sticky_saved_val_{sid}", None)
+                            st.session_state.pop(f"_sticky_saved_{sid}", None)
+                            st.session_state.pop(f"_sticky_saved_mob_{sid}", None)
                             st.session_state.pop(f"sticky_rev_{sid}", None)
                         else:
                             db.update_memo(crypto, sid, content="")
-                            st.session_state[f"_sticky_saved_val_{sid}"] = ""
+                            st.session_state[f"_sticky_saved_{sid}"] = ""
+                            st.session_state[f"_sticky_saved_mob_{sid}"] = ""
                             st.session_state[f"sticky_rev_{sid}"] = int(st.session_state.get(f"sticky_rev_{sid}", 0)) + 1
-                            st.session_state.pop(f"sticky_rich_{sid}", None)
                         sync_usage_to_vault_silently(f"delete/clear sticky memo #{sid}")
                         st.rerun()
 
-                live_sticky_txt = render_sticky_rich_editor(
-                    value=_get_sticky_state_text(sid, fallback=sn["content"]),
-                    key=f"sticky_rich_{sid}",
-                    rev=int(st.session_state.get(f"sticky_rev_{sid}", 0)),
-                    note_id=sid,
-                    on_change=lambda _sid=sid: _autosave_sticky_cb(_sid),
-                )
-                if isinstance(live_sticky_txt, str) and live_sticky_txt != st.session_state.get(f"_sticky_saved_val_{sid}"):
-                    db.update_memo(crypto, sid, content=live_sticky_txt)
-                    st.session_state[f"_sticky_saved_val_{sid}"] = live_sticky_txt
-                    sync_usage_to_vault_silently(f"sync sticky memo #{sid}")
+            render_sticky_rich_editor(
+                value=sn["content"],
+                key=f"{key_prefix}sticky_rich_{sid}",
+                rev=int(st.session_state.get(f"sticky_rev_{sid}", 0)),
+                note_id=sid,
+                on_change=lambda _sid=sid, _kp=key_prefix: _autosave_sticky_cb(_sid, key_prefix=_kp),
+            )
+
+
+def render_floating_sticky_notes() -> None:
+    """화면 우측 빈 여백에 접기 없이 상시 노출되는 윈도우 스티커 메모 도크를 렌더링합니다."""
+    with st.container(key="otr_sticky_dock"):
+        _render_sticky_cards_body(key_prefix="", mobile_mode=False)
 
 
 with st.sidebar:
@@ -2436,19 +2469,32 @@ if st.session_state.get("show_admin_panel", False):
 # ======================================================================
 render_floating_sticky_notes()
 
-tab_comment, tab_factcheck, tab_press, tab_search, tab_db, tab_kgc, tab_industry, tab_stats, tab_memo = st.tabs(
-    [
-        "1. 코멘트",
-        "2. 팩트체크",
-        "3. 기사작성",
-        "4. 데이터 검색",
-        "5. 업로드",
-        "6. KGC",
-        "7. 업계",
-        "8. 통계",
-        "9. 메모",
-    ]
-)
+with st.container(key="otr_main_tabs"):
+    (
+        tab_comment,
+        tab_factcheck,
+        tab_press,
+        tab_search,
+        tab_db,
+        tab_kgc,
+        tab_industry,
+        tab_stats,
+        tab_memo,
+        tab_sticky,
+    ) = st.tabs(
+        [
+            "1. 코멘트",
+            "2. 팩트체크",
+            "3. 기사작성",
+            "4. 데이터 검색",
+            "5. 업로드",
+            "6. KGC",
+            "7. 업계",
+            "8. 통계",
+            "9. 메모",
+            "10. 스티커",
+        ]
+    )
 
 
 # ======================================================================
@@ -7786,3 +7832,10 @@ with tab_stats:
                         state_key="tab9_stats_page",
                         key_prefix="tab9_stats",
                     )
+
+
+# ======================================================================
+# [탭 10] 스티커 (모바일 전용 — PC에서는 우측 스티커 도크 사용 및 탭 숨김)
+# ======================================================================
+with tab_sticky:
+    _render_sticky_cards_body(key_prefix="mob_", mobile_mode=True)

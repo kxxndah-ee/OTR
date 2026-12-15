@@ -6642,7 +6642,7 @@ with tab_memo:
             key=f"tab9_new_body_{_memo_ver}",
             label_visibility="collapsed",
         )
-        if st.button("메모 저장", type="primary", use_container_width=True, key=f"tab9_new_save_{_memo_ver}"):
+        if st.button("저장", type="primary", use_container_width=True, key=f"tab9_new_save_{_memo_ver}"):
             if not new_memo_title.strip() and not new_memo_body.strip():
                 st.error("제목 또는 내용을 입력하세요.")
             else:
@@ -6666,7 +6666,7 @@ with tab_memo:
     with ms_inp:
         memo_kw = st.text_input(
             "메모 검색",
-            placeholder="메모 검색",
+            placeholder="",
             key="tab9_memo_kw",
             label_visibility="collapsed",
         )

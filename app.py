@@ -2371,7 +2371,7 @@ tab_comment, tab_factcheck, tab_press, tab_search, tab_db, tab_kgc, tab_industry
         "2. 팩트체크",
         "3. 기사작성",
         "4. 데이터 검색",
-        "5. 업로드 및 Q&A",
+        "5. 업로드",
         "6. KGC",
         "7. 업계",
         "8. 메모",
@@ -4676,1185 +4676,12 @@ with tab_search:
 
     ds_scope = st.radio(
         "검색 대상",
-        ["전체 통합", "공시", "업로드 자료", "코멘트"],
+        ["전체 통합", "공시", "업로드 자료", "코멘트", "Open Dart 브리핑 · 예상 Q&A"],
         horizontal=True,
         key="tab5_db_scope",
     )
 
-    with st.container(key="tab5_search_bar"):
-        ds_in_col, ds_btn_col = st.columns([3.4, 1.2], vertical_alignment="center")
-        with ds_in_col:
-            ds_raw_input = st.text_input(
-                "자연어 질의 또는 키워드 검색",
-                key="tab5_db_search_kw",
-                label_visibility="collapsed",
-            )
-        with ds_btn_col:
-            ds_btn_slot = st.empty()
-            ds_ai_clicked = ds_btn_slot.button(
-                "검색",
-                type="primary",
-                use_container_width=True,
-                disabled=budget_status.is_hard_capped or not ds_raw_input.strip(),
-                key="tab5_ai_search_btn",
-            )
-
-    if ds_ai_clicked:
-        if not secrets.gemini_api_key:
-            st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
-        else:
-            try:
-                _render_busy_progress(ds_btn_slot, "검색", 0)
-                _render_busy_progress(ds_btn_slot, "검색", 20)
-                ds_analysis, ds_flash_cost = pr_engine.analyze_query_with_flash(
-                    query=ds_raw_input.strip(),
-                    issue_tag="기타",
-                    tone="중립",
-                    actor_role=current_role,
-                )
-                _render_busy_progress(ds_btn_slot, "검색", 55)
-                ds_ctx = build_selective_context(
-                    db,
-                    crypto,
-                    stock_code=stock_code,
-                    query=ds_raw_input.strip(),
-                    issue_tag="기타",
-                    analysis=ds_analysis,
-                    decrypted_archives=get_session_decrypted_archives(),
-                    compact_mode=False,
-                    search_scope=ds_scope,
-                )
-                _render_busy_progress(ds_btn_slot, "검색", 75)
-                ds_ans, ds_pro_meta = pr_engine.answer_db_natural_query(
-                    question=ds_raw_input.strip(),
-                    context_bundle=ds_ctx,
-                    actor_role=current_role,
-                )
-                sync_usage_to_vault_silently("record db_natural_search api usage")
-                _render_busy_progress(ds_btn_slot, "검색", 100)
-                # 공시·주석 접수번호 기반 DART 원문 URL 매핑(공시 포함 범위일 때만)
-                src_url_pairs: list[tuple[str, str]] = []
-                for d_item in ds_ctx.disclosures:
-                    if d_item.get("dart_url"):
-                        src_url_pairs.append((str(d_item.get("report_nm", "")), str(d_item["dart_url"])))
-                for n_item in ds_ctx.disclosure_notes:
-                    rno_n = str(n_item.get("rcept_no", "")).strip()
-                    if rno_n:
-                        src_url_pairs.append(
-                            (
-                                str(n_item.get("report_nm", "")),
-                                f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rno_n}",
-                            )
-                        )
-
-                st.session_state["tab5_last_ai_answer"] = {
-                    "question": ds_raw_input.strip(),
-                    "scope": ds_scope,
-                    "keywords": ds_analysis.keywords,
-                    "years": ds_analysis.years,
-                    "result": ds_ans,
-                    "meta": ds_pro_meta,
-                    "flash_cost": ds_flash_cost,
-                    "src_url_pairs": src_url_pairs,
-                    "counts": {
-                        "disclosures": len(ds_ctx.disclosures),
-                        "notes": len(ds_ctx.disclosure_notes),
-                        "financials": len(ds_ctx.financials),
-                        "refs": len(ds_ctx.reference_snippets),
-                        "archives": len(ds_ctx.archive_snippets),
-                    },
-                }
-                st.rerun()
-            except BudgetHardCapError as exc:
-                st.error(str(exc))
-            except Exception as exc:
-                st.error(f"자연어 DB 검색 오류: {exc}")
-
-    def _resolve_citation_url(cite: dict[str, Any], fallback_pairs: list[tuple[str, str]]) -> str:
-        raw_u = str(cite.get("url_or_note", "")).strip()
-        m_http = _re_mod.search(r"https?://[^\s\)\]>]+", raw_u)
-        if m_http:
-            return m_http.group(0)
-        sname = str(cite.get("source_name", "")).strip().lower()
-        for rep_nm, url_val in fallback_pairs:
-            rn_low = rep_nm.lower()
-            if rn_low and (rn_low in sname or sname in rn_low):
-                return url_val
-        if any(k in sname for k in ("사업보고서", "반기보고서", "분기보고서", "재무", "단일판매", "공급계약", "공시")):
-            for _, url_val in fallback_pairs:
-                if url_val.startswith("http"):
-                    return url_val
-        return ""
-
-    def _render_text_with_inline_source_buttons(
-        text: str,
-        citations: list[dict[str, Any]],
-        fallback_pairs: list[tuple[str, str]],
-        append_default_if_none: bool = True,
-    ) -> str:
-        escaped = _html_mod.escape(text or "")
-        replaced_any = False
-
-        def _make_pill(idx_1based: int) -> str:
-            if 1 <= idx_1based <= len(citations):
-                c = citations[idx_1based - 1]
-                sname = str(c.get("source_name", "")).strip() or f"출처 {idx_1based}"
-                short_lbl = sname[:24] + ("..." if len(sname) > 24 else "")
-                url = _resolve_citation_url(c, fallback_pairs)
-                if url:
-                    return (
-                        f'<a class="otr-inline-src-btn" href="{_html_mod.escape(url)}" '
-                        f'target="_blank" rel="noopener noreferrer">출처: {_html_mod.escape(short_lbl)}</a>'
-                    )
-                return f'<span class="otr-inline-src-tag">출처: {_html_mod.escape(short_lbl)}</span>'
-            return f'<span class="otr-inline-src-tag">출처 {idx_1based}</span>'
-
-        def _repl(match: Any) -> str:
-            nonlocal replaced_any
-            replaced_any = True
-            return _make_pill(int(match.group(1)))
-
-        rendered = _re_mod.sub(r"\[출처\s*(\d+)\]", _repl, escaped)
-        if not replaced_any and append_default_if_none and citations:
-            pills = " ".join(_make_pill(i) for i in range(1, min(len(citations), 3) + 1))
-            rendered = f"{rendered} {pills}"
-        return rendered.replace("\n", "<br>")
-
-    last_ds_ai = st.session_state.get("tab5_last_ai_answer")
-    if (
-        last_ds_ai
-        and last_ds_ai.get("question") == ds_raw_input.strip()
-        and last_ds_ai.get("scope", "전체 통합") == ds_scope
-    ):
-        ai_res = last_ds_ai["result"]
-        ai_meta = last_ds_ai["meta"]
-        ai_cnts = last_ds_ai.get("counts", {})
-        ai_citations = ai_res.get("citations", []) or []
-        src_pairs = last_ds_ai.get("src_url_pairs", []) or []
-        tot_ai_cost = float(last_ds_ai.get("flash_cost", 0.0)) + float(ai_meta.get("cost_usd", 0.0))
-
-        ans_html = _render_text_with_inline_source_buttons(
-            ai_res.get("answer", ""),
-            ai_citations,
-            src_pairs,
-            append_default_if_none=True,
-        )
-        if ds_scope == "업로드 자료":
-            sub_txt = f"검색 대상: 업로드 자료 · 선별 자료 {ai_cnts.get('refs', 0)}건 | 추정 비용 ${tot_ai_cost:.4f}"
-        elif ds_scope == "공시":
-            sub_txt = (
-                f"검색 대상: 공시 · 공시 {ai_cnts.get('disclosures', 0)} · "
-                f"본문/주석 {ai_cnts.get('notes', 0)} · 재무 {ai_cnts.get('financials', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
-            )
-        elif ds_scope == "코멘트":
-            sub_txt = f"검색 대상: 코멘트 · 선별 코멘트 {ai_cnts.get('archives', 0)}건 | 추정 비용 ${tot_ai_cost:.4f}"
-        else:
-            sub_txt = (
-                f"근거 선별: 공시 {ai_cnts.get('disclosures', 0)} · 본문/주석 {ai_cnts.get('notes', 0)} · "
-                f"재무 {ai_cnts.get('financials', 0)} · 업로드자료 {ai_cnts.get('refs', 0)} · "
-                f"코멘트 {ai_cnts.get('archives', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
-            )
-        st.markdown(
-            f"""
-            <div class="otr-card otr-card-basic">
-                <div class="otr-card-header">
-                    <span class="otr-card-title">답변</span>
-                    <span class="otr-card-sub">{_html_mod.escape(sub_txt)}</span>
-                </div>
-                <div class="otr-card-body">{ans_html}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        if ai_res.get("answer"):
-            from ui_components import render_copy_button
-
-            render_copy_button(ai_res["answer"], label="답변 복사", key="tab5_ai_ans_copy")
-
-        ai_facts = ai_res.get("key_facts", [])
-        if ai_facts or ai_res.get("missing_note"):
-            with st.container(border=True):
-                if ai_facts:
-                    st.markdown("**핵심 팩트 근거**")
-                    fact_html_lines = [
-                        f"<div style='margin-bottom:0.35rem;line-height:1.65;'>- "
-                        f"{_render_text_with_inline_source_buttons(str(f), ai_citations, src_pairs, append_default_if_none=False)}</div>"
-                        for f in ai_facts
-                        if f
-                    ]
-                    st.markdown("".join(fact_html_lines), unsafe_allow_html=True)
-                if ai_res.get("missing_note"):
-                    st.warning(ai_res["missing_note"])
-
-    # 자연어 문장 입력 시에는 자동으로 추출된 핵심 키워드로 하단 DB 필터링에도 연동
-    if (
-        last_ds_ai
-        and last_ds_ai.get("question") == ds_raw_input.strip()
-        and last_ds_ai.get("keywords")
-    ):
-        ds_kw = " ".join(last_ds_ai["keywords"][:4])
-    elif len(ds_raw_input.strip().split()) >= 3:
-        _local_ds = local_analyze_query(ds_raw_input.strip(), "기타", "중립")
-        ds_kw = " ".join(_local_ds.keywords[:4]) if _local_ds.keywords else ds_raw_input.strip()
-    else:
-        ds_kw = ds_raw_input.strip()
-
-    cnt_disc_all = db.count_disclosures(stock_code)
-    cnt_notes_all = db.count_disclosure_notes(stock_code)
-    cnt_fin_all = db.count_financials(stock_code)
-    all_ref_docs_search = db.list_reference_docs(crypto, include_content=True)
-    cnt_arch_all = db.count_qa_archive()
-
-    kw_tokens = [t.strip().lower() for t in ds_kw.split() if t.strip()]
-
-    def _filter_ref_docs(doc_type_filter: str = "전체") -> list[dict[str, Any]]:
-        matched: list[dict[str, Any]] = []
-        for rd in all_ref_docs_search:
-            if doc_type_filter != "전체" and rd.get("doc_type") != doc_type_filter:
-                continue
-            blob = f"{rd.get('title', '')} {rd.get('doc_type', '')} {rd.get('filename', '')} {rd.get('content', '')}".lower()
-            if not kw_tokens or all(tok in blob for tok in kw_tokens):
-                matched.append(rd)
-        return matched
-
-    def _filter_financials() -> list[dict[str, Any]]:
-        rows_f = db.get_financials(stock_code)
-        if not kw_tokens:
-            return rows_f
-        return [
-            r
-            for r in rows_f
-            if all(
-                tok in f"{r.get('bsns_year', '')} {r.get('period_label', '')} {r.get('account_nm', '')} {r.get('amount_display', '')}".lower()
-                for tok in kw_tokens
-            )
-        ]
-
-    def _render_uploaded_files_section(matched_list: list[dict[str, Any]], scope_prefix: str) -> None:
-        """파일 리스트(유형별 탭 · 10줄 표 · 열기/저장/수정 아이콘)를 렌더링합니다."""
-        st.markdown(f"**파일 리스트 ({len(matched_list)}건)**")
-        if not all_ref_docs_search:
-            st.caption("업로드된 자료가 없습니다. [6. 업로드 및 Q&A] 탭에서 파일을 등록하세요.")
-            return
-
-        _s_extra_types = [
-            _normalize_doc_type(r.get("doc_type"))
-            for r in matched_list
-            if _normalize_doc_type(r.get("doc_type")) and _normalize_doc_type(r.get("doc_type")) not in UPLOAD_DOC_TYPES
-        ]
-        _s_ordered_types = list(UPLOAD_DOC_TYPES)
-        for _sety in _s_extra_types:
-            if _sety not in _s_ordered_types:
-                _s_ordered_types.append(_sety)
-
-        def _render_search_uploaded_table(docs_subset: list[dict[str, Any]], tab_slug: str) -> None:
-            up_total = len(docs_subset)
-            if up_total == 0:
-                st.info("조건에 일치하는 업로드 자료가 없습니다.")
-                return
-
-            up_page_size = 10
-            up_total_pages = max(1, (up_total + up_page_size - 1) // up_page_size)
-            page_state_key = f"tab5_upload_list_page_{scope_prefix}_{tab_slug}"
-            up_cur_page = int(st.session_state.get(page_state_key, 1))
-            up_cur_page = max(1, min(up_total_pages, up_cur_page))
-            st.session_state[page_state_key] = up_cur_page
-            up_start = (up_cur_page - 1) * up_page_size
-            up_slice = docs_subset[up_start : up_start + up_page_size]
-
-            with st.container(border=True):
-                _up_col_spec = [0.50, 0.92, 0.78, 0.98, 2.92, 0.50, 0.50, 0.50]
-                th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
-                th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-                th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
-                th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-                th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
-                th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-                th6.markdown("", unsafe_allow_html=True)
-                th7.markdown("", unsafe_allow_html=True)
-                th8.markdown("", unsafe_allow_html=True)
-                for idx_u, rd in enumerate(up_slice):
-                    row_no_u = up_total - (up_start + idx_u)
-                    rd_rel = extract_document_release_date(
-                        rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
-                    )
-                    rd_date_disp = rd_rel or str(rd.get("uploaded_at", ""))[:10] or "-"
-                    rd_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
-                        rd.get("title", ""), rd.get("filename", "")
-                    )
-                    rd_type_clean = _normalize_doc_type(rd.get("doc_type"))
-                    rd_title_clean = str(rd.get("title") or "").strip()
-                    r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_up_col_spec, vertical_alignment="center")
-                    r1.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_u}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r2.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;color:#0F172A;white-space:nowrap;'>"
-                        f"{_html_mod.escape(rd_date_disp)}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r3.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;white-space:nowrap;'>"
-                        f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r4.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};word-break:keep-all;'>"
-                        f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    r5.markdown(
-                        f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    if r6.button(
-                        "",
-                        icon=":material/open_in_new:",
-                        help="원문 열기",
-                        key=f"tab5_open_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
-                        use_container_width=True,
-                    ):
-                        open_ref_doc_dialog(rd, highlight_kw=ds_kw)
-                    dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
-                    dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-                    r7.download_button(
-                        "",
-                        data=dl_bytes,
-                        file_name=f"{dl_stem}.txt",
-                        mime="text/plain",
-                        icon=":material/download:",
-                        help="다운로드",
-                        key=f"tab5_dl_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
-                        use_container_width=True,
-                    )
-                    if r8.button(
-                        "",
-                        icon=":material/edit:",
-                        help="제목·분류 수정 / 삭제",
-                        key=f"tab5_edit_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
-                        use_container_width=True,
-                    ):
-                        open_ref_doc_edit_dialog(rd)
-
-            if up_total_pages > 1:
-                up_p1, up_p2, up_p3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
-                with up_p1:
-                    if st.button("<", key=f"tab5_up_prev_{scope_prefix}_{tab_slug}", disabled=(up_cur_page <= 1), use_container_width=True):
-                        st.session_state[page_state_key] = max(1, up_cur_page - 1)
-                        st.rerun()
-                with up_p2:
-                    st.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
-                        f"{up_cur_page} / {up_total_pages} 페이지 (표시 {up_start + 1}~{min(up_start + up_page_size, up_total)} / 총 {up_total}건)</div>",
-                        unsafe_allow_html=True,
-                    )
-                with up_p3:
-                    if st.button(">", key=f"tab5_up_next_{scope_prefix}_{tab_slug}", disabled=(up_cur_page >= up_total_pages), use_container_width=True):
-                        st.session_state[page_state_key] = min(up_total_pages, up_cur_page + 1)
-                        st.rerun()
-
-        _s_buckets: list[tuple[str, str, list[dict[str, Any]]]] = [
-            ("all", f"전체 ({len(matched_list)})", matched_list)
-        ]
-        for _s_idx, _s_ty in enumerate(_s_ordered_types, start=1):
-            _s_sub = [r for r in matched_list if _normalize_doc_type(r.get("doc_type")) == _s_ty]
-            _s_buckets.append((f"st{_s_idx}", f"{_s_ty} ({len(_s_sub)})", _s_sub))
-
-        _s_tabs = st.tabs([lbl for _, lbl, _ in _s_buckets])
-        for _s_tab_obj, (_s_slug, _, _s_docs) in zip(_s_tabs, _s_buckets):
-            with _s_tab_obj:
-                _render_search_uploaded_table(_s_docs, _s_slug)
-
-    # (1) 전체 통합 검색
-    if ds_scope == "전체 통합":
-        u_discs, u_disc_tot = db.search_disclosures(stock_code, keyword=ds_kw, page=1, page_size=10)
-        u_notes, u_note_tot = db.search_disclosure_notes(stock_code, keyword=ds_kw, page=1, page_size=10)
-        u_fins = _filter_financials()
-        u_docs = _filter_ref_docs("전체")
-
-        if ds_kw.strip():
-            st.info(
-                f"'{ds_kw.strip()}' 통합 검색 결과 — "
-                f"공시 {u_disc_tot}건 · 사업보고서 주석 {u_note_tot}섹션 · "
-                f"재무 {len(u_fins)}항목 · 파일 리스트(코멘트 포함) {len(u_docs)}건"
-            )
-
-        with st.expander(
-            f"공시 (목록 {u_disc_tot}건 · 본문·주석 {u_note_tot}섹션 · 재무 {len(u_fins)}항목)",
-            expanded=bool(ds_kw.strip() and (u_disc_tot > 0 or u_note_tot > 0 or len(u_fins) > 0)),
-        ):
-            st.markdown(f"**공시 목록 ({u_disc_tot}건)**")
-            if not u_discs:
-                st.caption("일치하는 공시가 없습니다.")
-            else:
-                for d in u_discs:
-                    dt_raw = d["rcept_dt"]
-                    dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
-                    c_l, c_r = st.columns([3.4, 1.0], vertical_alignment="center")
-                    with c_l:
-                        st.markdown(f"**[{dt_f}] [{d['pblntf_ty']}] {d['report_nm']}**")
-                        if d.get("summary"):
-                            st.caption(d["summary"])
-                    with c_r:
-                        st.link_button("DART 원문", d["dart_url"], use_container_width=True)
-
-            st.divider()
-            st.markdown(f"**사업보고서 본문·주석 ({u_note_tot}섹션)**")
-            if not u_notes:
-                st.caption("일치하는 사업보고서 본문·주석이 없습니다.")
-            else:
-                for n in u_notes:
-                    dt_raw = n["rcept_dt"]
-                    dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
-                    st.markdown(f"**[{dt_f}] {n['report_nm']} — {n['section_title']}**")
-                    st.caption(_extract_keyword_snippet(n["content"], ds_kw, radius=200))
-
-            st.divider()
-            st.markdown(f"**재무제표 ({len(u_fins)}항목)**")
-            if not u_fins:
-                st.caption("일치하는 재무 항목이 없습니다.")
-            else:
-                fin_df_u = pd.DataFrame(u_fins)
-                piv_u = fin_df_u.pivot_table(
-                    index="account_nm",
-                    columns="period_label",
-                    values="amount_display",
-                    aggfunc="first",
-                ).fillna("-")
-                order_accts = ["매출액", "영업이익", "영업이익률(%)", "당기순이익", "자산총계", "부채총계", "자본총계", "부채비율(%)"]
-                existing_order = [a for a in order_accts if a in piv_u.index]
-                piv_u = piv_u.reindex(existing_order + [a for a in piv_u.index if a not in existing_order])
-                piv_u = piv_u[sorted(piv_u.columns, reverse=True)]
-                piv_u.index.name = "계정과목"
-                st.dataframe(piv_u, use_container_width=True)
-
-        st.divider()
-        _render_uploaded_files_section(u_docs, "allscope")
-
-    # (2) 공시 통합 검색 (공시 목록 · 사업보고서 본문·주석 · 재무제표 통합)
-    elif ds_scope == "공시":
-        disc_sub_t1, disc_sub_t2, disc_sub_t3 = st.tabs(
-            [
-                f"공시 목록 ({cnt_disc_all:,}건)",
-                f"사업보고서 본문·주석 ({cnt_notes_all}섹션)",
-                f"재무제표 ({cnt_fin_all}행)",
-            ]
-        )
-
-        with disc_sub_t1:
-            ds_f1, ds_f2, ds_f3, ds_f4 = st.columns([1.2, 1.3, 1.1, 0.9])
-            with ds_f1:
-                ds_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab5s_ty")
-            with ds_f2:
-                ds_period = st.selectbox("기간", ["전체 기간", "최근 1년", "최근 3년", "최근 5년", "최근 30일"], index=0, key="tab5s_period")
-            with ds_f3:
-                ds_watch = st.checkbox("이슈 공시만 보기", value=False, key="tab5s_watch")
-            with ds_f4:
-                ds_page = st.number_input("페이지 (30건/쪽)", min_value=1, value=1, step=1, key="tab5s_page")
-
-            ds_days_map = {"전체 기간": None, "최근 30일": 30, "최근 1년": 365, "최근 3년": 1095, "최근 5년": 1825}
-            ds_days = ds_days_map[ds_period]
-            ds_start = (datetime.now(KST) - timedelta(days=ds_days)).strftime("%Y%m%d") if ds_days is not None else ""
-            disc_rows_s, disc_tot_s = db.search_disclosures(
-                stock_code,
-                keyword=ds_kw,
-                pblntf_ty=ds_ty,
-                start_date=ds_start,
-                only_watch=ds_watch,
-                page=int(ds_page),
-                page_size=MAX_PAGE_SIZE,
-            )
-            st.caption(f"공시 검색 결과: 총 {disc_tot_s}건 (현재 페이지 {len(disc_rows_s)}건 · 최대 {MAX_PAGE_SIZE}건 제한)")
-            if not disc_rows_s:
-                st.info("조건에 일치하는 공시가 없습니다.")
-            else:
-                for d in disc_rows_s:
-                    dt_raw = d["rcept_dt"]
-                    dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
-                    w_tag = f"[이슈·{d['watch_severity']}] " if d.get("is_issue_watch") else ""
-                    with st.expander(f"{w_tag}[{dt_f}] [{d['pblntf_ty']}] {d['report_nm']}", expanded=False):
-                        st.markdown(f"**제출인:** {d['flr_nm'] or company_name} · **접수번호:** `{d['rcept_no']}`")
-                        if d.get("watch_reason"):
-                            st.warning(f"이슈 감시 사유: {d['watch_reason']}")
-                        if d.get("summary"):
-                            st.info(f"AI 1줄 요약: {d['summary']}")
-                        st.link_button("DART 원문 보기", d["dart_url"], use_container_width=True)
-
-        with disc_sub_t2:
-            dn_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab5s_note_page")
-            note_rows_s, note_tot_s = db.search_disclosure_notes(
-                stock_code,
-                keyword=ds_kw,
-                page=int(dn_page),
-                page_size=MAX_PAGE_SIZE,
-            )
-            st.caption(f"사업보고서 본문·주석 검색 결과: 총 {note_tot_s}섹션 (현재 페이지 {len(note_rows_s)}섹션)")
-            if not note_rows_s:
-                st.info("일치하는 사업보고서 본문·주석이 없습니다. 필요 시 [6. 업로드 및 Q&A]에서 DART 동기화를 실행하세요.")
-            else:
-                for n in note_rows_s:
-                    dt_raw = n["rcept_dt"]
-                    dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
-                    with st.expander(f"[{dt_f}] {n['report_nm']} — {n['section_title']}", expanded=False):
-                        if ds_kw.strip():
-                            st.info(_extract_keyword_snippet(n["content"], ds_kw, radius=240))
-                        render_comment_card(
-                            title=f"{n['report_nm']} | {n['section_title']}",
-                            subtitle=f"접수일 {dt_f}",
-                            body=n["content"][:4000],
-                            variant="basic",
-                            copy_label="주석 본문 복사",
-                            copy_key=f"ds_note_copy_{n['id']}",
-                        )
-
-        with disc_sub_t3:
-            fin_rows_s = _filter_financials()
-            if not fin_rows_s:
-                st.info("조건에 일치하는 재무 데이터가 없습니다.")
-            else:
-                fin_df_s = pd.DataFrame(fin_rows_s)
-                piv_s = fin_df_s.pivot_table(
-                    index="account_nm",
-                    columns="period_label",
-                    values="amount_display",
-                    aggfunc="first",
-                ).fillna("-")
-                order_accts = ["매출액", "영업이익", "영업이익률(%)", "당기순이익", "자산총계", "부채총계", "자본총계", "부채비율(%)"]
-                existing_order = [a for a in order_accts if a in piv_s.index]
-                piv_s = piv_s.reindex(existing_order + [a for a in piv_s.index if a not in existing_order])
-                piv_s = piv_s[sorted(piv_s.columns, reverse=True)]
-                piv_s.index.name = "계정과목"
-                st.dataframe(piv_s, use_container_width=True)
-
-    # (5) 업로드 자료 검색 (유형별 탭 + 업로드된 파일 리스트 표 · 열기/수정 팝업 · 다운로드 아이콘 · 정보 수정)
-    elif ds_scope == "업로드 자료":
-        _render_uploaded_files_section(_filter_ref_docs("전체"), "refscope")
-
-    # (6) 통합 코멘트 검색 및 관리 (코멘트·외부대응리스트·아카이브 통합)
-    elif ds_scope == "코멘트":
-        fc1, fc2, fc3 = st.columns(3)
-        with fc1:
-            f_tag = st.selectbox("이슈 태그", ["전체"] + ISSUE_TAGS, key="tab2_f_tag")
-        with fc2:
-            f_status = st.selectbox(
-                "상태 필터",
-                ["전체", "팀 공식 확정만", "자주 쓰는 답변(고정)"],
-                key="tab2_f_status",
-            )
-        with fc3:
-            f_tone = st.selectbox("기사 성향", ["전체"] + TONE_OPTIONS, key="tab2_f_tone")
-
-        fc4, fc5, fc6 = st.columns(3)
-        with fc4:
-            use_date_filter = st.checkbox("기간 필터 적용", value=False, key="tab2_use_dt")
-        with fc5:
-            f_sort = st.selectbox("정렬", ["최신순", "조회순"], key="tab2_sort")
-        with fc6:
-            arch_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab2_page")
-
-        f_start_str = ""
-        f_end_str = ""
-        if use_date_filter:
-            dc1, dc2 = st.columns(2)
-            with dc1:
-                dt_start = st.date_input("시작일", value=date.today() - timedelta(days=90), key="tab2_dt_start")
-                f_start_str = dt_start.strftime("%Y-%m-%d")
-            with dc2:
-                dt_end = st.date_input("종료일", value=date.today(), key="tab2_dt_end")
-                f_end_str = dt_end.strftime("%Y-%m-%d")
-
-        arch_items, arch_total = db.list_qa_archive_decrypted(
-            crypto,
-            issue_tag=f_tag,
-            status_filter=f_status,
-            tone=f_tone,
-            start_date=f_start_str,
-            end_date=f_end_str,
-            keyword=ds_kw,
-            sort_by=f_sort,
-            page=int(arch_page),
-            page_size=MAX_PAGE_SIZE,
-        )
-
-        st.caption(f"검색 결과: 총 {arch_total}건 (현재 페이지 {len(arch_items)}건 표시 · 최대 {MAX_PAGE_SIZE}건 제한)")
-
-        if not arch_items:
-            st.info("조건에 일치하는 저장된 답변이 없습니다.")
-        else:
-            for item in arch_items:
-                aid = item["id"]
-                badges: list[str] = []
-                if item["is_pinned"]:
-                    badges.append("[고정]")
-                badges.append("[공식 확정]" if item["status"] == "팀 공식 확정" else "[초안]")
-                header_text = (
-                    f"{' '.join(badges)} [{item['issue_tag']}] "
-                    f"{item['query'][:48]}{'...' if len(item['query']) > 48 else ''} "
-                    f"— {item['updated_at'][:10]} (조회 {item['view_count']})"
-                )
-
-                with st.expander(header_text, expanded=False):
-                    st.markdown(
-                        f"**질의 원문:** {item['query']}\n\n"
-                        f"**분류:** `{item['issue_tag']}` · `{item['tone']}` · `{item['status']}` · "
-                        f"최종 수정 `{item['updated_at']}` · 조회 `{item['view_count']}회`"
-                    )
-                    if item["memo"]:
-                        st.info(f"메모: {item['memo']}")
-
-                    render_comment_card(
-                        title="1. 기본형 코멘트",
-                        subtitle=item["status"],
-                        body=item["basic_comment"],
-                        variant="basic",
-                        copy_label="기본형 복사",
-                        copy_key=f"arch_basic_{aid}",
-                    )
-                    if item["short_comment"]:
-                        render_comment_card(
-                            title="2. 축약형 (단신·인용용)",
-                            subtitle="1~2문장",
-                            body=item["short_comment"],
-                            variant="short",
-                            copy_label="축약형 복사",
-                            copy_key=f"arch_short_{aid}",
-                        )
-                    if item["risk_comment"]:
-                        render_comment_card(
-                            title="3. 리스크 방어형",
-                            subtitle="비판·우려 대응",
-                            body=item["risk_comment"],
-                            variant="risk",
-                            copy_label="방어형 복사",
-                            copy_key=f"arch_risk_{aid}",
-                        )
-                    if item["checkpoints"]:
-                        st.markdown("**4. 리스크 관리 체크포인트**")
-                        st.markdown(item["checkpoints"])
-                    if item["citations"]:
-                        st.markdown("**5. 인용 근거 및 출처**")
-                        st.markdown(item["citations"])
-                    if item["followup_qa"]:
-                        st.markdown("**예상 후속 질문 Q&A**")
-                        st.text(item["followup_qa"])
-
-                    act1, act2, act3 = st.columns(3)
-                    with act1:
-                        pin_lbl = "고정 해제" if item["is_pinned"] else "상단 고정"
-                        if st.button(pin_lbl, key=f"arch_pin_{aid}", use_container_width=True):
-                            db.toggle_archive_pin(aid)
-                            sync_vault_after_mutation(f"toggle pin #{aid}")
-                            st.rerun()
-                    with act2:
-                        next_status = "검토 초안" if item["status"] == "팀 공식 확정" else "팀 공식 확정"
-                        st_lbl = "초안 전환" if item["status"] == "팀 공식 확정" else "공식 확정 전환"
-                        if st.button(st_lbl, key=f"arch_status_{aid}", use_container_width=True):
-                            db.set_archive_status(aid, next_status)
-                            sync_vault_after_mutation(f"set status #{aid}")
-                            st.rerun()
-                    with act3:
-                        if st.button("활용 기록 (+1)", key=f"arch_view_{aid}", use_container_width=True):
-                            db.increment_archive_view(aid)
-                            invalidate_session_archive_cache()
-                            st.rerun()
-
-                    edit_open = st.checkbox("이 답변 내용 직접 수정", key=f"arch_edit_chk_{aid}")
-                    if edit_open:
-                        with st.form(f"arch_edit_form_{aid}"):
-                            e_query = st.text_area("질의 원문", value=item["query"], height="content")
-                            ec1, ec2, ec3 = st.columns(3)
-                            with ec1:
-                                e_tag = st.selectbox(
-                                    "이슈 태그",
-                                    ISSUE_TAGS,
-                                    index=ISSUE_TAGS.index(item["issue_tag"]) if item["issue_tag"] in ISSUE_TAGS else 0,
-                                )
-                            with ec2:
-                                e_tone = st.selectbox(
-                                    "기사 성향",
-                                    TONE_OPTIONS,
-                                    index=TONE_OPTIONS.index(item["tone"]) if item["tone"] in TONE_OPTIONS else 0,
-                                )
-                            with ec3:
-                                e_status = st.selectbox(
-                                    "상태",
-                                    ARCHIVE_STATUSES,
-                                    index=ARCHIVE_STATUSES.index(item["status"]) if item["status"] in ARCHIVE_STATUSES else 0,
-                                )
-                            e_basic = st.text_area("1. 기본형", value=item["basic_comment"], height="content")
-                            e_short = st.text_area("2. 축약형", value=item["short_comment"], height="content")
-                            e_risk = st.text_area("3. 리스크 방어형", value=item["risk_comment"], height="content")
-                            e_check = st.text_area("4. 체크포인트", value=item["checkpoints"], height="content")
-                            e_cite = st.text_area("5. 인용 근거", value=item["citations"], height="content")
-                            e_fq = st.text_area("예상 후속 Q&A", value=item["followup_qa"], height="content")
-                            e_memo = st.text_input("메모", value=item["memo"])
-                            e_pin = st.checkbox("상단 고정", value=item["is_pinned"])
-                            e_save = st.form_submit_button("변경사항 암호화 저장", type="primary", use_container_width=True)
-
-                        if e_save:
-                            db.update_qa_archive(
-                                aid,
-                                crypto,
-                                query=e_query.strip(),
-                                issue_tag=e_tag,
-                                tone=e_tone,
-                                status=e_status,
-                                basic_comment=e_basic.strip(),
-                                short_comment=e_short.strip(),
-                                risk_comment=e_risk.strip(),
-                                checkpoints=e_check.strip(),
-                                citations=e_cite.strip(),
-                                followup_qa=e_fq.strip(),
-                                memo=e_memo.strip(),
-                                is_pinned=e_pin,
-                            )
-                            _upsert_comment_ref_doc(
-                                aid,
-                                query_text=e_query.strip(),
-                                issue_tag=e_tag,
-                                tone=e_tone,
-                                basic_comment=e_basic.strip(),
-                                short_comment=e_short.strip(),
-                                risk_comment=e_risk.strip(),
-                                checkpoints=e_check.strip(),
-                                citations=e_cite.strip(),
-                                created_date=str(item.get("created_at") or "")[:10] or today_kst_iso,
-                                author_role=current_role,
-                            )
-                            sync_vault_after_mutation(f"update comment #{aid}")
-                            st.success("수정 내용이 암호화 저장되었습니다.")
-                            st.rerun()
-
-                    del_confirm = st.checkbox("삭제 확인 (체크 후 아래 삭제 버튼 활성화)", key=f"arch_del_chk_{aid}")
-                    if del_confirm:
-                        if st.button("코멘트 영구 삭제 실행", key=f"arch_del_btn_{aid}", use_container_width=True):
-                            _delete_comment_everywhere(aid)
-                            db.log_audit(
-                                event_type="ARCHIVE_DELETED",
-                                actor_role=current_role,
-                                success=True,
-                                detail=f"코멘트 #{aid} 삭제 (태그: {item['issue_tag']}, 상태: {item['status']})",
-                            )
-                            sync_vault_after_mutation(f"delete comment #{aid}")
-                            st.warning(f"코멘트 #{aid}가 삭제되었습니다.")
-                            st.rerun()
-
-
-# ======================================================================
-# [탭 5] 업로드 및 Q&A (데이터 업로드 · 코멘트 등록 · Open Dart · 기사 스터디)
-# ======================================================================
-with tab_db:
-    sub6_upload, sub6_comment, sub6_dart, sub6_media = st.tabs(
-        [
-            "데이터 업로드",
-            "코멘트 등록",
-            "Open Dart 브리핑 · 예상 Q&A",
-            "기사 스터디",
-        ]
-    )
-
-    # ------------------------------------------------------------------
-    # 6-1) 데이터 업로드 (업로드 시 자동 이슈 브리핑 & 예상 Q&A 작동)
-    # ------------------------------------------------------------------
-    with sub6_upload:
-        upload_doc_types = UPLOAD_DOC_TYPES
-
-        _up_ver = int(st.session_state.get("tab6_upload_form_ver", 0))
-        _du_up_nonce = int(st.session_state.get("tab5_du_up_nonce", 0))
-        _du_rep_nonce = int(st.session_state.get("tab5_du_rep_nonce", 0))
-        _du_staged = list(st.session_state.get("tab5_du_staged_files") or [])
-
-        with st.container(border=True):
-            du_c1, du_c2 = st.columns([2, 1])
-            with du_c1:
-                du_title = st.text_input(
-                    "제목",
-                    placeholder="제목",
-                    key=f"tab6_du_title_{_up_ver}",
-                    label_visibility="collapsed",
-                )
-            with du_c2:
-                du_type = st.selectbox(
-                    "유형",
-                    upload_doc_types,
-                    key=f"tab6_du_type_{_up_ver}",
-                    label_visibility="collapsed",
-                )
-
-            if _du_staged:
-                with st.container(key="tab5_du_file_bar"):
-                    duf_up, duf_name, duf_chg, duf_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
-                    with duf_up:
-                        with st.container(key="tab5_du_file_btn"):
-                            du_uploaded = st.file_uploader(
-                                "파일",
-                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                                accept_multiple_files=True,
-                                key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
-                                label_visibility="collapsed",
-                            )
-                    with duf_name:
-                        if len(_du_staged) == 1:
-                            _sz_kb = max(1, len(_du_staged[0]["data"]) // 1024)
-                            _du_disp = (
-                                f"{_html_mod.escape(_du_staged[0]['name'])}"
-                                f" <span class='otr-fb-len'>({_sz_kb:,}KB)</span>"
-                            )
-                        else:
-                            _du_disp = (
-                                f"{_html_mod.escape(_du_staged[0]['name'])} 외 {len(_du_staged) - 1}건"
-                                f" <span class='otr-fb-len'>(총 {len(_du_staged)}개 파일)</span>"
-                            )
-                        st.markdown(
-                            f'<div class="otr-fb-filename"><span>{_du_disp}</span></div>',
-                            unsafe_allow_html=True,
-                        )
-                    with duf_chg:
-                        with st.container(key="tab5_du_change_btn"):
-                            du_replaced = st.file_uploader(
-                                "변경",
-                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                                accept_multiple_files=True,
-                                key=f"tab6_du_replace_{_up_ver}_{_du_rep_nonce}",
-                                label_visibility="collapsed",
-                            )
-                    with duf_del:
-                        if st.button("삭제", key=f"tab5_du_del_all_{_up_ver}", use_container_width=True):
-                            st.session_state["tab5_du_staged_files"] = []
-                            st.rerun()
-            else:
-                du_replaced = None
-                with st.container(key="tab5_du_dropzone_full"):
-                    du_uploaded = st.file_uploader(
-                        "파일",
-                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                        accept_multiple_files=True,
-                        key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
-                        label_visibility="collapsed",
-                    )
-
-            if du_uploaded:
-                _cur_du = list(st.session_state.get("tab5_du_staged_files") or [])
-                for _df in list(du_uploaded):
-                    _raw_b = _df.getvalue()
-                    _eidx = next((idx for idx, it in enumerate(_cur_du) if it.get("name") == _df.name), None)
-                    _entry = {"name": _df.name, "data": _raw_b}
-                    if _eidx is not None:
-                        _cur_du[_eidx] = _entry
-                    else:
-                        _cur_du.append(_entry)
-                st.session_state["tab5_du_staged_files"] = _cur_du
-                st.session_state["tab5_du_up_nonce"] = _du_up_nonce + 1
-                st.rerun()
-
-            if du_replaced:
-                st.session_state["tab5_du_staged_files"] = [
-                    {"name": _df.name, "data": _df.getvalue()} for _df in list(du_replaced)
-                ]
-                st.session_state["tab5_du_rep_nonce"] = _du_rep_nonce + 1
-                st.rerun()
-
-            du_pasted = st.text_area(
-                "내용",
-                placeholder="내용",
-                height="content",
-                key=f"tab6_du_pasted_{_up_ver}",
-                label_visibility="collapsed",
-            )
-            du_auto_brief = st.checkbox(
-                "예상 Q&A 작성",
-                value=False,
-                disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
-                key=f"tab6_du_auto_brief_{_up_ver}",
-            )
-            du_btn_slot = st.empty()
-            du_submit = du_btn_slot.button(
-                "실행 및 저장",
-                type="primary",
-                use_container_width=True,
-                key=f"tab6_du_submit_{_up_ver}",
-            )
-
-        if du_submit:
-            class _StagedFileAdapter:
-                def __init__(self, name: str, raw: bytes) -> None:
-                    self.name = name
-                    self._raw = raw
-
-                def getvalue(self) -> bytes:
-                    return self._raw
-
-            uploaded_list = [_StagedFileAdapter(it["name"], it["data"]) for it in _du_staged]
-            if not uploaded_list and not du_pasted.strip():
-                st.error("파일을 선택하거나 텍스트를 직접 입력하세요.")
-            else:
-                _up_prog_seq = [0]
-
-                def _set_upload_progress(pct: int) -> None:
-                    _up_prog_seq[0] += 1
-                    clamped = max(0, min(100, int(pct)))
-                    du_btn_slot.button(
-                        f"실행중...({clamped}%)",
-                        type="primary",
-                        use_container_width=True,
-                        disabled=True,
-                        key=f"tab6_du_busy_{_up_ver}_{_up_prog_seq[0]}_{clamped}",
-                    )
-
-                try:
-                    _set_upload_progress(0)
-                    existing_refs = db.list_reference_docs(crypto, include_content=False)
-                    existing_sigs = {
-                        (str(r.get("filename", "")), int(r.get("char_count", 0))) for r in existing_refs
-                    }
-
-                    # 다중 파일 일괄 업로드 처리 (비용 $0 · 한 번에 암호화 DB 및 비공개 볼트 동기화)
-                    if len(uploaded_list) > 1:
-                        saved_cnt = 0
-                        skipped_cnt = 0
-                        failed_msgs: list[str] = []
-                        total_files = len(uploaded_list)
-                        for idx_uf, uf in enumerate(uploaded_list, start=1):
-                            try:
-                                extracted_i = extract_text_from_bytes(uf.name, uf.getvalue())
-                                if (uf.name, len(extracted_i)) in existing_sigs:
-                                    skipped_cnt += 1
-                                else:
-                                    clean_stem = Path(uf.name).stem
-                                    title_i = f"{du_title.strip()} - {clean_stem}" if du_title.strip() else clean_stem
-                                    if du_type == "코멘트":
-                                        new_cid = db.add_qa_archive(
-                                            crypto,
-                                            query=title_i,
-                                            issue_tag="기타",
-                                            tone="중립",
-                                            status="팀 공식 확정",
-                                            basic_comment=extracted_i,
-                                            short_comment="",
-                                            risk_comment="",
-                                            checkpoints="",
-                                            citations=f"- 업로드 파일: {uf.name}",
-                                            followup_qa="",
-                                            memo="데이터 업로드(코멘트)로 등록",
-                                            author_role=current_role,
-                                        )
-                                        db.add_reference_doc(
-                                            crypto,
-                                            title=title_i,
-                                            doc_type="코멘트",
-                                            filename=f"comment_archive_{new_cid}.txt",
-                                            content=extracted_i,
-                                            uploaded_by=current_role,
-                                        )
-                                    else:
-                                        db.add_reference_doc(
-                                            crypto,
-                                            title=title_i,
-                                            doc_type=du_type,
-                                            filename=uf.name,
-                                            content=extracted_i,
-                                            uploaded_by=current_role,
-                                        )
-                                    existing_sigs.add((uf.name, len(extracted_i)))
-                                    saved_cnt += 1
-                            except Exception as item_exc:
-                                failed_msgs.append(f"{uf.name}: {item_exc}")
-                            _set_upload_progress(10 + int(75 * idx_uf / total_files))
-
-                        _set_upload_progress(90)
-                        if saved_cnt > 0:
-                            sync_vault_after_mutation(f"bulk upload {saved_cnt} ref_docs")
-                        _set_upload_progress(100)
-                        msg_parts = [f"총 {saved_cnt}건 암호화 DB 구축 완료"]
-                        if skipped_cnt:
-                            msg_parts.append(f"중복 건너뜀 {skipped_cnt}건")
-                        if failed_msgs:
-                            msg_parts.append(f"실패 {len(failed_msgs)}건")
-                        st.session_state["last_bulk_upload_notice"] = (
-                            " · ".join(msg_parts) + " (다중 일괄 업로드 시 API 비용 절감을 위해 DB 저장만 수행했습니다.)"
-                        )
-                        if failed_msgs:
-                            st.session_state["last_bulk_upload_errors"] = failed_msgs
-                        else:
-                            st.session_state.pop("last_bulk_upload_errors", None)
-                        st.session_state["tab5_du_staged_files"] = []
-                        st.session_state["tab6_upload_form_ver"] = _up_ver + 1
-                        st.rerun()
-                    else:
-                        _set_upload_progress(20)
-                        if len(uploaded_list) == 1:
-                            uf0 = uploaded_list[0]
-                            extracted = extract_text_from_bytes(uf0.name, uf0.getvalue())
-                            fname = uf0.name
-                            default_title = Path(uf0.name).stem
-                        else:
-                            extracted = du_pasted.strip()
-                            fname = "direct_input.txt"
-                            default_title = fname
-
-                        final_title = du_title.strip() or default_title
-                        _set_upload_progress(45)
-                        if du_type == "코멘트":
-                            new_cid = db.add_qa_archive(
-                                crypto,
-                                query=final_title,
-                                issue_tag="기타",
-                                tone="중립",
-                                status="팀 공식 확정",
-                                basic_comment=extracted,
-                                short_comment="",
-                                risk_comment="",
-                                checkpoints="",
-                                citations=f"- 업로드 파일: {fname}",
-                                followup_qa="",
-                                memo="데이터 업로드(코멘트)로 등록",
-                                author_role=current_role,
-                            )
-                            doc_id = db.add_reference_doc(
-                                crypto,
-                                title=final_title,
-                                doc_type="코멘트",
-                                filename=f"comment_archive_{new_cid}.txt",
-                                content=extracted,
-                                uploaded_by=current_role,
-                            )
-                        else:
-                            doc_id = db.add_reference_doc(
-                                crypto,
-                                title=final_title,
-                                doc_type=du_type,
-                                filename=fname,
-                                content=extracted,
-                                uploaded_by=current_role,
-                            )
-                        _set_upload_progress(60)
-                        sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
-
-                        notice_msg = f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료."
-                        if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
-                            _set_upload_progress(75)
-                            _, br_meta = run_briefing_for_item(
-                                item_key=f"upload:{doc_id}",
-                                report_nm=f"[업로드 자료] {final_title}",
-                                rcept_dt=today_kst_yyyymmdd,
-                                pblntf_ty=du_type,
-                                watch_reason="신규 업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 분석 및 4대 매체 타사 유사 이슈 비교",
-                                dart_url="",
-                                excerpt_text=extracted[:7500],
-                            )
-                            st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
-                            notice_msg += (
-                                f" 네이버뉴스 {br_meta.get('naver_count', 0)}건 · "
-                                f"4대 매체 {br_meta.get('peer_count', 0)}건 대조 · "
-                                f"예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
-                            )
-                        _set_upload_progress(100)
-                        st.session_state["last_bulk_upload_notice"] = notice_msg
-                        st.session_state["tab5_du_staged_files"] = []
-                        st.session_state["tab6_upload_form_ver"] = _up_ver + 1
-                        st.rerun()
-                except BudgetHardCapError as exc:
-                    st.error(str(exc))
-                except Exception as exc:
-                    st.error(f"데이터 업로드 처리 실패: {exc}")
-
-        bulk_notice = st.session_state.pop("last_bulk_upload_notice", "")
-        if bulk_notice:
-            st.success(bulk_notice)
-        bulk_errs = st.session_state.pop("last_bulk_upload_errors", None)
-        if bulk_errs:
-            st.warning("일부 파일 추출 실패:\n" + "\n".join(f"- {e}" for e in bulk_errs))
-
-        last_up_key = st.session_state.get("last_upload_briefing_key")
-        if last_up_key:
-            last_up_brief = db.get_disclosure_briefing(crypto, last_up_key)
-            if last_up_brief:
-                with st.expander(f"방금 분석한 업로드 자료 브리핑 · 예상 Q&A: {last_up_brief.get('report_nm', '')}", expanded=True):
-                    render_briefing_block(last_up_brief, source_url="", key_prefix=f"latest_up_{last_up_key}")
-
-    # ------------------------------------------------------------------
-    # 6-2) 코멘트 등록 (통합 코멘트 DB · 외부 대응 리스트 · 파일 리스트 동시 반영)
-    # ------------------------------------------------------------------
-    with sub6_comment:
-        with st.form("manual_qa_create_form", clear_on_submit=True):
-            m_query = st.text_area(
-                "질의",
-                placeholder="질의",
-                height="content",
-                label_visibility="collapsed",
-            )
-            mc1, mc2, mc3 = st.columns(3)
-            with mc1:
-                m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag", label_visibility="collapsed")
-            with mc2:
-                _m_tone_idx = TONE_OPTIONS.index("부정") if "부정" in TONE_OPTIONS else 0
-                m_tone = st.selectbox(
-                    "기사 성향",
-                    TONE_OPTIONS,
-                    index=_m_tone_idx,
-                    key="m_tone",
-                    label_visibility="collapsed",
-                )
-            with mc3:
-                _m_status_idx = ARCHIVE_STATUSES.index("팀 공식 확정") if "팀 공식 확정" in ARCHIVE_STATUSES else 0
-                m_status = st.selectbox(
-                    "상태",
-                    ARCHIVE_STATUSES,
-                    index=_m_status_idx,
-                    key="m_status",
-                    label_visibility="collapsed",
-                )
-            m_basic = st.text_area("기본형 *", height="content")
-            m_short = st.text_area("축약형 (단신·인용용)", height="content")
-            m_risk = st.text_area("리스크 방어형", height="content")
-            m_check = st.text_area("리스크 관리 체크포인트", height="content")
-            m_cite = st.text_area("인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
-            m_memo = st.text_input("내부 메모")
-            m_pin = st.checkbox("상단 고정(Pin)", value=False)
-            m_submit = st.form_submit_button("코멘트 등록", type="primary", use_container_width=True)
-
-        if m_submit:
-            if not m_query.strip() or not m_basic.strip():
-                st.error("질의와 기본형은 필수 입력 항목입니다.")
-            else:
-                aid = db.add_qa_archive(
-                    crypto,
-                    query=m_query.strip(),
-                    issue_tag=m_tag,
-                    tone=m_tone,
-                    status=m_status,
-                    basic_comment=m_basic.strip(),
-                    short_comment=m_short.strip(),
-                    risk_comment=m_risk.strip(),
-                    checkpoints=m_check.strip(),
-                    citations=m_cite.strip(),
-                    followup_qa="",
-                    memo=m_memo.strip(),
-                    is_pinned=m_pin,
-                    author_role=current_role,
-                )
-                _upsert_comment_ref_doc(
-                    aid,
-                    query_text=m_query.strip(),
-                    issue_tag=m_tag,
-                    tone=m_tone,
-                    basic_comment=m_basic.strip(),
-                    short_comment=m_short.strip(),
-                    risk_comment=m_risk.strip(),
-                    checkpoints=m_check.strip(),
-                    citations=m_cite.strip(),
-                    created_date=today_kst_iso,
-                    author_role=current_role,
-                )
-                sync_vault_after_mutation(f"manual add comment #{aid}")
-                st.success(f"코멘트(#{aid})가 통합 DB(외부 대응 리스트 · 파일 리스트)에 등록되었습니다.")
-                st.rerun()
-
-    # ------------------------------------------------------------------
-    # 6-3) Open Dart 이슈 브리핑 및 예상 Q&A (DART 수동 동기화 + 10줄 표)
-    # ------------------------------------------------------------------
-    with sub6_dart:
+    if ds_scope == "Open Dart 브리핑 · 예상 Q&A":
         sc_opt1, sc_opt2 = st.columns(2)
         with sc_opt1:
             auto_brief_opt = st.checkbox(
@@ -6211,10 +5038,1180 @@ with tab_db:
                         key_prefix=f"discbr_{sel_dart_rno}",
                     )
 
+    else:
+        with st.container(key="tab5_search_bar"):
+            ds_in_col, ds_btn_col = st.columns([3.4, 1.2], vertical_alignment="center")
+            with ds_in_col:
+                ds_raw_input = st.text_input(
+                    "자연어 질의 또는 키워드 검색",
+                    key="tab5_db_search_kw",
+                    label_visibility="collapsed",
+                )
+            with ds_btn_col:
+                ds_btn_slot = st.empty()
+                ds_ai_clicked = ds_btn_slot.button(
+                    "검색",
+                    type="primary",
+                    use_container_width=True,
+                    disabled=budget_status.is_hard_capped or not ds_raw_input.strip(),
+                    key="tab5_ai_search_btn",
+                )
+
+        if ds_ai_clicked:
+            if not secrets.gemini_api_key:
+                st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
+            else:
+                try:
+                    _render_busy_progress(ds_btn_slot, "검색", 0)
+                    _render_busy_progress(ds_btn_slot, "검색", 20)
+                    ds_analysis, ds_flash_cost = pr_engine.analyze_query_with_flash(
+                        query=ds_raw_input.strip(),
+                        issue_tag="기타",
+                        tone="중립",
+                        actor_role=current_role,
+                    )
+                    _render_busy_progress(ds_btn_slot, "검색", 55)
+                    ds_ctx = build_selective_context(
+                        db,
+                        crypto,
+                        stock_code=stock_code,
+                        query=ds_raw_input.strip(),
+                        issue_tag="기타",
+                        analysis=ds_analysis,
+                        decrypted_archives=get_session_decrypted_archives(),
+                        compact_mode=False,
+                        search_scope=ds_scope,
+                    )
+                    _render_busy_progress(ds_btn_slot, "검색", 75)
+                    ds_ans, ds_pro_meta = pr_engine.answer_db_natural_query(
+                        question=ds_raw_input.strip(),
+                        context_bundle=ds_ctx,
+                        actor_role=current_role,
+                    )
+                    sync_usage_to_vault_silently("record db_natural_search api usage")
+                    _render_busy_progress(ds_btn_slot, "검색", 100)
+                    # 공시·주석 접수번호 기반 DART 원문 URL 매핑(공시 포함 범위일 때만)
+                    src_url_pairs: list[tuple[str, str]] = []
+                    for d_item in ds_ctx.disclosures:
+                        if d_item.get("dart_url"):
+                            src_url_pairs.append((str(d_item.get("report_nm", "")), str(d_item["dart_url"])))
+                    for n_item in ds_ctx.disclosure_notes:
+                        rno_n = str(n_item.get("rcept_no", "")).strip()
+                        if rno_n:
+                            src_url_pairs.append(
+                                (
+                                    str(n_item.get("report_nm", "")),
+                                    f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rno_n}",
+                                )
+                            )
+
+                    st.session_state["tab5_last_ai_answer"] = {
+                        "question": ds_raw_input.strip(),
+                        "scope": ds_scope,
+                        "keywords": ds_analysis.keywords,
+                        "years": ds_analysis.years,
+                        "result": ds_ans,
+                        "meta": ds_pro_meta,
+                        "flash_cost": ds_flash_cost,
+                        "src_url_pairs": src_url_pairs,
+                        "counts": {
+                            "disclosures": len(ds_ctx.disclosures),
+                            "notes": len(ds_ctx.disclosure_notes),
+                            "financials": len(ds_ctx.financials),
+                            "refs": len(ds_ctx.reference_snippets),
+                            "archives": len(ds_ctx.archive_snippets),
+                        },
+                    }
+                    st.rerun()
+                except BudgetHardCapError as exc:
+                    st.error(str(exc))
+                except Exception as exc:
+                    st.error(f"자연어 DB 검색 오류: {exc}")
+
+        def _resolve_citation_url(cite: dict[str, Any], fallback_pairs: list[tuple[str, str]]) -> str:
+            raw_u = str(cite.get("url_or_note", "")).strip()
+            m_http = _re_mod.search(r"https?://[^\s\)\]>]+", raw_u)
+            if m_http:
+                return m_http.group(0)
+            sname = str(cite.get("source_name", "")).strip().lower()
+            for rep_nm, url_val in fallback_pairs:
+                rn_low = rep_nm.lower()
+                if rn_low and (rn_low in sname or sname in rn_low):
+                    return url_val
+            if any(k in sname for k in ("사업보고서", "반기보고서", "분기보고서", "재무", "단일판매", "공급계약", "공시")):
+                for _, url_val in fallback_pairs:
+                    if url_val.startswith("http"):
+                        return url_val
+            return ""
+
+        def _render_text_with_inline_source_buttons(
+            text: str,
+            citations: list[dict[str, Any]],
+            fallback_pairs: list[tuple[str, str]],
+            append_default_if_none: bool = True,
+        ) -> str:
+            escaped = _html_mod.escape(text or "")
+            replaced_any = False
+
+            def _make_pill(idx_1based: int) -> str:
+                if 1 <= idx_1based <= len(citations):
+                    c = citations[idx_1based - 1]
+                    sname = str(c.get("source_name", "")).strip() or f"출처 {idx_1based}"
+                    short_lbl = sname[:24] + ("..." if len(sname) > 24 else "")
+                    url = _resolve_citation_url(c, fallback_pairs)
+                    if url:
+                        return (
+                            f'<a class="otr-inline-src-btn" href="{_html_mod.escape(url)}" '
+                            f'target="_blank" rel="noopener noreferrer">출처: {_html_mod.escape(short_lbl)}</a>'
+                        )
+                    return f'<span class="otr-inline-src-tag">출처: {_html_mod.escape(short_lbl)}</span>'
+                return f'<span class="otr-inline-src-tag">출처 {idx_1based}</span>'
+
+            def _repl(match: Any) -> str:
+                nonlocal replaced_any
+                replaced_any = True
+                return _make_pill(int(match.group(1)))
+
+            rendered = _re_mod.sub(r"\[출처\s*(\d+)\]", _repl, escaped)
+            if not replaced_any and append_default_if_none and citations:
+                pills = " ".join(_make_pill(i) for i in range(1, min(len(citations), 3) + 1))
+                rendered = f"{rendered} {pills}"
+            return rendered.replace("\n", "<br>")
+
+        last_ds_ai = st.session_state.get("tab5_last_ai_answer")
+        if (
+            last_ds_ai
+            and last_ds_ai.get("question") == ds_raw_input.strip()
+            and last_ds_ai.get("scope", "전체 통합") == ds_scope
+        ):
+            ai_res = last_ds_ai["result"]
+            ai_meta = last_ds_ai["meta"]
+            ai_cnts = last_ds_ai.get("counts", {})
+            ai_citations = ai_res.get("citations", []) or []
+            src_pairs = last_ds_ai.get("src_url_pairs", []) or []
+            tot_ai_cost = float(last_ds_ai.get("flash_cost", 0.0)) + float(ai_meta.get("cost_usd", 0.0))
+
+            ans_html = _render_text_with_inline_source_buttons(
+                ai_res.get("answer", ""),
+                ai_citations,
+                src_pairs,
+                append_default_if_none=True,
+            )
+            if ds_scope == "업로드 자료":
+                sub_txt = f"검색 대상: 업로드 자료 · 선별 자료 {ai_cnts.get('refs', 0)}건 | 추정 비용 ${tot_ai_cost:.4f}"
+            elif ds_scope == "공시":
+                sub_txt = (
+                    f"검색 대상: 공시 · 공시 {ai_cnts.get('disclosures', 0)} · "
+                    f"본문/주석 {ai_cnts.get('notes', 0)} · 재무 {ai_cnts.get('financials', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
+                )
+            elif ds_scope == "코멘트":
+                sub_txt = f"검색 대상: 코멘트 · 선별 코멘트 {ai_cnts.get('archives', 0)}건 | 추정 비용 ${tot_ai_cost:.4f}"
+            else:
+                sub_txt = (
+                    f"근거 선별: 공시 {ai_cnts.get('disclosures', 0)} · 본문/주석 {ai_cnts.get('notes', 0)} · "
+                    f"재무 {ai_cnts.get('financials', 0)} · 업로드자료 {ai_cnts.get('refs', 0)} · "
+                    f"코멘트 {ai_cnts.get('archives', 0)} | 추정 비용 ${tot_ai_cost:.4f}"
+                )
+            st.markdown(
+                f"""
+                <div class="otr-card otr-card-basic">
+                    <div class="otr-card-header">
+                        <span class="otr-card-title">답변</span>
+                        <span class="otr-card-sub">{_html_mod.escape(sub_txt)}</span>
+                    </div>
+                    <div class="otr-card-body">{ans_html}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            if ai_res.get("answer"):
+                from ui_components import render_copy_button
+
+                render_copy_button(ai_res["answer"], label="답변 복사", key="tab5_ai_ans_copy")
+
+            ai_facts = ai_res.get("key_facts", [])
+            if ai_facts or ai_res.get("missing_note"):
+                with st.container(border=True):
+                    if ai_facts:
+                        st.markdown("**핵심 팩트 근거**")
+                        fact_html_lines = [
+                            f"<div style='margin-bottom:0.35rem;line-height:1.65;'>- "
+                            f"{_render_text_with_inline_source_buttons(str(f), ai_citations, src_pairs, append_default_if_none=False)}</div>"
+                            for f in ai_facts
+                            if f
+                        ]
+                        st.markdown("".join(fact_html_lines), unsafe_allow_html=True)
+                    if ai_res.get("missing_note"):
+                        st.warning(ai_res["missing_note"])
+
+        # 자연어 문장 입력 시에는 자동으로 추출된 핵심 키워드로 하단 DB 필터링에도 연동
+        if (
+            last_ds_ai
+            and last_ds_ai.get("question") == ds_raw_input.strip()
+            and last_ds_ai.get("keywords")
+        ):
+            ds_kw = " ".join(last_ds_ai["keywords"][:4])
+        elif len(ds_raw_input.strip().split()) >= 3:
+            _local_ds = local_analyze_query(ds_raw_input.strip(), "기타", "중립")
+            ds_kw = " ".join(_local_ds.keywords[:4]) if _local_ds.keywords else ds_raw_input.strip()
+        else:
+            ds_kw = ds_raw_input.strip()
+
+        cnt_disc_all = db.count_disclosures(stock_code)
+        cnt_notes_all = db.count_disclosure_notes(stock_code)
+        cnt_fin_all = db.count_financials(stock_code)
+        all_ref_docs_search = db.list_reference_docs(crypto, include_content=True)
+        cnt_arch_all = db.count_qa_archive()
+
+        kw_tokens = [t.strip().lower() for t in ds_kw.split() if t.strip()]
+
+        def _filter_ref_docs(doc_type_filter: str = "전체") -> list[dict[str, Any]]:
+            matched: list[dict[str, Any]] = []
+            for rd in all_ref_docs_search:
+                if doc_type_filter != "전체" and rd.get("doc_type") != doc_type_filter:
+                    continue
+                blob = f"{rd.get('title', '')} {rd.get('doc_type', '')} {rd.get('filename', '')} {rd.get('content', '')}".lower()
+                if not kw_tokens or all(tok in blob for tok in kw_tokens):
+                    matched.append(rd)
+            return matched
+
+        def _filter_financials() -> list[dict[str, Any]]:
+            rows_f = db.get_financials(stock_code)
+            if not kw_tokens:
+                return rows_f
+            return [
+                r
+                for r in rows_f
+                if all(
+                    tok in f"{r.get('bsns_year', '')} {r.get('period_label', '')} {r.get('account_nm', '')} {r.get('amount_display', '')}".lower()
+                    for tok in kw_tokens
+                )
+            ]
+
+        def _render_uploaded_files_section(matched_list: list[dict[str, Any]], scope_prefix: str) -> None:
+            """파일 리스트(유형별 탭 · 10줄 표 · 열기/저장/수정 아이콘)를 렌더링합니다."""
+            st.markdown(f"**파일 리스트 ({len(matched_list)}건)**")
+            if not all_ref_docs_search:
+                st.caption("업로드된 자료가 없습니다. [5. 업로드] 탭에서 파일을 등록하세요.")
+                return
+
+            _s_extra_types = [
+                _normalize_doc_type(r.get("doc_type"))
+                for r in matched_list
+                if _normalize_doc_type(r.get("doc_type")) and _normalize_doc_type(r.get("doc_type")) not in UPLOAD_DOC_TYPES
+            ]
+            _s_ordered_types = list(UPLOAD_DOC_TYPES)
+            for _sety in _s_extra_types:
+                if _sety not in _s_ordered_types:
+                    _s_ordered_types.append(_sety)
+
+            def _render_search_uploaded_table(docs_subset: list[dict[str, Any]], tab_slug: str) -> None:
+                up_total = len(docs_subset)
+                if up_total == 0:
+                    st.info("조건에 일치하는 업로드 자료가 없습니다.")
+                    return
+
+                up_page_size = 10
+                up_total_pages = max(1, (up_total + up_page_size - 1) // up_page_size)
+                page_state_key = f"tab5_upload_list_page_{scope_prefix}_{tab_slug}"
+                up_cur_page = int(st.session_state.get(page_state_key, 1))
+                up_cur_page = max(1, min(up_total_pages, up_cur_page))
+                st.session_state[page_state_key] = up_cur_page
+                up_start = (up_cur_page - 1) * up_page_size
+                up_slice = docs_subset[up_start : up_start + up_page_size]
+
+                with st.container(border=True):
+                    _up_col_spec = [0.50, 0.92, 0.78, 0.98, 2.92, 0.50, 0.50, 0.50]
+                    th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
+                    th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+                    th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+                    th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
+                    th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
+                    th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                    th6.markdown("", unsafe_allow_html=True)
+                    th7.markdown("", unsafe_allow_html=True)
+                    th8.markdown("", unsafe_allow_html=True)
+                    for idx_u, rd in enumerate(up_slice):
+                        row_no_u = up_total - (up_start + idx_u)
+                        rd_rel = extract_document_release_date(
+                            rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
+                        )
+                        rd_date_disp = rd_rel or str(rd.get("uploaded_at", ""))[:10] or "-"
+                        rd_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
+                            rd.get("title", ""), rd.get("filename", "")
+                        )
+                        rd_type_clean = _normalize_doc_type(rd.get("doc_type"))
+                        rd_title_clean = str(rd.get("title") or "").strip()
+                        r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_up_col_spec, vertical_alignment="center")
+                        r1.markdown(
+                            f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_u}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        r2.markdown(
+                            f"<div style='text-align:center;font-size:0.86rem;color:#0F172A;white-space:nowrap;'>"
+                            f"{_html_mod.escape(rd_date_disp)}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        r3.markdown(
+                            f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#1B4F72;white-space:nowrap;'>"
+                            f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        r4.markdown(
+                            f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};word-break:keep-all;'>"
+                            f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        r5.markdown(
+                            f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        if r6.button(
+                            "",
+                            icon=":material/open_in_new:",
+                            help="원문 열기",
+                            key=f"tab5_open_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
+                            use_container_width=True,
+                        ):
+                            open_ref_doc_dialog(rd, highlight_kw=ds_kw)
+                        dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
+                        dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
+                        r7.download_button(
+                            "",
+                            data=dl_bytes,
+                            file_name=f"{dl_stem}.txt",
+                            mime="text/plain",
+                            icon=":material/download:",
+                            help="다운로드",
+                            key=f"tab5_dl_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
+                            use_container_width=True,
+                        )
+                        if r8.button(
+                            "",
+                            icon=":material/edit:",
+                            help="제목·분류 수정 / 삭제",
+                            key=f"tab5_edit_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
+                            use_container_width=True,
+                        ):
+                            open_ref_doc_edit_dialog(rd)
+
+                if up_total_pages > 1:
+                    up_p1, up_p2, up_p3 = st.columns([0.48, 3.64, 0.48], vertical_alignment="center")
+                    with up_p1:
+                        if st.button("<", key=f"tab5_up_prev_{scope_prefix}_{tab_slug}", disabled=(up_cur_page <= 1), use_container_width=True):
+                            st.session_state[page_state_key] = max(1, up_cur_page - 1)
+                            st.rerun()
+                    with up_p2:
+                        st.markdown(
+                            f"<div style='text-align:center;font-size:0.86rem;font-weight:600;color:#475569;'>"
+                            f"{up_cur_page} / {up_total_pages} 페이지 (표시 {up_start + 1}~{min(up_start + up_page_size, up_total)} / 총 {up_total}건)</div>",
+                            unsafe_allow_html=True,
+                        )
+                    with up_p3:
+                        if st.button(">", key=f"tab5_up_next_{scope_prefix}_{tab_slug}", disabled=(up_cur_page >= up_total_pages), use_container_width=True):
+                            st.session_state[page_state_key] = min(up_total_pages, up_cur_page + 1)
+                            st.rerun()
+
+            _s_buckets: list[tuple[str, str, list[dict[str, Any]]]] = [
+                ("all", f"전체 ({len(matched_list)})", matched_list)
+            ]
+            for _s_idx, _s_ty in enumerate(_s_ordered_types, start=1):
+                _s_sub = [r for r in matched_list if _normalize_doc_type(r.get("doc_type")) == _s_ty]
+                _s_buckets.append((f"st{_s_idx}", f"{_s_ty} ({len(_s_sub)})", _s_sub))
+
+            _s_tabs = st.tabs([lbl for _, lbl, _ in _s_buckets])
+            for _s_tab_obj, (_s_slug, _, _s_docs) in zip(_s_tabs, _s_buckets):
+                with _s_tab_obj:
+                    _render_search_uploaded_table(_s_docs, _s_slug)
+
+        # (1) 전체 통합 검색
+        if ds_scope == "전체 통합":
+            u_discs, u_disc_tot = db.search_disclosures(stock_code, keyword=ds_kw, page=1, page_size=10)
+            u_notes, u_note_tot = db.search_disclosure_notes(stock_code, keyword=ds_kw, page=1, page_size=10)
+            u_fins = _filter_financials()
+            u_docs = _filter_ref_docs("전체")
+
+            if ds_kw.strip():
+                st.info(
+                    f"'{ds_kw.strip()}' 통합 검색 결과 — "
+                    f"공시 {u_disc_tot}건 · 사업보고서 주석 {u_note_tot}섹션 · "
+                    f"재무 {len(u_fins)}항목 · 파일 리스트(코멘트 포함) {len(u_docs)}건"
+                )
+
+            with st.expander(
+                f"공시 (목록 {u_disc_tot}건 · 본문·주석 {u_note_tot}섹션 · 재무 {len(u_fins)}항목)",
+                expanded=bool(ds_kw.strip() and (u_disc_tot > 0 or u_note_tot > 0 or len(u_fins) > 0)),
+            ):
+                st.markdown(f"**공시 목록 ({u_disc_tot}건)**")
+                if not u_discs:
+                    st.caption("일치하는 공시가 없습니다.")
+                else:
+                    for d in u_discs:
+                        dt_raw = d["rcept_dt"]
+                        dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                        c_l, c_r = st.columns([3.4, 1.0], vertical_alignment="center")
+                        with c_l:
+                            st.markdown(f"**[{dt_f}] [{d['pblntf_ty']}] {d['report_nm']}**")
+                            if d.get("summary"):
+                                st.caption(d["summary"])
+                        with c_r:
+                            st.link_button("DART 원문", d["dart_url"], use_container_width=True)
+
+                st.divider()
+                st.markdown(f"**사업보고서 본문·주석 ({u_note_tot}섹션)**")
+                if not u_notes:
+                    st.caption("일치하는 사업보고서 본문·주석이 없습니다.")
+                else:
+                    for n in u_notes:
+                        dt_raw = n["rcept_dt"]
+                        dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                        st.markdown(f"**[{dt_f}] {n['report_nm']} — {n['section_title']}**")
+                        st.caption(_extract_keyword_snippet(n["content"], ds_kw, radius=200))
+
+                st.divider()
+                st.markdown(f"**재무제표 ({len(u_fins)}항목)**")
+                if not u_fins:
+                    st.caption("일치하는 재무 항목이 없습니다.")
+                else:
+                    fin_df_u = pd.DataFrame(u_fins)
+                    piv_u = fin_df_u.pivot_table(
+                        index="account_nm",
+                        columns="period_label",
+                        values="amount_display",
+                        aggfunc="first",
+                    ).fillna("-")
+                    order_accts = ["매출액", "영업이익", "영업이익률(%)", "당기순이익", "자산총계", "부채총계", "자본총계", "부채비율(%)"]
+                    existing_order = [a for a in order_accts if a in piv_u.index]
+                    piv_u = piv_u.reindex(existing_order + [a for a in piv_u.index if a not in existing_order])
+                    piv_u = piv_u[sorted(piv_u.columns, reverse=True)]
+                    piv_u.index.name = "계정과목"
+                    st.dataframe(piv_u, use_container_width=True)
+
+            st.divider()
+            _render_uploaded_files_section(u_docs, "allscope")
+
+        # (2) 공시 통합 검색 (공시 목록 · 사업보고서 본문·주석 · 재무제표 통합)
+        elif ds_scope == "공시":
+            disc_sub_t1, disc_sub_t2, disc_sub_t3 = st.tabs(
+                [
+                    f"공시 목록 ({cnt_disc_all:,}건)",
+                    f"사업보고서 본문·주석 ({cnt_notes_all}섹션)",
+                    f"재무제표 ({cnt_fin_all}행)",
+                ]
+            )
+
+            with disc_sub_t1:
+                ds_f1, ds_f2, ds_f3, ds_f4 = st.columns([1.2, 1.3, 1.1, 0.9])
+                with ds_f1:
+                    ds_ty = st.selectbox("공시 유형", ["전체"] + list(PBLNTF_TYPE_LABELS.values()), key="tab5s_ty")
+                with ds_f2:
+                    ds_period = st.selectbox("기간", ["전체 기간", "최근 1년", "최근 3년", "최근 5년", "최근 30일"], index=0, key="tab5s_period")
+                with ds_f3:
+                    ds_watch = st.checkbox("이슈 공시만 보기", value=False, key="tab5s_watch")
+                with ds_f4:
+                    ds_page = st.number_input("페이지 (30건/쪽)", min_value=1, value=1, step=1, key="tab5s_page")
+
+                ds_days_map = {"전체 기간": None, "최근 30일": 30, "최근 1년": 365, "최근 3년": 1095, "최근 5년": 1825}
+                ds_days = ds_days_map[ds_period]
+                ds_start = (datetime.now(KST) - timedelta(days=ds_days)).strftime("%Y%m%d") if ds_days is not None else ""
+                disc_rows_s, disc_tot_s = db.search_disclosures(
+                    stock_code,
+                    keyword=ds_kw,
+                    pblntf_ty=ds_ty,
+                    start_date=ds_start,
+                    only_watch=ds_watch,
+                    page=int(ds_page),
+                    page_size=MAX_PAGE_SIZE,
+                )
+                st.caption(f"공시 검색 결과: 총 {disc_tot_s}건 (현재 페이지 {len(disc_rows_s)}건 · 최대 {MAX_PAGE_SIZE}건 제한)")
+                if not disc_rows_s:
+                    st.info("조건에 일치하는 공시가 없습니다.")
+                else:
+                    for d in disc_rows_s:
+                        dt_raw = d["rcept_dt"]
+                        dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                        w_tag = f"[이슈·{d['watch_severity']}] " if d.get("is_issue_watch") else ""
+                        with st.expander(f"{w_tag}[{dt_f}] [{d['pblntf_ty']}] {d['report_nm']}", expanded=False):
+                            st.markdown(f"**제출인:** {d['flr_nm'] or company_name} · **접수번호:** `{d['rcept_no']}`")
+                            if d.get("watch_reason"):
+                                st.warning(f"이슈 감시 사유: {d['watch_reason']}")
+                            if d.get("summary"):
+                                st.info(f"AI 1줄 요약: {d['summary']}")
+                            st.link_button("DART 원문 보기", d["dart_url"], use_container_width=True)
+
+            with disc_sub_t2:
+                dn_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab5s_note_page")
+                note_rows_s, note_tot_s = db.search_disclosure_notes(
+                    stock_code,
+                    keyword=ds_kw,
+                    page=int(dn_page),
+                    page_size=MAX_PAGE_SIZE,
+                )
+                st.caption(f"사업보고서 본문·주석 검색 결과: 총 {note_tot_s}섹션 (현재 페이지 {len(note_rows_s)}섹션)")
+                if not note_rows_s:
+                    st.info("일치하는 사업보고서 본문·주석이 없습니다. 필요 시 [Open Dart 브리핑 · 예상 Q&A]에서 DART 동기화를 실행하세요.")
+                else:
+                    for n in note_rows_s:
+                        dt_raw = n["rcept_dt"]
+                        dt_f = f"{dt_raw[:4]}-{dt_raw[4:6]}-{dt_raw[6:8]}" if len(dt_raw) == 8 else dt_raw
+                        with st.expander(f"[{dt_f}] {n['report_nm']} — {n['section_title']}", expanded=False):
+                            if ds_kw.strip():
+                                st.info(_extract_keyword_snippet(n["content"], ds_kw, radius=240))
+                            render_comment_card(
+                                title=f"{n['report_nm']} | {n['section_title']}",
+                                subtitle=f"접수일 {dt_f}",
+                                body=n["content"][:4000],
+                                variant="basic",
+                                copy_label="주석 본문 복사",
+                                copy_key=f"ds_note_copy_{n['id']}",
+                            )
+
+            with disc_sub_t3:
+                fin_rows_s = _filter_financials()
+                if not fin_rows_s:
+                    st.info("조건에 일치하는 재무 데이터가 없습니다.")
+                else:
+                    fin_df_s = pd.DataFrame(fin_rows_s)
+                    piv_s = fin_df_s.pivot_table(
+                        index="account_nm",
+                        columns="period_label",
+                        values="amount_display",
+                        aggfunc="first",
+                    ).fillna("-")
+                    order_accts = ["매출액", "영업이익", "영업이익률(%)", "당기순이익", "자산총계", "부채총계", "자본총계", "부채비율(%)"]
+                    existing_order = [a for a in order_accts if a in piv_s.index]
+                    piv_s = piv_s.reindex(existing_order + [a for a in piv_s.index if a not in existing_order])
+                    piv_s = piv_s[sorted(piv_s.columns, reverse=True)]
+                    piv_s.index.name = "계정과목"
+                    st.dataframe(piv_s, use_container_width=True)
+
+        # (5) 업로드 자료 검색 (유형별 탭 + 업로드된 파일 리스트 표 · 열기/수정 팝업 · 다운로드 아이콘 · 정보 수정)
+        elif ds_scope == "업로드 자료":
+            _render_uploaded_files_section(_filter_ref_docs("전체"), "refscope")
+
+        # (6) 통합 코멘트 검색 및 관리 (코멘트·외부대응리스트·아카이브 통합)
+        elif ds_scope == "코멘트":
+            fc1, fc2, fc3 = st.columns(3)
+            with fc1:
+                f_tag = st.selectbox("이슈 태그", ["전체"] + ISSUE_TAGS, key="tab2_f_tag")
+            with fc2:
+                f_status = st.selectbox(
+                    "상태 필터",
+                    ["전체", "팀 공식 확정만", "자주 쓰는 답변(고정)"],
+                    key="tab2_f_status",
+                )
+            with fc3:
+                f_tone = st.selectbox("기사 성향", ["전체"] + TONE_OPTIONS, key="tab2_f_tone")
+
+            fc4, fc5, fc6 = st.columns(3)
+            with fc4:
+                use_date_filter = st.checkbox("기간 필터 적용", value=False, key="tab2_use_dt")
+            with fc5:
+                f_sort = st.selectbox("정렬", ["최신순", "조회순"], key="tab2_sort")
+            with fc6:
+                arch_page = st.number_input("페이지 (최대 30건/쪽)", min_value=1, value=1, step=1, key="tab2_page")
+
+            f_start_str = ""
+            f_end_str = ""
+            if use_date_filter:
+                dc1, dc2 = st.columns(2)
+                with dc1:
+                    dt_start = st.date_input("시작일", value=date.today() - timedelta(days=90), key="tab2_dt_start")
+                    f_start_str = dt_start.strftime("%Y-%m-%d")
+                with dc2:
+                    dt_end = st.date_input("종료일", value=date.today(), key="tab2_dt_end")
+                    f_end_str = dt_end.strftime("%Y-%m-%d")
+
+            arch_items, arch_total = db.list_qa_archive_decrypted(
+                crypto,
+                issue_tag=f_tag,
+                status_filter=f_status,
+                tone=f_tone,
+                start_date=f_start_str,
+                end_date=f_end_str,
+                keyword=ds_kw,
+                sort_by=f_sort,
+                page=int(arch_page),
+                page_size=MAX_PAGE_SIZE,
+            )
+
+            st.caption(f"검색 결과: 총 {arch_total}건 (현재 페이지 {len(arch_items)}건 표시 · 최대 {MAX_PAGE_SIZE}건 제한)")
+
+            if not arch_items:
+                st.info("조건에 일치하는 저장된 답변이 없습니다.")
+            else:
+                for item in arch_items:
+                    aid = item["id"]
+                    badges: list[str] = []
+                    if item["is_pinned"]:
+                        badges.append("[고정]")
+                    badges.append("[공식 확정]" if item["status"] == "팀 공식 확정" else "[초안]")
+                    header_text = (
+                        f"{' '.join(badges)} [{item['issue_tag']}] "
+                        f"{item['query'][:48]}{'...' if len(item['query']) > 48 else ''} "
+                        f"— {item['updated_at'][:10]} (조회 {item['view_count']})"
+                    )
+
+                    with st.expander(header_text, expanded=False):
+                        st.markdown(
+                            f"**질의 원문:** {item['query']}\n\n"
+                            f"**분류:** `{item['issue_tag']}` · `{item['tone']}` · `{item['status']}` · "
+                            f"최종 수정 `{item['updated_at']}` · 조회 `{item['view_count']}회`"
+                        )
+                        if item["memo"]:
+                            st.info(f"메모: {item['memo']}")
+
+                        render_comment_card(
+                            title="1. 기본형 코멘트",
+                            subtitle=item["status"],
+                            body=item["basic_comment"],
+                            variant="basic",
+                            copy_label="기본형 복사",
+                            copy_key=f"arch_basic_{aid}",
+                        )
+                        if item["short_comment"]:
+                            render_comment_card(
+                                title="2. 축약형 (단신·인용용)",
+                                subtitle="1~2문장",
+                                body=item["short_comment"],
+                                variant="short",
+                                copy_label="축약형 복사",
+                                copy_key=f"arch_short_{aid}",
+                            )
+                        if item["risk_comment"]:
+                            render_comment_card(
+                                title="3. 리스크 방어형",
+                                subtitle="비판·우려 대응",
+                                body=item["risk_comment"],
+                                variant="risk",
+                                copy_label="방어형 복사",
+                                copy_key=f"arch_risk_{aid}",
+                            )
+                        if item["checkpoints"]:
+                            st.markdown("**4. 리스크 관리 체크포인트**")
+                            st.markdown(item["checkpoints"])
+                        if item["citations"]:
+                            st.markdown("**5. 인용 근거 및 출처**")
+                            st.markdown(item["citations"])
+                        if item["followup_qa"]:
+                            st.markdown("**예상 후속 질문 Q&A**")
+                            st.text(item["followup_qa"])
+
+                        act1, act2, act3 = st.columns(3)
+                        with act1:
+                            pin_lbl = "고정 해제" if item["is_pinned"] else "상단 고정"
+                            if st.button(pin_lbl, key=f"arch_pin_{aid}", use_container_width=True):
+                                db.toggle_archive_pin(aid)
+                                sync_vault_after_mutation(f"toggle pin #{aid}")
+                                st.rerun()
+                        with act2:
+                            next_status = "검토 초안" if item["status"] == "팀 공식 확정" else "팀 공식 확정"
+                            st_lbl = "초안 전환" if item["status"] == "팀 공식 확정" else "공식 확정 전환"
+                            if st.button(st_lbl, key=f"arch_status_{aid}", use_container_width=True):
+                                db.set_archive_status(aid, next_status)
+                                sync_vault_after_mutation(f"set status #{aid}")
+                                st.rerun()
+                        with act3:
+                            if st.button("활용 기록 (+1)", key=f"arch_view_{aid}", use_container_width=True):
+                                db.increment_archive_view(aid)
+                                invalidate_session_archive_cache()
+                                st.rerun()
+
+                        edit_open = st.checkbox("이 답변 내용 직접 수정", key=f"arch_edit_chk_{aid}")
+                        if edit_open:
+                            with st.form(f"arch_edit_form_{aid}"):
+                                e_query = st.text_area("질의 원문", value=item["query"], height="content")
+                                ec1, ec2, ec3 = st.columns(3)
+                                with ec1:
+                                    e_tag = st.selectbox(
+                                        "이슈 태그",
+                                        ISSUE_TAGS,
+                                        index=ISSUE_TAGS.index(item["issue_tag"]) if item["issue_tag"] in ISSUE_TAGS else 0,
+                                    )
+                                with ec2:
+                                    e_tone = st.selectbox(
+                                        "기사 성향",
+                                        TONE_OPTIONS,
+                                        index=TONE_OPTIONS.index(item["tone"]) if item["tone"] in TONE_OPTIONS else 0,
+                                    )
+                                with ec3:
+                                    e_status = st.selectbox(
+                                        "상태",
+                                        ARCHIVE_STATUSES,
+                                        index=ARCHIVE_STATUSES.index(item["status"]) if item["status"] in ARCHIVE_STATUSES else 0,
+                                    )
+                                e_basic = st.text_area("1. 기본형", value=item["basic_comment"], height="content")
+                                e_short = st.text_area("2. 축약형", value=item["short_comment"], height="content")
+                                e_risk = st.text_area("3. 리스크 방어형", value=item["risk_comment"], height="content")
+                                e_check = st.text_area("4. 체크포인트", value=item["checkpoints"], height="content")
+                                e_cite = st.text_area("5. 인용 근거", value=item["citations"], height="content")
+                                e_fq = st.text_area("예상 후속 Q&A", value=item["followup_qa"], height="content")
+                                e_memo = st.text_input("메모", value=item["memo"])
+                                e_pin = st.checkbox("상단 고정", value=item["is_pinned"])
+                                e_save = st.form_submit_button("변경사항 암호화 저장", type="primary", use_container_width=True)
+
+                            if e_save:
+                                db.update_qa_archive(
+                                    aid,
+                                    crypto,
+                                    query=e_query.strip(),
+                                    issue_tag=e_tag,
+                                    tone=e_tone,
+                                    status=e_status,
+                                    basic_comment=e_basic.strip(),
+                                    short_comment=e_short.strip(),
+                                    risk_comment=e_risk.strip(),
+                                    checkpoints=e_check.strip(),
+                                    citations=e_cite.strip(),
+                                    followup_qa=e_fq.strip(),
+                                    memo=e_memo.strip(),
+                                    is_pinned=e_pin,
+                                )
+                                _upsert_comment_ref_doc(
+                                    aid,
+                                    query_text=e_query.strip(),
+                                    issue_tag=e_tag,
+                                    tone=e_tone,
+                                    basic_comment=e_basic.strip(),
+                                    short_comment=e_short.strip(),
+                                    risk_comment=e_risk.strip(),
+                                    checkpoints=e_check.strip(),
+                                    citations=e_cite.strip(),
+                                    created_date=str(item.get("created_at") or "")[:10] or today_kst_iso,
+                                    author_role=current_role,
+                                )
+                                sync_vault_after_mutation(f"update comment #{aid}")
+                                st.success("수정 내용이 암호화 저장되었습니다.")
+                                st.rerun()
+
+                        del_confirm = st.checkbox("삭제 확인 (체크 후 아래 삭제 버튼 활성화)", key=f"arch_del_chk_{aid}")
+                        if del_confirm:
+                            if st.button("코멘트 영구 삭제 실행", key=f"arch_del_btn_{aid}", use_container_width=True):
+                                _delete_comment_everywhere(aid)
+                                db.log_audit(
+                                    event_type="ARCHIVE_DELETED",
+                                    actor_role=current_role,
+                                    success=True,
+                                    detail=f"코멘트 #{aid} 삭제 (태그: {item['issue_tag']}, 상태: {item['status']})",
+                                )
+                                sync_vault_after_mutation(f"delete comment #{aid}")
+                                st.warning(f"코멘트 #{aid}가 삭제되었습니다.")
+                                st.rerun()
+
+
+# ======================================================================
+# [탭 5] 업로드 (데이터 업로드 · 코멘트 등록 · 기사 스터디)
+# ======================================================================
+with tab_db:
+    tab5_upload_mode = st.radio(
+        "업로드 메뉴",
+        ["데이터 업로드", "코멘트 등록", "기사 스터디"],
+        horizontal=True,
+        key="tab5_upload_mode",
+        label_visibility="collapsed",
+    )
+
+    # ------------------------------------------------------------------
+    # 6-1) 데이터 업로드 (업로드 시 자동 이슈 브리핑 & 예상 Q&A 작동)
+    # ------------------------------------------------------------------
+    if tab5_upload_mode == "데이터 업로드":
+        upload_doc_types = UPLOAD_DOC_TYPES
+
+        _up_ver = int(st.session_state.get("tab6_upload_form_ver", 0))
+        _du_up_nonce = int(st.session_state.get("tab5_du_up_nonce", 0))
+        _du_rep_nonce = int(st.session_state.get("tab5_du_rep_nonce", 0))
+        _du_staged = list(st.session_state.get("tab5_du_staged_files") or [])
+
+        with st.container(border=True):
+            du_c1, du_c2 = st.columns([2, 1])
+            with du_c1:
+                du_title = st.text_input(
+                    "제목",
+                    placeholder="제목",
+                    key=f"tab6_du_title_{_up_ver}",
+                    label_visibility="collapsed",
+                )
+            with du_c2:
+                du_type = st.selectbox(
+                    "유형",
+                    upload_doc_types,
+                    key=f"tab6_du_type_{_up_ver}",
+                    label_visibility="collapsed",
+                )
+
+            if _du_staged:
+                with st.container(key="tab5_du_file_bar"):
+                    duf_up, duf_name, duf_chg, duf_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
+                    with duf_up:
+                        with st.container(key="tab5_du_file_btn"):
+                            du_uploaded = st.file_uploader(
+                                "파일",
+                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                                accept_multiple_files=True,
+                                key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
+                                label_visibility="collapsed",
+                            )
+                    with duf_name:
+                        if len(_du_staged) == 1:
+                            _sz_kb = max(1, len(_du_staged[0]["data"]) // 1024)
+                            _du_disp = (
+                                f"{_html_mod.escape(_du_staged[0]['name'])}"
+                                f" <span class='otr-fb-len'>({_sz_kb:,}KB)</span>"
+                            )
+                        else:
+                            _du_disp = (
+                                f"{_html_mod.escape(_du_staged[0]['name'])} 외 {len(_du_staged) - 1}건"
+                                f" <span class='otr-fb-len'>(총 {len(_du_staged)}개 파일)</span>"
+                            )
+                        st.markdown(
+                            f'<div class="otr-fb-filename"><span>{_du_disp}</span></div>',
+                            unsafe_allow_html=True,
+                        )
+                    with duf_chg:
+                        with st.container(key="tab5_du_change_btn"):
+                            du_replaced = st.file_uploader(
+                                "변경",
+                                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                                accept_multiple_files=True,
+                                key=f"tab6_du_replace_{_up_ver}_{_du_rep_nonce}",
+                                label_visibility="collapsed",
+                            )
+                    with duf_del:
+                        if st.button("삭제", key=f"tab5_du_del_all_{_up_ver}", use_container_width=True):
+                            st.session_state["tab5_du_staged_files"] = []
+                            st.rerun()
+            else:
+                du_replaced = None
+                with st.container(key="tab5_du_dropzone_full"):
+                    du_uploaded = st.file_uploader(
+                        "파일",
+                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                        accept_multiple_files=True,
+                        key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
+                        label_visibility="collapsed",
+                    )
+
+            if du_uploaded:
+                _cur_du = list(st.session_state.get("tab5_du_staged_files") or [])
+                for _df in list(du_uploaded):
+                    _raw_b = _df.getvalue()
+                    _eidx = next((idx for idx, it in enumerate(_cur_du) if it.get("name") == _df.name), None)
+                    _entry = {"name": _df.name, "data": _raw_b}
+                    if _eidx is not None:
+                        _cur_du[_eidx] = _entry
+                    else:
+                        _cur_du.append(_entry)
+                st.session_state["tab5_du_staged_files"] = _cur_du
+                st.session_state["tab5_du_up_nonce"] = _du_up_nonce + 1
+                st.rerun()
+
+            if du_replaced:
+                st.session_state["tab5_du_staged_files"] = [
+                    {"name": _df.name, "data": _df.getvalue()} for _df in list(du_replaced)
+                ]
+                st.session_state["tab5_du_rep_nonce"] = _du_rep_nonce + 1
+                st.rerun()
+
+            du_pasted = st.text_area(
+                "내용",
+                placeholder="내용",
+                height="content",
+                key=f"tab6_du_pasted_{_up_ver}",
+                label_visibility="collapsed",
+            )
+            du_auto_brief = st.checkbox(
+                "예상 Q&A 작성",
+                value=False,
+                disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                key=f"tab6_du_auto_brief_{_up_ver}",
+            )
+            du_btn_slot = st.empty()
+            du_submit = du_btn_slot.button(
+                "실행 및 저장",
+                type="primary",
+                use_container_width=True,
+                key=f"tab6_du_submit_{_up_ver}",
+            )
+
+        if du_submit:
+            class _StagedFileAdapter:
+                def __init__(self, name: str, raw: bytes) -> None:
+                    self.name = name
+                    self._raw = raw
+
+                def getvalue(self) -> bytes:
+                    return self._raw
+
+            uploaded_list = [_StagedFileAdapter(it["name"], it["data"]) for it in _du_staged]
+            if not uploaded_list and not du_pasted.strip():
+                st.error("파일을 선택하거나 텍스트를 직접 입력하세요.")
+            else:
+                _up_prog_seq = [0]
+
+                def _set_upload_progress(pct: int) -> None:
+                    _up_prog_seq[0] += 1
+                    clamped = max(0, min(100, int(pct)))
+                    du_btn_slot.button(
+                        f"실행중...({clamped}%)",
+                        type="primary",
+                        use_container_width=True,
+                        disabled=True,
+                        key=f"tab6_du_busy_{_up_ver}_{_up_prog_seq[0]}_{clamped}",
+                    )
+
+                try:
+                    _set_upload_progress(0)
+                    existing_refs = db.list_reference_docs(crypto, include_content=False)
+                    existing_sigs = {
+                        (str(r.get("filename", "")), int(r.get("char_count", 0))) for r in existing_refs
+                    }
+
+                    # 다중 파일 일괄 업로드 처리 (비용 $0 · 한 번에 암호화 DB 및 비공개 볼트 동기화)
+                    if len(uploaded_list) > 1:
+                        saved_cnt = 0
+                        skipped_cnt = 0
+                        failed_msgs: list[str] = []
+                        total_files = len(uploaded_list)
+                        for idx_uf, uf in enumerate(uploaded_list, start=1):
+                            try:
+                                extracted_i = extract_text_from_bytes(uf.name, uf.getvalue())
+                                if (uf.name, len(extracted_i)) in existing_sigs:
+                                    skipped_cnt += 1
+                                else:
+                                    clean_stem = Path(uf.name).stem
+                                    title_i = f"{du_title.strip()} - {clean_stem}" if du_title.strip() else clean_stem
+                                    if du_type == "코멘트":
+                                        new_cid = db.add_qa_archive(
+                                            crypto,
+                                            query=title_i,
+                                            issue_tag="기타",
+                                            tone="중립",
+                                            status="팀 공식 확정",
+                                            basic_comment=extracted_i,
+                                            short_comment="",
+                                            risk_comment="",
+                                            checkpoints="",
+                                            citations=f"- 업로드 파일: {uf.name}",
+                                            followup_qa="",
+                                            memo="데이터 업로드(코멘트)로 등록",
+                                            author_role=current_role,
+                                        )
+                                        db.add_reference_doc(
+                                            crypto,
+                                            title=title_i,
+                                            doc_type="코멘트",
+                                            filename=f"comment_archive_{new_cid}.txt",
+                                            content=extracted_i,
+                                            uploaded_by=current_role,
+                                        )
+                                    else:
+                                        db.add_reference_doc(
+                                            crypto,
+                                            title=title_i,
+                                            doc_type=du_type,
+                                            filename=uf.name,
+                                            content=extracted_i,
+                                            uploaded_by=current_role,
+                                        )
+                                    existing_sigs.add((uf.name, len(extracted_i)))
+                                    saved_cnt += 1
+                            except Exception as item_exc:
+                                failed_msgs.append(f"{uf.name}: {item_exc}")
+                            _set_upload_progress(10 + int(75 * idx_uf / total_files))
+
+                        _set_upload_progress(90)
+                        if saved_cnt > 0:
+                            sync_vault_after_mutation(f"bulk upload {saved_cnt} ref_docs")
+                        _set_upload_progress(100)
+                        msg_parts = [f"총 {saved_cnt}건 암호화 DB 구축 완료"]
+                        if skipped_cnt:
+                            msg_parts.append(f"중복 건너뜀 {skipped_cnt}건")
+                        if failed_msgs:
+                            msg_parts.append(f"실패 {len(failed_msgs)}건")
+                        st.session_state["last_bulk_upload_notice"] = (
+                            " · ".join(msg_parts) + " (다중 일괄 업로드 시 API 비용 절감을 위해 DB 저장만 수행했습니다.)"
+                        )
+                        if failed_msgs:
+                            st.session_state["last_bulk_upload_errors"] = failed_msgs
+                        else:
+                            st.session_state.pop("last_bulk_upload_errors", None)
+                        st.session_state["tab5_du_staged_files"] = []
+                        st.session_state["tab6_upload_form_ver"] = _up_ver + 1
+                        st.rerun()
+                    else:
+                        _set_upload_progress(20)
+                        if len(uploaded_list) == 1:
+                            uf0 = uploaded_list[0]
+                            extracted = extract_text_from_bytes(uf0.name, uf0.getvalue())
+                            fname = uf0.name
+                            default_title = Path(uf0.name).stem
+                        else:
+                            extracted = du_pasted.strip()
+                            fname = "direct_input.txt"
+                            default_title = fname
+
+                        final_title = du_title.strip() or default_title
+                        _set_upload_progress(45)
+                        if du_type == "코멘트":
+                            new_cid = db.add_qa_archive(
+                                crypto,
+                                query=final_title,
+                                issue_tag="기타",
+                                tone="중립",
+                                status="팀 공식 확정",
+                                basic_comment=extracted,
+                                short_comment="",
+                                risk_comment="",
+                                checkpoints="",
+                                citations=f"- 업로드 파일: {fname}",
+                                followup_qa="",
+                                memo="데이터 업로드(코멘트)로 등록",
+                                author_role=current_role,
+                            )
+                            doc_id = db.add_reference_doc(
+                                crypto,
+                                title=final_title,
+                                doc_type="코멘트",
+                                filename=f"comment_archive_{new_cid}.txt",
+                                content=extracted,
+                                uploaded_by=current_role,
+                            )
+                        else:
+                            doc_id = db.add_reference_doc(
+                                crypto,
+                                title=final_title,
+                                doc_type=du_type,
+                                filename=fname,
+                                content=extracted,
+                                uploaded_by=current_role,
+                            )
+                        _set_upload_progress(60)
+                        sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
+
+                        notice_msg = f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료."
+                        if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
+                            _set_upload_progress(75)
+                            _, br_meta = run_briefing_for_item(
+                                item_key=f"upload:{doc_id}",
+                                report_nm=f"[업로드 자료] {final_title}",
+                                rcept_dt=today_kst_yyyymmdd,
+                                pblntf_ty=du_type,
+                                watch_reason="신규 업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 분석 및 4대 매체 타사 유사 이슈 비교",
+                                dart_url="",
+                                excerpt_text=extracted[:7500],
+                            )
+                            st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
+                            notice_msg += (
+                                f" 네이버뉴스 {br_meta.get('naver_count', 0)}건 · "
+                                f"4대 매체 {br_meta.get('peer_count', 0)}건 대조 · "
+                                f"예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
+                            )
+                        _set_upload_progress(100)
+                        st.session_state["last_bulk_upload_notice"] = notice_msg
+                        st.session_state["tab5_du_staged_files"] = []
+                        st.session_state["tab6_upload_form_ver"] = _up_ver + 1
+                        st.rerun()
+                except BudgetHardCapError as exc:
+                    st.error(str(exc))
+                except Exception as exc:
+                    st.error(f"데이터 업로드 처리 실패: {exc}")
+
+        bulk_notice = st.session_state.pop("last_bulk_upload_notice", "")
+        if bulk_notice:
+            st.success(bulk_notice)
+        bulk_errs = st.session_state.pop("last_bulk_upload_errors", None)
+        if bulk_errs:
+            st.warning("일부 파일 추출 실패:\n" + "\n".join(f"- {e}" for e in bulk_errs))
+
+        last_up_key = st.session_state.get("last_upload_briefing_key")
+        if last_up_key:
+            last_up_brief = db.get_disclosure_briefing(crypto, last_up_key)
+            if last_up_brief:
+                with st.expander(f"방금 분석한 업로드 자료 브리핑 · 예상 Q&A: {last_up_brief.get('report_nm', '')}", expanded=True):
+                    render_briefing_block(last_up_brief, source_url="", key_prefix=f"latest_up_{last_up_key}")
+
+    # ------------------------------------------------------------------
+    # 6-2) 코멘트 등록 (통합 코멘트 DB · 외부 대응 리스트 · 파일 리스트 동시 반영)
+    # ------------------------------------------------------------------
+    elif tab5_upload_mode == "코멘트 등록":
+        with st.form("manual_qa_create_form", clear_on_submit=True):
+            m_query = st.text_area(
+                "질의",
+                placeholder="질의",
+                height="content",
+                label_visibility="collapsed",
+            )
+            mc1, mc2, mc3 = st.columns(3)
+            with mc1:
+                m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag", label_visibility="collapsed")
+            with mc2:
+                _m_tone_idx = TONE_OPTIONS.index("부정") if "부정" in TONE_OPTIONS else 0
+                m_tone = st.selectbox(
+                    "기사 성향",
+                    TONE_OPTIONS,
+                    index=_m_tone_idx,
+                    key="m_tone",
+                    label_visibility="collapsed",
+                )
+            with mc3:
+                _m_status_idx = ARCHIVE_STATUSES.index("팀 공식 확정") if "팀 공식 확정" in ARCHIVE_STATUSES else 0
+                m_status = st.selectbox(
+                    "상태",
+                    ARCHIVE_STATUSES,
+                    index=_m_status_idx,
+                    key="m_status",
+                    label_visibility="collapsed",
+                )
+            m_basic = st.text_area("기본형 *", height="content")
+            m_short = st.text_area("축약형 (단신·인용용)", height="content")
+            m_risk = st.text_area("리스크 방어형", height="content")
+            m_check = st.text_area("리스크 관리 체크포인트", height="content")
+            m_cite = st.text_area("인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
+            m_memo = st.text_input("내부 메모")
+            m_pin = st.checkbox("상단 고정(Pin)", value=False)
+            m_submit = st.form_submit_button("코멘트 등록", type="primary", use_container_width=True)
+
+        if m_submit:
+            if not m_query.strip() or not m_basic.strip():
+                st.error("질의와 기본형은 필수 입력 항목입니다.")
+            else:
+                aid = db.add_qa_archive(
+                    crypto,
+                    query=m_query.strip(),
+                    issue_tag=m_tag,
+                    tone=m_tone,
+                    status=m_status,
+                    basic_comment=m_basic.strip(),
+                    short_comment=m_short.strip(),
+                    risk_comment=m_risk.strip(),
+                    checkpoints=m_check.strip(),
+                    citations=m_cite.strip(),
+                    followup_qa="",
+                    memo=m_memo.strip(),
+                    is_pinned=m_pin,
+                    author_role=current_role,
+                )
+                _upsert_comment_ref_doc(
+                    aid,
+                    query_text=m_query.strip(),
+                    issue_tag=m_tag,
+                    tone=m_tone,
+                    basic_comment=m_basic.strip(),
+                    short_comment=m_short.strip(),
+                    risk_comment=m_risk.strip(),
+                    checkpoints=m_check.strip(),
+                    citations=m_cite.strip(),
+                    created_date=today_kst_iso,
+                    author_role=current_role,
+                )
+                sync_vault_after_mutation(f"manual add comment #{aid}")
+                st.success(f"코멘트(#{aid})가 통합 DB(외부 대응 리스트 · 파일 리스트)에 등록되었습니다.")
+                st.rerun()
+
     # ------------------------------------------------------------------
     # 6-4) 기사 스터디 (4대 매체 수집·스터디 요약·수동 추가)
     # ------------------------------------------------------------------
-    with sub6_media:
+    elif tab5_upload_mode == "기사 스터디":
         media_articles = db.list_media_articles(stock_code, limit=MAX_PAGE_SIZE)
         media_study_summary = db.get_media_study_summary(crypto)
         st.caption(

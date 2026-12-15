@@ -39,7 +39,7 @@ def main() -> None:
         assert len(at.tabs) == 0, "오입력 후에도 탭이 노출되어서는 안 됨"
         assert len(at.error) >= 1, f"오입력 경고 메시지가 표시되어야 함 (errors={at.error})"
 
-        # 3) 팀원 비밀번호 로그인 성공 → 9개 메인 업무 탭 + 탭 6 내부 4개 서브탭 정상 렌더링
+        # 3) 팀원 비밀번호 로그인 성공 → 8개 메인 업무 탭 + 검색/업로드 라디오 메뉴 정상 렌더링
         at.text_input[0].input("team-pass-123")
         at.button[0].click().run()
         assert not at.exception, f"로그인 후 예외 발생: {at.exception}"
@@ -49,19 +49,21 @@ def main() -> None:
             "2. 팩트체크",
             "3. 기사작성",
             "4. 데이터 검색",
-            "5. 업로드 및 Q&A",
+            "5. 업로드",
             "6. KGC",
             "7. 업계",
             "8. 메모",
         ]
-        expected_sub6 = [
-            "데이터 업로드",
-            "코멘트 등록",
-            "Open Dart 브리핑 · 예상 Q&A",
-            "기사 스터디",
-        ]
-        for lbl in expected_main + expected_sub6:
+        for lbl in expected_main:
             assert lbl in tab_labels, f"필수 탭 누락: {lbl} (실제: {tab_labels})"
+
+        scope_radios = [r for r in at.radio if r.key == "tab5_db_scope"]
+        assert len(scope_radios) == 1, "데이터 검색 라디오 메뉴가 있어야 함"
+        assert "Open Dart 브리핑 · 예상 Q&A" in scope_radios[0].options, "Open Dart 브리핑 · 예상 Q&A가 데이터 검색에 있어야 함"
+
+        upload_radios = [r for r in at.radio if r.key == "tab5_upload_mode"]
+        assert len(upload_radios) == 1, "업로드 탭 라디오 메뉴가 있어야 함"
+        assert list(upload_radios[0].options) == ["데이터 업로드", "코멘트 등록", "기사 스터디"]
 
         # 4) 상단 [관리자] 버튼 클릭 시 관리자 설정 패널로 정상 전환
         admin_btns = [b for b in at.button if b.key == "otr_header_admin_toggle"]

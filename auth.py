@@ -244,6 +244,11 @@ def require_auth(db: OTRDatabase, secrets: RuntimeSecrets) -> str:
             st.stop()
 
         with st.form("otr_login_form", clear_on_submit=True):
+            st.markdown(
+                '<div style="text-align:center; font-size:1.7rem; font-weight:800; color:#0F172A; '
+                'letter-spacing:-0.02em; margin:4px 0 14px 0;">OTR</div>',
+                unsafe_allow_html=True,
+            )
             pwd = st.text_input(
                 "접속 비밀번호 (팀원 또는 관리자)",
                 type="password",

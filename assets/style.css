@@ -447,6 +447,17 @@ a.otr-top-billing-btn:hover {
     pointer-events: none !important;
 }
 
+/* 보도자료 첨부파일 목록 (변경·수정·삭제) 소형 버튼 정렬 */
+.st-key-pr_attached_list button {
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 0.45rem !important;
+    font-size: 0.8rem !important;
+    font-weight: 400 !important;
+    border-radius: 6px !important;
+    white-space: nowrap !important;
+}
+
 /* 모든 실행·작성 버튼 진행률 표시 (실행중...(0%) / 작성중...(0%)) */
 .otr-busy-btn {
     width: 100%;

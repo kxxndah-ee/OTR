@@ -457,6 +457,83 @@ a.otr-top-billing-btn:hover {
     pointer-events: none !important;
 }
 
+/* 2번(기사작성)·3번(밀어내기) 탭 전체 영역 드래그 앤 드롭 파일 업로드 바 (미첨부 상태) */
+:is(.st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full) [data-testid="stFileUploader"] {
+    margin: 4px 0 12px 0 !important;
+    padding: 0 !important;
+}
+
+:is(.st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full) [data-testid="stFileUploader"] > :not([data-testid="stFileUploaderDropzone"]) {
+    display: none !important;
+}
+
+:is(.st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full) [data-testid="stFileUploaderDropzone"] {
+    position: relative !important;
+    width: 100% !important;
+    min-height: 54px !important;
+    height: 54px !important;
+    margin: 0 !important;
+    padding: 8px 12px !important;
+    border: 1.5px dashed #CBD5E1 !important;
+    border-radius: 10px !important;
+    background: #FFFFFF !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 12px !important;
+    overflow: hidden !important;
+    cursor: pointer !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+    transition: border-color 0.15s ease, background-color 0.15s ease !important;
+}
+
+:is(.st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full) [data-testid="stFileUploaderDropzone"]:hover {
+    border-color: #1B4F72 !important;
+    background: #F8FAFC !important;
+}
+
+:is(.st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full) [data-testid="stFileUploaderDropzone"] > :not([data-testid="stFileUploaderDropzoneInput"]) {
+    display: none !important;
+}
+
+:is(.st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full) [data-testid="stFileUploaderDropzone"]::before {
+    content: "파일";
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 36px !important;
+    min-width: 72px !important;
+    padding: 0 14px !important;
+    border-radius: 8px !important;
+    border: 1px solid #CBD5E1 !important;
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    font-size: 0.86rem !important;
+    font-weight: 400 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    pointer-events: none !important;
+    transition: border-color 0.15s ease !important;
+}
+
+:is(.st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full) [data-testid="stFileUploaderDropzone"]:hover::before {
+    border-color: #1B4F72 !important;
+}
+
+:is(.st-key-tab2_dropzone_full, .st-key-tab3_dropzone_full) [data-testid="stFileUploaderDropzone"]::after {
+    content: "파일을 여기에 끌어다 놓거나 클릭해 선택하세요";
+    font-size: 0.88rem !important;
+    font-weight: 400 !important;
+    color: #64748B !important;
+    line-height: 1.25 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    pointer-events: none !important;
+}
+
 /* 2번(보도자료)·3번(밀어내기) 탭 통합 파일 바 ([파일] | 업로드 파일명 | [변경] [삭제]) */
 :is(.st-key-tab2_draft_file_bar, .st-key-tab3_ref_file_bar) {
     border: 1px solid #CBD5E1 !important;

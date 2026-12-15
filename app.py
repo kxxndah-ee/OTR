@@ -2821,8 +2821,8 @@ with tab_press:
     _pr_rep_nonce = int(st.session_state.get("pr_replace_nonce", 0))
     _pr_attached_list = list(st.session_state.get("pr_attached_files") or [])
 
-    with st.container(key="tab2_draft_file_bar"):
-        if _pr_attached_list:
+    if _pr_attached_list:
+        with st.container(key="tab2_draft_file_bar"):
             fb_up, fb_name, fb_chg, fb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
             with fb_up:
                 with st.container(key="tab2_file_btn"):
@@ -2856,18 +2856,16 @@ with tab_press:
                 if st.button("삭제", key="pr_af_del_all", use_container_width=True):
                     st.session_state["pr_attached_files"] = []
                     st.rerun()
-        else:
-            pr_replace_files = None
-            fb_up, _fb_empty = st.columns([0.68, 4.98], vertical_alignment="center")
-            with fb_up:
-                with st.container(key="tab2_file_btn"):
-                    pr_draft_files = st.file_uploader(
-                        "파일",
-                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                        accept_multiple_files=True,
-                        key=f"pr_draft_files_{_pr_up_nonce}",
-                        label_visibility="collapsed",
-                    )
+    else:
+        pr_replace_files = None
+        with st.container(key="tab2_dropzone_full"):
+            pr_draft_files = st.file_uploader(
+                "파일",
+                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                accept_multiple_files=True,
+                key=f"pr_draft_files_{_pr_up_nonce}",
+                label_visibility="collapsed",
+            )
 
     if pr_draft_files:
         _cur_attached = list(st.session_state.get("pr_attached_files") or [])
@@ -3340,8 +3338,8 @@ with tab_pushback:
     _pb_rep_nonce = int(st.session_state.get("pb_ref_replace_nonce", 0))
     _pb_ref_list = list(st.session_state.get("pb_ref_files") or [])
 
-    with st.container(key="tab3_ref_file_bar"):
-        if _pb_ref_list:
+    if _pb_ref_list:
+        with st.container(key="tab3_ref_file_bar"):
             pfb_up, pfb_name, pfb_chg, pfb_del = st.columns([0.68, 3.62, 0.68, 0.68], vertical_alignment="center")
             with pfb_up:
                 with st.container(key="tab3_ref_file_btn"):
@@ -3375,18 +3373,16 @@ with tab_pushback:
                 if st.button("삭제", key="pb_rf_del_all", use_container_width=True):
                     st.session_state["pb_ref_files"] = []
                     st.rerun()
-        else:
-            pb_ref_replaced = None
-            pfb_up, _pfb_empty = st.columns([0.68, 4.98], vertical_alignment="center")
-            with pfb_up:
-                with st.container(key="tab3_ref_file_btn"):
-                    pb_ref_uploaded = st.file_uploader(
-                        "파일",
-                        type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
-                        accept_multiple_files=True,
-                        key=f"pb_ref_files_{_pb_up_nonce}",
-                        label_visibility="collapsed",
-                    )
+    else:
+        pb_ref_replaced = None
+        with st.container(key="tab3_dropzone_full"):
+            pb_ref_uploaded = st.file_uploader(
+                "파일",
+                type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
+                accept_multiple_files=True,
+                key=f"pb_ref_files_{_pb_up_nonce}",
+                label_visibility="collapsed",
+            )
 
     if pb_ref_uploaded:
         _cur_pb_refs = list(st.session_state.get("pb_ref_files") or [])

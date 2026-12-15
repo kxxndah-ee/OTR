@@ -781,7 +781,7 @@ class PREngine:
             f"[보도자료 작성 요청]\n"
             f"- 분류: {category}\n"
             f"- 핵심 주제/팩트:\n\"\"\"\n{topic}\n\"\"\"\n"
-            f"- 강조 메시지/추가 포인트:\n\"\"\"\n{key_points or '(없음)'}\n\"\"\"\n"
+            f"- 사용자 지정 작성 가이드/강조 지시 (최우선 반영):\n\"\"\"\n{key_points or '(없음)'}\n\"\"\"\n"
             f"- 배포 시점/엠바고 안내: {embargo_note or '즉시 배포 가능'}\n\n"
             f"[선별된 사내·공시·재무 컨텍스트]\n{context_bundle.formatted_context}"
         )
@@ -963,7 +963,7 @@ class PREngine:
             f"- 자료 성격: {material_type}\n"
             f"- 타깃 매체: {target_media}\n"
             f"- 강점 선별 방식: {strength_policy}\n"
-            f"- 강조 메시지:\n\"\"\"\n{positive_angles or '(없음)'}\n\"\"\"\n\n"
+            f"- 사용자 지정 작성 가이드/강조 지시 (최우선 반영):\n\"\"\"\n{positive_angles or '(없음)'}\n\"\"\"\n\n"
             f"[선별된 사내·공시·사업보고서 주석·재무 컨텍스트]\n{context_bundle.formatted_context}\n\n"
             f"[4대 매체 취재 문법 참고]\n{media_study_context[:2500]}"
         )

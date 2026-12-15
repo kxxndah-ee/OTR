@@ -2909,9 +2909,9 @@ with tab_press:
             pr_file_labels.append(f"{_af_name} ({len(_af_txt):,}자)")
     pr_files_block = "\n\n".join(pr_file_parts)[:14_000]
 
-    st.markdown("**강조 메시지**")
+    st.markdown("**작성 가이드**")
     pr_points = st.text_area(
-        "강조 메시지",
+        "작성 가이드",
         height="content",
         key="pr_points",
         label_visibility="collapsed",
@@ -3286,7 +3286,7 @@ with tab_pushback:
 
         def _fmt_prop_choice(i: int) -> str:
             if i == -1:
-                return "직접 방향 지정 (아래 자료 성격·강조 메시지 기준)"
+                return "직접 방향 지정 (아래 자료 성격·작성 가이드 기준)"
             it = pb_proposals_list[i]
             return f"아이템 {i + 1}. {str(it.get('item_title', '')).strip()}"
 
@@ -3314,7 +3314,7 @@ with tab_pushback:
     pb_msg_col, pb_auto_col = st.columns([3.0, 1.1])
     with pb_msg_col:
         pb_pos = st.text_area(
-            "강조 메시지",
+            "작성 가이드",
             height="content",
             key="pb_pos",
         )

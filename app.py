@@ -6661,15 +6661,16 @@ with tab_memo:
                 st.rerun()
 
     all_memos = db.list_memos(crypto, is_sticky=False)
-    ms_col1, ms_col2 = st.columns([4.2, 0.9], vertical_alignment="center")
-    with ms_col1:
+    ms_hdr, ms_inp, ms_btn = st.columns([2.3, 2.1, 0.72], vertical_alignment="center")
+    memo_hdr_slot = ms_hdr.empty()
+    with ms_inp:
         memo_kw = st.text_input(
             "메모 검색",
             placeholder="메모 검색",
             key="tab9_memo_kw",
             label_visibility="collapsed",
         )
-    with ms_col2:
+    with ms_btn:
         if st.button("검색", key="tab9_memo_search_btn", use_container_width=True):
             st.session_state["tab9_memo_page"] = 1
             st.rerun()
@@ -6681,7 +6682,7 @@ with tab_memo:
     else:
         filtered_memos = all_memos
 
-    st.markdown(f"**저장된 메모 ({len(filtered_memos)}건)**")
+    memo_hdr_slot.markdown(f"**저장된 메모 ({len(filtered_memos)}건)**")
     if not filtered_memos:
         st.caption("저장된 메모가 없습니다.")
     else:

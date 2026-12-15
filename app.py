@@ -7414,7 +7414,42 @@ with tab_stats:
             else:
                 st.caption("일자 정보가 포함된 기사가 없어 일별 추이 차트를 생략합니다.")
 
-            # 3) 논조 분포 & 주제(카테고리) 분포 (2열 · 스크롤 없는 전체 높이)
+            def _render_clean_stats_table(
+                headers: list[tuple[str, str, str]],
+                rows_data: list[list[tuple[str, str]]],
+            ) -> None:
+                """가로·세로 스크롤이나 잘림 없는 반응형 통계 HTML 표를 렌더링합니다.
+                headers: [(라벨, 너비%, 정렬), ...]
+                rows_data: [[(텍스트, 스타일), ...], ...]
+                """
+                th_html = "".join(
+                    f"<th style='width:{w};text-align:{al};padding:8px 8px;font-size:0.81rem;"
+                    f"font-weight:700;color:#475569;background:#F8FAFC;border-bottom:1px solid #E2E8F0;"
+                    f"white-space:nowrap;'>{_html_mod.escape(lbl)}</th>"
+                    for lbl, w, al in headers
+                )
+                tr_list: list[str] = []
+                for r_idx, row_cells in enumerate(rows_data):
+                    bg = "#FFFFFF" if r_idx % 2 == 0 else "#F4F7FA"
+                    tds = []
+                    for (txt, extra_css), (_, _, al) in zip(row_cells, headers):
+                        tds.append(
+                            f"<td style='text-align:{al};padding:7px 8px;font-size:0.83rem;"
+                            f"border-bottom:1px solid #F1F5F9;overflow:hidden;text-overflow:ellipsis;"
+                            f"white-space:nowrap;{extra_css}' title='{_html_mod.escape(txt)}'>"
+                            f"{_html_mod.escape(txt)}</td>"
+                        )
+                    tr_list.append(f"<tr style='background:{bg};'>{''.join(tds)}</tr>")
+                tbl_html = (
+                    "<div style='border:1px solid #E2E8F0;border-radius:8px;overflow:hidden;background:#FFFFFF;'>"
+                    "<table style='width:100%;border-collapse:collapse;table-layout:fixed;'>"
+                    f"<thead><tr>{th_html}</tr></thead>"
+                    f"<tbody>{''.join(tr_list)}</tbody>"
+                    "</table></div>"
+                )
+                st.markdown(tbl_html, unsafe_allow_html=True)
+
+            # 3) 논조 분포 & 주제(카테고리) 분포 (2열 · 잘림/스크롤 없는 깔끔한 표)
             tone_df = pd.DataFrame(
                 [
                     {"논조": "긍정", "건수": pos_cnt, "비중(%)": round(pos_pct, 1)},
@@ -7433,16 +7468,28 @@ with tab_stats:
                     for k, v in cat_sorted
                 ]
             )
-            _dist_tbl_h = 35 * max(len(tone_df), len(cat_df), 1) + 38
-            st_col_l, st_col_r = st.columns([1.0, 1.15])
+            st_col_l, st_col_r = st.columns([1.0, 1.2])
             with st_col_l:
                 st.markdown("**논조별 분포**")
-                st.dataframe(tone_df, hide_index=True, use_container_width=True, height=_dist_tbl_h)
+                _render_clean_stats_table(
+                    [("논조", "40%", "left"), ("건수", "28%", "right"), ("비중(%)", "32%", "right")],
+                    [
+                        [("긍정", "font-weight:700;color:#0F766E;"), (f"{pos_cnt}", "color:#0F172A;"), (f"{pos_pct:.1f}%", "color:#475569;")],
+                        [("중립", "font-weight:700;color:#475569;"), (f"{neu_cnt}", "color:#0F172A;"), (f"{neu_pct:.1f}%", "color:#475569;")],
+                        [("부정", "font-weight:700;color:#DC2626;"), (f"{neg_cnt}", "color:#0F172A;"), (f"{neg_pct:.1f}%", "color:#475569;")],
+                    ],
+                )
             with st_col_r:
                 st.markdown("**주제별 분포**")
-                st.dataframe(cat_df, hide_index=True, use_container_width=True, height=_dist_tbl_h)
+                _render_clean_stats_table(
+                    [("주제", "50%", "left"), ("건수", "24%", "right"), ("비중(%)", "26%", "right")],
+                    [
+                        [(k, "font-weight:600;color:#0F172A;"), (f"{v}", "color:#0F172A;"), (f"{(v / tot_cnt) * 100.0:.1f}%", "color:#475569;")]
+                        for k, v in cat_sorted
+                    ],
+                )
 
-            # 4) 매체별 TOP 15 & 핵심 키워드 TOP 15 (가로·세로 스크롤 없도록 비율·전체 높이 조정)
+            # 4) 매체별 TOP 15 & 핵심 키워드 TOP 15 (잘림·스크롤 완전 제거)
             outlet_rows = []
             for ol_nm, ol_cnt in top_outlets[:15]:
                 ol_pos = sum(1 for a in s_arts if (str(a.get("outlet") or "미상").strip() or "미상") == ol_nm and a.get("tone") == "긍정")
@@ -7457,38 +7504,38 @@ with tab_stats:
                     }
                 )
             top_kws = _extract_stats_keywords(s_arts, top_n=15)
-            _top_tbl_h = 35 * max(len(outlet_rows), len(top_kws), 1) + 38
-            st_m_l, st_m_r = st.columns([1.48, 0.92])
+            st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
+            st_m_l, st_m_r = st.columns([1.45, 0.95])
             with st_m_l:
                 st.markdown("**매체별 보도 건수 (상위 15)**")
-                st.dataframe(
-                    pd.DataFrame(outlet_rows),
-                    hide_index=True,
-                    use_container_width=True,
-                    height=_top_tbl_h,
-                    column_config={
-                        "매체명": st.column_config.TextColumn("매체명", width="medium"),
-                        "건수": st.column_config.NumberColumn("건수", width="small"),
-                        "비중(%)": st.column_config.NumberColumn("비중(%)", format="%.1f", width="small"),
-                        "긍정": st.column_config.NumberColumn("긍정", width="small"),
-                        "부정": st.column_config.NumberColumn("부정", width="small"),
-                    },
+                _render_clean_stats_table(
+                    [
+                        ("매체명", "42%", "left"),
+                        ("건수", "13%", "right"),
+                        ("비중", "19%", "right"),
+                        ("긍정", "13%", "right"),
+                        ("부정", "13%", "right"),
+                    ],
+                    [
+                        [
+                            (str(r["매체명"]), "color:#0F172A;"),
+                            (str(r["건수"]), "font-weight:600;color:#0F172A;"),
+                            (f"{r['비중(%)']:.1f}%", "color:#475569;"),
+                            (str(r["긍정"]), "color:#0F766E;font-weight:600;"),
+                            (str(r["부정"]), "color:#DC2626;font-weight:600;"),
+                        ]
+                        for r in outlet_rows
+                    ],
                 )
             with st_m_r:
                 st.markdown("**핵심 키워드 빈도 (상위 15)**")
                 if top_kws:
-                    kw_df = pd.DataFrame(
-                        [{"키워드": kw, "출현 기사 수": cnt} for kw, cnt in top_kws]
-                    )
-                    st.dataframe(
-                        kw_df,
-                        hide_index=True,
-                        use_container_width=True,
-                        height=_top_tbl_h,
-                        column_config={
-                            "키워드": st.column_config.TextColumn("키워드", width="medium"),
-                            "출현 기사 수": st.column_config.NumberColumn("출현 기사 수", width="small"),
-                        },
+                    _render_clean_stats_table(
+                        [("키워드", "62%", "left"), ("출현 기사", "38%", "right")],
+                        [
+                            [(kw, "font-weight:600;color:#0F172A;"), (f"{cnt}건", "font-weight:600;color:#1B4F72;")]
+                            for kw, cnt in top_kws
+                        ],
                     )
                 else:
                     st.caption("추출된 키워드가 없습니다.")

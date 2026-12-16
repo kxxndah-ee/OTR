@@ -91,6 +91,7 @@ if (
     or not hasattr(_database_mod.OTRDatabase, "update_reference_doc_type")
     or not hasattr(_database_mod.OTRDatabase, "update_reference_doc_info")
     or not hasattr(_database_mod.OTRDatabase, "list_memos")
+    or not hasattr(_database_mod.OTRDatabase, "get_memo")
     or "limit" not in _database_mod.OTRDatabase.list_reference_docs.__code__.co_varnames
     or "media_outlet" not in _database_mod.OTRDatabase.update_reference_doc_info.__code__.co_varnames
     or "attachments" not in _database_mod.OTRDatabase.add_memo.__code__.co_varnames
@@ -1105,29 +1106,20 @@ def _format_file_size_label(num_bytes: int) -> str:
 
 @st.dialog("메모 원문 보기", width="large")
 def open_memo_view_dialog(mm: dict[str, Any]) -> None:
-    """9번 탭(메모) 표에서 제목 클릭 시 메모 제목·본문·첨부파일(원본 다운로드 및 파일 내용)을 표시합니다."""
+    """9번 탭(메모) 표에서 제목 클릭 시 메모 제목·첨부파일(원본 다운로드 및 파일 내용)·본문을 표시합니다."""
     st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     mid = int(mm["id"])
-    m_title = str(mm.get("title") or "(제목 없음)").strip()
-    m_dt = str(mm.get("updated_at") or mm.get("created_at") or "")[:16]
-    m_body = str(mm.get("content") or "")
-    m_atts = list(mm.get("attachments") or [])
-    pin_txt = " · 상단 고정" if mm.get("is_pinned") else ""
+    live_mm = db.get_memo(crypto, mid) or mm
+    m_title = str(live_mm.get("title") or "(제목 없음)").strip()
+    m_dt = str(live_mm.get("updated_at") or live_mm.get("created_at") or "")[:16]
+    m_body = str(live_mm.get("content") or "")
+    m_atts = list(live_mm.get("attachments") or [])
+    pin_txt = " · 상단 고정" if live_mm.get("is_pinned") else ""
     att_txt = f" · 첨부파일 {len(m_atts)}건" if m_atts else ""
     st.markdown(f"### {m_title}")
     st.caption(f"날짜: {m_dt}{pin_txt}{att_txt}")
 
-    render_comment_card(
-        title="메모 본문",
-        subtitle=m_dt,
-        body=m_body or "(내용 없음)",
-        variant="basic",
-        copy_label="메모 내용 복사",
-        copy_key=f"dlg_memo_view_cp_{mid}",
-    )
-
     if m_atts:
-        st.divider()
         st.markdown(f"**첨부파일 ({len(m_atts)}건)**")
         for a_idx, att in enumerate(m_atts):
             att_name = str(att.get("name") or f"attachment_{a_idx + 1}")
@@ -1173,6 +1165,15 @@ def open_memo_view_dialog(mm: dict[str, Any]) -> None:
                         )
                     else:
                         st.caption("텍스트를 자동 추출할 수 없는 파일 형식입니다. 위 다운로드 버튼으로 원본을 확인하세요.")
+
+    render_comment_card(
+        title="메모 본문",
+        subtitle=m_dt,
+        body=m_body or "(내용 없음)",
+        variant="basic",
+        copy_label="메모 내용 복사",
+        copy_key=f"dlg_memo_view_cp_{mid}",
+    )
 
 
 @st.dialog("해당 기사 목록", width="large")
@@ -1225,35 +1226,32 @@ def open_stats_articles_dialog(filter_title: str, articles: list[dict[str, Any]]
 def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
     """9번 탭(메모) 표에서 [수정] 아이콘 클릭 시 제목·내용·고정·첨부파일 수정, 스티커 보내기, 삭제를 제공합니다."""
     mid = int(mm["id"])
-    att_state_key = f"dlg_memo_ed_atts_{mid}"
-    att_src_key = f"dlg_memo_ed_atts_src_{mid}"
+    live_mm = db.get_memo(crypto, mid) or mm
     att_nonce_key = f"dlg_memo_ed_att_nonce_{mid}"
-    src_sig = f"{mm.get('updated_at', '')}:{len(mm.get('attachments') or [])}"
-    if st.session_state.get(att_src_key) != src_sig:
-        st.session_state[att_state_key] = list(mm.get("attachments") or [])
-        st.session_state[att_src_key] = src_sig
+    warn_key = f"dlg_memo_ed_warns_{mid}"
+    notice_key = f"dlg_memo_ed_notice_{mid}"
 
     em1, em2 = st.columns([3.0, 1.0], vertical_alignment="center")
     with em1:
         ed_m_title = st.text_input(
             "제목",
-            value=str(mm.get("title") or ""),
+            value=str(live_mm.get("title") or ""),
             placeholder="제목",
             key=f"dlg_memo_ed_title_{mid}",
             label_visibility="collapsed",
         )
     with em2:
-        ed_m_pin = st.checkbox("상단 고정", value=bool(mm.get("is_pinned")), key=f"dlg_memo_ed_pin_{mid}")
+        ed_m_pin = st.checkbox("상단 고정", value=bool(live_mm.get("is_pinned")), key=f"dlg_memo_ed_pin_{mid}")
     ed_m_body = st.text_area(
         "내용",
-        value=str(mm.get("content") or ""),
+        value=str(live_mm.get("content") or ""),
         placeholder="내용",
         height=280,
         key=f"dlg_memo_ed_body_{mid}",
         label_visibility="collapsed",
     )
 
-    cur_atts: list[dict[str, Any]] = list(st.session_state.get(att_state_key) or [])
+    cur_atts: list[dict[str, Any]] = list(live_mm.get("attachments") or [])
     _ed_att_nonce = int(st.session_state.get(att_nonce_key, 0))
     with st.container(key="tab9_memo_edit_dropzone_full"):
         ed_new_files = st.file_uploader(
@@ -1264,11 +1262,19 @@ def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
         )
     if ed_new_files:
         merged_atts, att_warns = _encode_memo_uploaded_files(list(ed_new_files), existing=cur_atts)
-        for _w in att_warns:
-            st.warning(_w)
-        st.session_state[att_state_key] = merged_atts
+        if att_warns:
+            st.session_state[warn_key] = att_warns
+        db.update_memo(crypto, mid, attachments=merged_atts)
+        sync_usage_to_vault_silently(f"attach files to memo #{mid}")
+        st.session_state[notice_key] = f"첨부파일 {len(merged_atts)}건이 메모에 저장되었습니다."
         st.session_state[att_nonce_key] = _ed_att_nonce + 1
-        st.rerun()
+        st.rerun(scope="fragment")
+
+    for _w in st.session_state.pop(warn_key, []):
+        st.warning(_w)
+    _ed_notice = st.session_state.pop(notice_key, "")
+    if _ed_notice:
+        st.success(_ed_notice)
 
     if cur_atts:
         st.caption(f"첨부파일 ({len(cur_atts)}건)")
@@ -1286,8 +1292,9 @@ def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
             with ea2:
                 if st.button("", icon=":material/close:", help="첨부 삭제", key=f"dlg_memo_ed_rm_{mid}_{a_idx}", use_container_width=True):
                     next_atts = [x for j, x in enumerate(cur_atts) if j != a_idx]
-                    st.session_state[att_state_key] = next_atts
-                    st.rerun()
+                    db.update_memo(crypto, mid, attachments=next_atts)
+                    sync_usage_to_vault_silently(f"remove attachment from memo #{mid}")
+                    st.rerun(scope="fragment")
 
     mb1, mb2, mb3 = st.columns([1.2, 1.3, 0.8])
     with mb1:
@@ -1300,8 +1307,6 @@ def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
                 attachments=cur_atts,
                 is_pinned=ed_m_pin,
             )
-            st.session_state.pop(att_state_key, None)
-            st.session_state.pop(att_src_key, None)
             sync_vault_after_mutation(f"update memo #{mid}")
             st.rerun()
     with mb2:
@@ -1320,8 +1325,6 @@ def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
     with mb3:
         if st.button("삭제", key=f"dlg_memo_del_{mid}", use_container_width=True):
             db.delete_memo(mid)
-            st.session_state.pop(att_state_key, None)
-            st.session_state.pop(att_src_key, None)
             sync_vault_after_mutation(f"delete memo #{mid}")
             st.rerun()
 
@@ -7197,18 +7200,21 @@ with tab_memo:
 
         if mm_uploaded:
             _new_staged, _mm_warns = _encode_memo_uploaded_files(list(mm_uploaded), existing=_mm_staged)
-            for _mw in _mm_warns:
-                st.warning(_mw)
+            if _mm_warns:
+                st.session_state["tab9_mm_flash_warns"] = _mm_warns
             st.session_state["tab9_mm_staged_files"] = _new_staged
             st.session_state["tab9_mm_up_nonce"] = _mm_up_nonce + 1
             st.rerun()
         if mm_replaced:
             _rep_staged, _mm_warns = _encode_memo_uploaded_files(list(mm_replaced), existing=[])
-            for _mw in _mm_warns:
-                st.warning(_mw)
+            if _mm_warns:
+                st.session_state["tab9_mm_flash_warns"] = _mm_warns
             st.session_state["tab9_mm_staged_files"] = _rep_staged
             st.session_state["tab9_mm_rep_nonce"] = _mm_rep_nonce + 1
             st.rerun()
+
+        for _mw in st.session_state.pop("tab9_mm_flash_warns", []):
+            st.warning(_mw)
 
         if st.button("저장", type="primary", use_container_width=True, key=f"tab9_new_save_{_memo_ver}"):
             if not new_memo_title.strip() and not new_memo_body.strip() and not _mm_staged:

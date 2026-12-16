@@ -1759,6 +1759,16 @@ class OTRDatabase:
             cur = conn.execute("DELETE FROM memos WHERE id = ?", (int(memo_id),))
             return cur.rowcount > 0
 
+    def get_memo(self, crypto: CryptoManager, memo_id: int) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM memos WHERE id = ?",
+                (int(memo_id),),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._decrypt_memo_row(row, crypto)
+
     def list_memos(
         self,
         crypto: CryptoManager,

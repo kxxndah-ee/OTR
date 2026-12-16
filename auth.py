@@ -243,17 +243,25 @@ def require_auth(db: OTRDatabase, secrets: RuntimeSecrets) -> str:
                 st.rerun()
             st.stop()
 
-        with st.form("otr_login_form", clear_on_submit=True):
+        with st.form("otr_login_form", clear_on_submit=False):
             st.markdown(
                 '<div style="text-align:center; font-size:1.7rem; font-weight:800; color:#0F172A; '
-                'letter-spacing:-0.02em; margin:4px 0 14px 0;">OTR</div>',
+                'letter-spacing:-0.02em; margin:4px 0 14px 0;">OTR</div>'
+                '<input type="text" name="username" autocomplete="username" value="OTR" readonly '
+                'tabindex="-1" aria-hidden="true" '
+                'style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none;">',
                 unsafe_allow_html=True,
             )
             pwd = st.text_input(
                 "접속 비밀번호 (팀원 또는 관리자)",
                 type="password",
+                autocomplete="current-password",
             )
             submitted = st.form_submit_button("OTR 접속하기", type="primary", use_container_width=True)
+            st.markdown(
+                '<div class="otr-mob-faceid-hint">아이폰은 최초 1회 로그인 후 암호 저장을 누르면 다음부터 Face ID로 바로 입력됩니다.</div>',
+                unsafe_allow_html=True,
+            )
 
         if submitted:
             decision = evaluate_login(pwd, secrets, _GLOBAL_THROTTLE, db=db, now=now)
@@ -279,6 +287,7 @@ def is_admin_reauthenticated() -> bool:
 
 
 _REAUTH_MINIMAL_UI = True
+_AUTH_FACEID_AUTOFILL = True
 
 
 def render_admin_reauth_gate(
@@ -309,6 +318,7 @@ def render_admin_reauth_gate(
         admin_pwd = st.text_input(
             "관리자 비밀번호 재입력",
             type="password",
+            autocomplete="current-password",
             key=f"{key_prefix}_admin_pwd_input",
         )
         ok = st.form_submit_button("관리자 권한 확인", type="primary", use_container_width=True)

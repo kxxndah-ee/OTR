@@ -1441,16 +1441,26 @@ div[data-testid="stTextArea"] textarea {
     margin: 0 !important;
 }
 
-/* PC 전용: 모바일용 10. 스티커 탭 및 사이드바 모바일 컨트롤 숨김 (PC 화면은 기존 레이아웃 그대로 유지) */
+/* PC 전용: 모바일용 10. 스티커 탭, 사이드바 모바일 컨트롤 및 Face ID 안내 숨김 (PC 화면은 기존 레이아웃 그대로 유지) */
 @media (min-width: 769px) {
     .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"]:nth-of-type(10),
-    .st-key-otr_mob_sidebar_controls {
+    .st-key-otr_mob_sidebar_controls,
+    .otr-mob-faceid-hint {
         display: none !important;
     }
 }
 
 /* 모바일 반응형 (스마트폰 화면 전용 최적화 — PC 레이아웃에 영향 없음) */
 @media (max-width: 768px) {
+    .otr-mob-faceid-hint {
+        margin-top: 0.55rem !important;
+        text-align: center !important;
+        font-size: 0.74rem !important;
+        line-height: 1.45 !important;
+        color: #64748B !important;
+        word-break: keep-all !important;
+    }
+
     .block-container {
         padding-top: 3.9rem !important;
         padding-left: 0.65rem !important;
@@ -1706,7 +1716,9 @@ div[data-testid="stTextArea"] textarea {
         padding: 0.24rem 0.18rem !important;
     }
 
-    /* 모바일 기사작성 > 밀어내기 실행 버튼: URL 입력칸과 동일한 높이·너비로 정렬 */
+    /* 모바일 팩트체크 본문 추출 · 기사작성 밀어내기 실행 버튼: URL 입력칸과 동일한 높이·너비로 정렬 */
+    .st-key-tab2_fc_run_wrap [data-testid="stButton"] button,
+    .st-key-tab2_fc_run_wrap .otr-busy-btn,
     .st-key-tab3_pb_run_wrap [data-testid="stButton"] button,
     .st-key-tab3_pb_run_wrap .otr-busy-btn {
         width: 100% !important;
@@ -1761,6 +1773,8 @@ div[data-testid="stTextArea"] textarea {
 
     .st-key-otr_memo_tbl [data-testid="stVerticalBlock"] {
         gap: 0.12rem !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
     }
 
     .st-key-otr_memo_tbl [data-testid="stHorizontalBlock"] {
@@ -1769,28 +1783,42 @@ div[data-testid="stTextArea"] textarea {
         flex-wrap: nowrap !important;
         align-items: center !important;
         gap: 2px !important;
+        width: 100% !important;
     }
 
     .st-key-otr_memo_tbl [data-testid="stColumn"] {
         min-width: 0 !important;
+        flex-shrink: 0 !important;
         padding: 0 1px !important;
+    }
+
+    .st-key-otr_memo_tbl [data-testid="stElementContainer"],
+    .st-key-otr_memo_tbl [data-testid="stMarkdown"],
+    .st-key-otr_memo_tbl [data-testid="stMarkdownContainer"] {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
     }
 
     .st-key-otr_memo_tbl [data-testid="stColumn"]:nth-child(1) {
         flex: 0 0 24px !important;
         width: 24px !important;
+        max-width: 24px !important;
         overflow: hidden !important;
     }
 
     .st-key-otr_memo_tbl [data-testid="stColumn"]:nth-child(2) {
-        flex: 0 0 62px !important;
-        width: 62px !important;
+        flex: 0 0 60px !important;
+        width: 60px !important;
+        max-width: 60px !important;
         overflow: hidden !important;
     }
 
     .st-key-otr_memo_tbl [data-testid="stColumn"]:nth-child(3) {
-        flex: 1 1 auto !important;
-        width: auto !important;
+        flex: 1 1 0% !important;
+        width: 0 !important;
+        min-width: 0 !important;
+        max-width: none !important;
         overflow: hidden !important;
     }
 
@@ -1799,6 +1827,7 @@ div[data-testid="stTextArea"] textarea {
     .st-key-otr_memo_tbl [data-testid="stColumn"]:nth-child(6) {
         flex: 0 0 24px !important;
         width: 24px !important;
+        max-width: 24px !important;
     }
 
     .st-key-otr_memo_tbl [data-testid="stMarkdownContainer"] div {
@@ -1807,8 +1836,8 @@ div[data-testid="stTextArea"] textarea {
     }
 
     .st-key-otr_memo_tbl [data-testid="stColumn"]:nth-child(2) [data-testid="stMarkdownContainer"] div {
-        font-size: 0.65rem !important;
-        letter-spacing: -0.03em !important;
+        font-size: 0.63rem !important;
+        letter-spacing: -0.04em !important;
     }
 
     .st-key-otr_memo_tbl [data-testid="stColumn"]:nth-child(3) [data-testid="stMarkdownContainer"] div {
@@ -2123,6 +2152,74 @@ div[data-testid="stTextArea"] textarea {
     [class*="st-key-otr_pager_"] .otr-pager-active {
         height: 28px !important;
         min-width: 28px !important;
+    }
+
+    /* 모바일 원본보기 팝업(stDialog): 전문 자동 줄바꿈 + iOS/안드로이드 부드러운 세로 스크롤 보장 */
+    [data-testid="stDialog"] {
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 3.5vh 3vw !important;
+        overflow: hidden !important;
+        box-sizing: border-box !important;
+    }
+
+    [data-testid="stDialog"] > div {
+        width: 94vw !important;
+        max-width: 94vw !important;
+        height: 88dvh !important;
+        max-height: 88dvh !important;
+        display: flex !important;
+        flex-direction: column !important;
+        margin: 0 !important;
+        overflow: hidden !important;
+    }
+
+    [data-testid="stDialog"] [role="dialog"] {
+        width: 100% !important;
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        height: 100% !important;
+        max-height: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        overscroll-behavior: contain !important;
+        touch-action: pan-y !important;
+    }
+
+    [data-testid="stDialog"] [role="dialog"] > div:last-child {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        touch-action: pan-y !important;
+    }
+
+    [data-testid="stDialog"] [data-testid="stCode"],
+    [data-testid="stDialog"] [data-testid="stCode"] pre,
+    [data-testid="stDialog"] [data-testid="stCode"] code,
+    [data-testid="stDialog"] [data-testid="stText"],
+    [data-testid="stDialog"] pre {
+        white-space: pre-wrap !important;
+        word-break: break-word !important;
+        overflow-wrap: anywhere !important;
+        overflow-x: hidden !important;
+        overflow-y: visible !important;
+        max-height: none !important;
+        height: auto !important;
+        font-size: 0.84rem !important;
+        line-height: 1.62 !important;
+    }
+
+    [data-testid="stDialog"] .otr-card,
+    [data-testid="stDialog"] .otr-card-body {
+        overflow: visible !important;
+        max-height: none !important;
+        word-break: break-word !important;
+        overflow-wrap: anywhere !important;
     }
 
     /* 모바일 터치 편의성을 위한 일반 버튼 높이·전체 너비 보장 */

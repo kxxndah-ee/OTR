@@ -80,7 +80,7 @@ import retriever as _retriever_mod
 import ui_components as _ui_components_mod
 
 # Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
-if not hasattr(_auth_mod, "_REAUTH_MINIMAL_UI"):
+if not hasattr(_auth_mod, "_REAUTH_MINIMAL_UI") or not hasattr(_auth_mod, "_AUTH_FACEID_AUTOFILL"):
     _auth_mod = importlib.reload(_auth_mod)
 if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
@@ -1105,7 +1105,7 @@ def _format_file_size_label(num_bytes: int) -> str:
 
 @st.dialog("메모 원문 보기", width="large")
 def open_memo_view_dialog(mm: dict[str, Any]) -> None:
-    """9번 탭(메모) 표에서 [원문 보기] 아이콘 클릭 시 메모 제목·본문·첨부파일을 표시합니다."""
+    """9번 탭(메모) 표에서 [원문 보기] 아이콘 클릭 시 메모 제목·첨부파일·본문을 표시합니다."""
     st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     mid = int(mm["id"])
     m_title = str(mm.get("title") or "(제목 없음)").strip()
@@ -1113,18 +1113,11 @@ def open_memo_view_dialog(mm: dict[str, Any]) -> None:
     m_body = str(mm.get("content") or "")
     m_atts = list(mm.get("attachments") or [])
     pin_txt = " · 상단 고정" if mm.get("is_pinned") else ""
+    att_txt = f" · 첨부파일 {len(m_atts)}건" if m_atts else ""
     st.markdown(f"### {m_title}")
-    st.caption(f"날짜: {m_dt}{pin_txt}")
-    render_comment_card(
-        title="메모 본문",
-        subtitle=m_dt,
-        body=m_body or "(내용 없음)",
-        variant="basic",
-        copy_label="메모 내용 복사",
-        copy_key=f"dlg_memo_view_cp_{mid}",
-    )
+    st.caption(f"날짜: {m_dt}{pin_txt}{att_txt}")
+
     if m_atts:
-        st.divider()
         st.markdown(f"**첨부파일 ({len(m_atts)}건)**")
         for a_idx, att in enumerate(m_atts):
             att_name = str(att.get("name") or f"attachment_{a_idx + 1}")
@@ -1153,6 +1146,15 @@ def open_memo_view_dialog(mm: dict[str, Any]) -> None:
                     )
                 if att_bytes and att_name.lower().endswith(_MEMO_IMAGE_EXTS):
                     st.image(att_bytes, caption=att_name, use_container_width=True)
+
+    render_comment_card(
+        title="메모 본문",
+        subtitle=m_dt,
+        body=m_body or "(내용 없음)",
+        variant="basic",
+        copy_label="메모 내용 복사",
+        copy_key=f"dlg_memo_view_cp_{mid}",
+    )
 
 
 @st.dialog("해당 기사 목록", width="large")

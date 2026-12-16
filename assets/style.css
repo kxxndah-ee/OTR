@@ -1112,6 +1112,36 @@ div[data-testid="stTextArea"] textarea {
     display: none !important;
 }
 
+/* 모든 팝업창(stDialog) 닫기(X) 버튼이 본문·카드와 겹치지 않도록 우측으로 이동 및 본문 우측 여백·스크롤 분리 */
+[data-testid="stDialog"] [role="dialog"] {
+    position: relative !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+}
+
+[data-testid="stDialog"] [role="dialog"] > button[aria-label="Close"] {
+    position: absolute !important;
+    top: 0.85rem !important;
+    right: 0.55rem !important;
+    z-index: 30 !important;
+    width: 2rem !important;
+    height: 2rem !important;
+    border-radius: 999px !important;
+}
+
+[data-testid="stDialog"] [role="dialog"] > button[aria-label="Close"]:hover {
+    background: rgba(15, 23, 42, 0.06) !important;
+}
+
+[data-testid="stDialog"] [role="dialog"] > div:last-child {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    padding-right: 2.75rem !important;
+    box-sizing: border-box !important;
+}
+
 @media (min-width: 1180px) {
     [data-testid="stDialog"] {
         justify-content: center !important;
@@ -1137,7 +1167,7 @@ div[data-testid="stTextArea"] textarea {
         max-height: 100% !important;
         display: flex !important;
         flex-direction: column !important;
-        overflow-y: auto !important;
+        overflow: hidden !important;
     }
 }
 
@@ -1187,7 +1217,9 @@ div[data-testid="stTextArea"] textarea {
         min-height: 0 !important;
         height: 100% !important;
         max-height: 100% !important;
-        overflow-y: auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
     }
 }
 
@@ -2391,11 +2423,12 @@ a.otr-tbl-title-link:hover {
         max-height: 100% !important;
         display: flex !important;
         flex-direction: column !important;
-        overflow-y: auto !important;
-        overflow-x: hidden !important;
-        -webkit-overflow-scrolling: touch !important;
-        overscroll-behavior: contain !important;
-        touch-action: pan-y !important;
+        overflow: hidden !important;
+    }
+
+    [data-testid="stDialog"] [role="dialog"] > button[aria-label="Close"] {
+        top: 0.7rem !important;
+        right: 0.45rem !important;
     }
 
     [data-testid="stDialog"] [role="dialog"] > div:last-child {
@@ -2403,7 +2436,9 @@ a.otr-tbl-title-link:hover {
         min-height: 0 !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
+        padding-right: 2.35rem !important;
         -webkit-overflow-scrolling: touch !important;
+        overscroll-behavior: contain !important;
         touch-action: pan-y !important;
     }
 

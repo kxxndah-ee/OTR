@@ -66,7 +66,7 @@ if _fav_b64:
         width=0,
     )
 
-from article_fetcher import fetch_article_from_url
+import article_fetcher as _article_fetcher_mod
 import ai_engine as _ai_engine_mod
 import auth as _auth_mod
 import config as _config_mod
@@ -79,6 +79,9 @@ import retriever as _retriever_mod
 import ui_components as _ui_components_mod
 
 # Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
+if not hasattr(_article_fetcher_mod, "_ARTICLE_FETCHER_CLEAN_V2"):
+    _article_fetcher_mod = importlib.reload(_article_fetcher_mod)
+from article_fetcher import fetch_article_from_url
 if (
     not hasattr(_auth_mod, "_REAUTH_MINIMAL_UI")
     or not hasattr(_auth_mod, "_AUTH_FACEID_AUTOFILL")
@@ -2659,13 +2662,43 @@ with tab_comment:
             "기존 아카이브 검색은 계속 이용 가능하며, 잠금 해제는 상단 [관리자] 버튼에서 가능합니다."
         )
 
-    tab1_mode = st.radio(
-        "코멘트 유형",
-        ["질의응답", "원보이스"],
-        horizontal=True,
-        key="tab1_mode",
-        label_visibility="collapsed",
-    )
+    def _reset_tab1_comment() -> None:
+        if st.session_state.get("tab1_mode", "질의응답") == "질의응답":
+            st.session_state["tab1_query_input"] = ""
+            st.session_state["tab1_ref_text"] = ""
+            st.session_state["tab1_ref_files"] = []
+            st.session_state["tab1_ref_uploader_nonce"] = int(st.session_state.get("tab1_ref_uploader_nonce", 0)) + 1
+            st.session_state["tab1_tone"] = "부정" if "부정" in TONE_OPTIONS else TONE_OPTIONS[0]
+            st.session_state["tab1_tag"] = ISSUE_TAGS[0]
+            st.session_state["tab1_preview_toggle"] = False
+            st.session_state["tab1_compact_mode"] = False
+            st.session_state.pop("tab1_last_generation", None)
+            st.session_state.pop("tab1_ref_warnings", None)
+        else:
+            st.session_state["ov_url_input"] = ""
+            st.session_state["ov_attached_files"] = []
+            st.session_state["ov_uploader_nonce"] = int(st.session_state.get("ov_uploader_nonce", 0)) + 1
+            st.session_state["ov_tone"] = "부정" if "부정" in TONE_OPTIONS else TONE_OPTIONS[0]
+            st.session_state["ov_tag"] = ISSUE_TAGS[0]
+            st.session_state.pop("last_onevoice_result", None)
+            st.session_state.pop("ov_attach_warnings", None)
+
+    t1_head_l, t1_head_r = st.columns([4.6, 0.85], vertical_alignment="center")
+    with t1_head_l:
+        tab1_mode = st.radio(
+            "코멘트 유형",
+            ["질의응답", "원보이스"],
+            horizontal=True,
+            key="tab1_mode",
+            label_visibility="collapsed",
+        )
+    with t1_head_r:
+        st.button(
+            "초기화",
+            key="tab1_reset_btn",
+            use_container_width=True,
+            on_click=_reset_tab1_comment,
+        )
 
     if tab1_mode == "질의응답":
         query_text = st.text_area(
@@ -3590,13 +3623,52 @@ with tab_press:
     if budget_status.is_hard_capped:
         st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 기사 작성이 잠금되었습니다.")
 
-    pr_article_mode = st.radio(
-        "기사 유형",
-        ["보도자료", "기획자료", "밀어내기"],
-        horizontal=True,
-        key="pr_article_mode",
-        label_visibility="collapsed",
-    )
+    def _reset_tab3_press() -> None:
+        if st.session_state.get("pr_article_mode", "보도자료") in ("보도자료", "기획자료"):
+            st.session_state["pr_topic"] = ""
+            st.session_state["pr_points"] = ""
+            st.session_state["pr_attached_files"] = []
+            st.session_state["pr_uploader_nonce"] = int(st.session_state.get("pr_uploader_nonce", 0)) + 1
+            st.session_state.pop("pr_disc_sel", None)
+            st.session_state.pop("last_press_release", None)
+            st.session_state.pop("pr_attach_warnings", None)
+            st.session_state.pop("pr_final_staged", None)
+        else:
+            st.session_state["pb_url_input"] = ""
+            st.session_state["pb_neg"] = ""
+            st.session_state["pb_neg_text"] = ""
+            st.session_state["pb_neg_title"] = ""
+            st.session_state["pb_neg_url"] = ""
+            st.session_state["pb_pos"] = ""
+            st.session_state["pb_auto_strength"] = True
+            st.session_state["pb_iss_attached_files"] = []
+            st.session_state["pb_iss_uploader_nonce"] = int(st.session_state.get("pb_iss_uploader_nonce", 0)) + 1
+            st.session_state["pb_ref_files"] = []
+            st.session_state["pb_ref_uploader_nonce"] = int(st.session_state.get("pb_ref_uploader_nonce", 0)) + 1
+            st.session_state.pop("_pb_pending_neg", None)
+            st.session_state.pop("last_pushback_proposals", None)
+            st.session_state.pop("last_pushback", None)
+            st.session_state.pop("pb_selected_item_idx", None)
+            st.session_state.pop("pb_iss_warnings", None)
+            st.session_state.pop("pb_ref_warnings", None)
+            st.session_state.pop("pb_final_staged", None)
+
+    t3_head_l, t3_head_r = st.columns([4.6, 0.85], vertical_alignment="center")
+    with t3_head_l:
+        pr_article_mode = st.radio(
+            "기사 유형",
+            ["보도자료", "기획자료", "밀어내기"],
+            horizontal=True,
+            key="pr_article_mode",
+            label_visibility="collapsed",
+        )
+    with t3_head_r:
+        st.button(
+            "초기화",
+            key="tab3_reset_btn",
+            use_container_width=True,
+            on_click=_reset_tab3_press,
+        )
 
     def _render_final_article_upload_box(*, prefix: str, default_doc_type: str, default_title: str) -> None:
         """보도자료·기획자료·밀어내기 작성 후 사용자가 수정한 최종본 파일을 DB(파일 리스트)에 업로드합니다."""
@@ -4916,14 +4988,37 @@ with tab_factcheck:
         label_visibility="collapsed",
     )
 
-    fc_btn_slot = st.empty()
-    fc_run_clicked = fc_btn_slot.button(
-        "실행",
-        type="primary",
-        use_container_width=True,
-        disabled=budget_status.is_hard_capped or not fc_body.strip(),
-        key="fc_run_btn",
-    )
+    def _reset_tab2_factcheck() -> None:
+        st.session_state["fc_url_input"] = ""
+        st.session_state["fc_request_edit"] = ""
+        st.session_state["fc_article_title"] = ""
+        st.session_state["fc_article_media"] = ""
+        st.session_state["fc_article_body"] = ""
+        st.session_state["fc_title_edit"] = ""
+        st.session_state["fc_media_edit"] = ""
+        st.session_state["fc_body_edit"] = ""
+        st.session_state["fc_body_extracted"] = False
+        st.session_state["fc_uploader_nonce"] = int(st.session_state.get("fc_uploader_nonce", 0)) + 1
+        st.session_state.pop("fc_attached_file", None)
+        st.session_state.pop("last_factcheck_result", None)
+
+    fc_act_l, fc_act_r = st.columns([4.6, 0.85], vertical_alignment="center")
+    with fc_act_l:
+        fc_btn_slot = st.empty()
+        fc_run_clicked = fc_btn_slot.button(
+            "실행",
+            type="primary",
+            use_container_width=True,
+            disabled=budget_status.is_hard_capped or not fc_body.strip(),
+            key="fc_run_btn",
+        )
+    with fc_act_r:
+        st.button(
+            "초기화",
+            key="tab2_reset_btn",
+            use_container_width=True,
+            on_click=_reset_tab2_factcheck,
+        )
     if fc_run_clicked:
         if not secrets.gemini_api_key:
             st.error("GEMINI_API_KEY가 설정되지 않았습니다.")

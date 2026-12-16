@@ -93,6 +93,7 @@ if (
     or not hasattr(_database_mod.OTRDatabase, "list_memos")
     or "limit" not in _database_mod.OTRDatabase.list_reference_docs.__code__.co_varnames
     or "media_outlet" not in _database_mod.OTRDatabase.update_reference_doc_info.__code__.co_varnames
+    or "attachments" not in _database_mod.OTRDatabase.add_memo.__code__.co_varnames
 ):
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
@@ -1044,14 +1045,73 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
         render_briefing_block(rd_brief, source_url="", key_prefix=f"dlgbr_{rd_id}")
 
 
+_MEMO_ATT_MAX_FILE_BYTES = 15 * 1024 * 1024  # 단일 파일 최대 15MB
+_MEMO_ATT_MAX_TOTAL_BYTES = 25 * 1024 * 1024  # 메모당 첨부 합계 최대 25MB
+_MEMO_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+def _encode_memo_uploaded_files(
+    uploaded_files: list[Any],
+    existing: list[dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """업로드된 파일 목록을 암호화 저장용 첨부 dict 리스트로 변환합니다."""
+    items = list(existing or [])
+    existing_names = {str(a.get("name") or "") for a in items}
+    total_size = sum(int(a.get("size") or 0) for a in items)
+    warnings: list[str] = []
+    for uf in uploaded_files:
+        raw = uf.getvalue()
+        fname = str(getattr(uf, "name", "") or "첨부파일").strip() or "첨부파일"
+        mime = str(getattr(uf, "type", "") or "application/octet-stream").strip() or "application/octet-stream"
+        fsize = len(raw)
+        if fsize > _MEMO_ATT_MAX_FILE_BYTES:
+            warnings.append(f"{fname}: 단일 파일 최대 15MB 제한을 초과했습니다.")
+            continue
+        if total_size + fsize > _MEMO_ATT_MAX_TOTAL_BYTES:
+            warnings.append(f"{fname}: 메모당 첨부파일 합계 25MB 제한을 초과했습니다.")
+            continue
+        if fname in existing_names:
+            items = [a for a in items if str(a.get("name") or "") != fname]
+            total_size = sum(int(a.get("size") or 0) for a in items)
+        items.append(
+            {
+                "name": fname,
+                "mime": mime,
+                "size": fsize,
+                "data_b64": base64.b64encode(raw).decode("ascii"),
+            }
+        )
+        existing_names.add(fname)
+        total_size += fsize
+    return items, warnings
+
+
+def _decode_memo_attachment_bytes(att: dict[str, Any]) -> bytes:
+    raw_b64 = str(att.get("data_b64") or "")
+    if not raw_b64:
+        return b""
+    try:
+        return base64.b64decode(raw_b64.encode("ascii"))
+    except Exception:
+        return b""
+
+
+def _format_file_size_label(num_bytes: int) -> str:
+    n = max(0, int(num_bytes or 0))
+    if n >= 1024 * 1024:
+        return f"{n / (1024 * 1024):.1f}MB"
+    return f"{max(1, n // 1024):,}KB"
+
+
 @st.dialog("메모 원문 보기", width="large")
 def open_memo_view_dialog(mm: dict[str, Any]) -> None:
-    """8번 탭(메모) 표에서 [원문 보기] 아이콘 클릭 시 메모 제목과 본문 전체를 표시합니다."""
+    """9번 탭(메모) 표에서 [원문 보기] 아이콘 클릭 시 메모 제목·본문·첨부파일을 표시합니다."""
     st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     mid = int(mm["id"])
     m_title = str(mm.get("title") or "(제목 없음)").strip()
     m_dt = str(mm.get("updated_at") or mm.get("created_at") or "")[:16]
     m_body = str(mm.get("content") or "")
+    m_atts = list(mm.get("attachments") or [])
     pin_txt = " · 상단 고정" if mm.get("is_pinned") else ""
     st.markdown(f"### {m_title}")
     st.caption(f"날짜: {m_dt}{pin_txt}")
@@ -1063,6 +1123,36 @@ def open_memo_view_dialog(mm: dict[str, Any]) -> None:
         copy_label="메모 내용 복사",
         copy_key=f"dlg_memo_view_cp_{mid}",
     )
+    if m_atts:
+        st.divider()
+        st.markdown(f"**첨부파일 ({len(m_atts)}건)**")
+        for a_idx, att in enumerate(m_atts):
+            att_name = str(att.get("name") or f"attachment_{a_idx + 1}")
+            att_mime = str(att.get("mime") or "application/octet-stream")
+            att_bytes = _decode_memo_attachment_bytes(att)
+            att_sz = _format_file_size_label(int(att.get("size") or len(att_bytes)))
+            with st.container(border=True):
+                ac1, ac2 = st.columns([3.8, 1.1], vertical_alignment="center")
+                with ac1:
+                    st.markdown(
+                        f"<div style='font-size:0.88rem;font-weight:600;color:#0F172A;word-break:break-all;'>"
+                        f"{_html_mod.escape(att_name)} "
+                        f"<span style='font-size:0.78rem;font-weight:400;color:#64748B;'>({att_sz})</span></div>",
+                        unsafe_allow_html=True,
+                    )
+                with ac2:
+                    st.download_button(
+                        "다운로드",
+                        data=att_bytes,
+                        file_name=att_name,
+                        mime=att_mime,
+                        icon=":material/download:",
+                        key=f"dlg_memo_att_dl_{mid}_{a_idx}",
+                        use_container_width=True,
+                        disabled=(len(att_bytes) == 0),
+                    )
+                if att_bytes and att_name.lower().endswith(_MEMO_IMAGE_EXTS):
+                    st.image(att_bytes, caption=att_name, use_container_width=True)
 
 
 @st.dialog("해당 기사 목록", width="large")
@@ -1113,8 +1203,16 @@ def open_stats_articles_dialog(filter_title: str, articles: list[dict[str, Any]]
 
 @st.dialog("메모 수정", width="large")
 def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
-    """8번 탭(메모) 표에서 [수정] 아이콘 클릭 시 제목·내용·고정 수정, 스티커 보내기, 삭제를 제공합니다."""
+    """9번 탭(메모) 표에서 [수정] 아이콘 클릭 시 제목·내용·고정·첨부파일 수정, 스티커 보내기, 삭제를 제공합니다."""
     mid = int(mm["id"])
+    att_state_key = f"dlg_memo_ed_atts_{mid}"
+    att_src_key = f"dlg_memo_ed_atts_src_{mid}"
+    att_nonce_key = f"dlg_memo_ed_att_nonce_{mid}"
+    src_sig = f"{mm.get('updated_at', '')}:{len(mm.get('attachments') or [])}"
+    if st.session_state.get(att_src_key) != src_sig:
+        st.session_state[att_state_key] = list(mm.get("attachments") or [])
+        st.session_state[att_src_key] = src_sig
+
     em1, em2 = st.columns([3.0, 1.0], vertical_alignment="center")
     with em1:
         ed_m_title = st.text_input(
@@ -1130,10 +1228,47 @@ def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
         "내용",
         value=str(mm.get("content") or ""),
         placeholder="내용",
-        height=320,
+        height=280,
         key=f"dlg_memo_ed_body_{mid}",
         label_visibility="collapsed",
     )
+
+    cur_atts: list[dict[str, Any]] = list(st.session_state.get(att_state_key) or [])
+    _ed_att_nonce = int(st.session_state.get(att_nonce_key, 0))
+    with st.container(key="tab9_memo_edit_dropzone_full"):
+        ed_new_files = st.file_uploader(
+            "파일",
+            accept_multiple_files=True,
+            key=f"dlg_memo_ed_files_{mid}_{_ed_att_nonce}",
+            label_visibility="collapsed",
+        )
+    if ed_new_files:
+        merged_atts, att_warns = _encode_memo_uploaded_files(list(ed_new_files), existing=cur_atts)
+        for _w in att_warns:
+            st.warning(_w)
+        st.session_state[att_state_key] = merged_atts
+        st.session_state[att_nonce_key] = _ed_att_nonce + 1
+        st.rerun()
+
+    if cur_atts:
+        st.caption(f"첨부파일 ({len(cur_atts)}건)")
+        for a_idx, att in enumerate(cur_atts):
+            att_name = str(att.get("name") or f"attachment_{a_idx + 1}")
+            att_sz = _format_file_size_label(int(att.get("size") or 0))
+            ea1, ea2 = st.columns([4.4, 0.5], vertical_alignment="center")
+            with ea1:
+                st.markdown(
+                    f"<div style='font-size:0.84rem;color:#0F172A;word-break:break-all;'>"
+                    f"{_html_mod.escape(att_name)} "
+                    f"<span style='font-size:0.76rem;color:#64748B;'>({att_sz})</span></div>",
+                    unsafe_allow_html=True,
+                )
+            with ea2:
+                if st.button("", icon=":material/close:", help="첨부 삭제", key=f"dlg_memo_ed_rm_{mid}_{a_idx}", use_container_width=True):
+                    next_atts = [x for j, x in enumerate(cur_atts) if j != a_idx]
+                    st.session_state[att_state_key] = next_atts
+                    st.rerun()
+
     mb1, mb2, mb3 = st.columns([1.2, 1.3, 0.8])
     with mb1:
         if st.button("수정 저장", type="primary", key=f"dlg_memo_save_{mid}", use_container_width=True):
@@ -1142,8 +1277,11 @@ def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
                 mid,
                 title=ed_m_title.strip() or "제목 없음",
                 content=ed_m_body,
+                attachments=cur_atts,
                 is_pinned=ed_m_pin,
             )
+            st.session_state.pop(att_state_key, None)
+            st.session_state.pop(att_src_key, None)
             sync_vault_after_mutation(f"update memo #{mid}")
             st.rerun()
     with mb2:
@@ -1162,6 +1300,8 @@ def open_memo_edit_dialog(mm: dict[str, Any]) -> None:
     with mb3:
         if st.button("삭제", key=f"dlg_memo_del_{mid}", use_container_width=True):
             db.delete_memo(mid)
+            st.session_state.pop(att_state_key, None)
+            st.session_state.pop(att_src_key, None)
             sync_vault_after_mutation(f"delete memo #{mid}")
             st.rerun()
 
@@ -6972,10 +7112,14 @@ with tab_industry:
 
 
 # ======================================================================
-# [탭 8] 메모 (영구 암호화 메모장 · 검색 · 상단 고정 · 스티커 연동)
+# [탭 9] 메모 (영구 암호화 메모장 · 파일 첨부 · 검색 · 상단 고정 · 스티커 연동)
 # ======================================================================
 with tab_memo:
     _memo_ver = int(st.session_state.get("tab9_memo_form_ver", 0))
+    _mm_up_nonce = int(st.session_state.get("tab9_mm_up_nonce", 0))
+    _mm_rep_nonce = int(st.session_state.get("tab9_mm_rep_nonce", 0))
+    _mm_staged = list(st.session_state.get("tab9_mm_staged_files") or [])
+
     with st.container(border=True):
         mc1, mc2 = st.columns([3.0, 1.0], vertical_alignment="center")
         with mc1:
@@ -6994,20 +7138,94 @@ with tab_memo:
             key=f"tab9_new_body_{_memo_ver}",
             label_visibility="collapsed",
         )
+
+        if _mm_staged:
+            with st.container(key="tab9_memo_file_bar"):
+                mmf_up, mmf_name, mmf_chg, mmf_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
+                with mmf_up:
+                    with st.container(key="tab9_memo_file_btn"):
+                        mm_uploaded = st.file_uploader(
+                            "파일",
+                            accept_multiple_files=True,
+                            key=f"tab9_mm_files_{_memo_ver}_{_mm_up_nonce}",
+                            label_visibility="collapsed",
+                        )
+                with mmf_name:
+                    if len(_mm_staged) == 1:
+                        _mm_sz_lbl = _format_file_size_label(int(_mm_staged[0].get("size") or 0))
+                        _mm_disp = (
+                            f"{_html_mod.escape(str(_mm_staged[0].get('name') or '첨부파일'))}"
+                            f" <span class='otr-fb-len'>({_mm_sz_lbl})</span>"
+                        )
+                    else:
+                        _mm_disp = (
+                            f"{_html_mod.escape(str(_mm_staged[0].get('name') or '첨부파일'))} 외 {len(_mm_staged) - 1}건"
+                            f" <span class='otr-fb-len'>(총 {len(_mm_staged)}개 파일)</span>"
+                        )
+                    st.markdown(
+                        f'<div class="otr-fb-filename"><span>{_mm_disp}</span></div>',
+                        unsafe_allow_html=True,
+                    )
+                with mmf_chg:
+                    with st.container(key="tab9_memo_change_btn"):
+                        mm_replaced = st.file_uploader(
+                            "변경",
+                            accept_multiple_files=True,
+                            key=f"tab9_mm_replace_{_memo_ver}_{_mm_rep_nonce}",
+                            label_visibility="collapsed",
+                        )
+                with mmf_del:
+                    if st.button("", icon=":material/close:", help="파일 삭제", key=f"tab9_mm_del_all_{_memo_ver}", use_container_width=True):
+                        st.session_state["tab9_mm_staged_files"] = []
+                        st.rerun()
+        else:
+            mm_replaced = None
+            with st.container(key="tab9_memo_dropzone_full"):
+                mm_uploaded = st.file_uploader(
+                    "파일",
+                    accept_multiple_files=True,
+                    key=f"tab9_mm_files_{_memo_ver}_{_mm_up_nonce}",
+                    label_visibility="collapsed",
+                )
+
+        if mm_uploaded:
+            _new_staged, _mm_warns = _encode_memo_uploaded_files(list(mm_uploaded), existing=_mm_staged)
+            for _mw in _mm_warns:
+                st.warning(_mw)
+            st.session_state["tab9_mm_staged_files"] = _new_staged
+            st.session_state["tab9_mm_up_nonce"] = _mm_up_nonce + 1
+            st.rerun()
+        if mm_replaced:
+            _rep_staged, _mm_warns = _encode_memo_uploaded_files(list(mm_replaced), existing=[])
+            for _mw in _mm_warns:
+                st.warning(_mw)
+            st.session_state["tab9_mm_staged_files"] = _rep_staged
+            st.session_state["tab9_mm_rep_nonce"] = _mm_rep_nonce + 1
+            st.rerun()
+
         if st.button("저장", type="primary", use_container_width=True, key=f"tab9_new_save_{_memo_ver}"):
-            if not new_memo_title.strip() and not new_memo_body.strip():
-                st.error("제목 또는 내용을 입력하세요.")
+            if not new_memo_title.strip() and not new_memo_body.strip() and not _mm_staged:
+                st.error("제목, 내용 또는 첨부파일 중 하나 이상을 입력하세요.")
             else:
-                auto_title = new_memo_title.strip() or (new_memo_body.strip().splitlines()[0][:40] if new_memo_body.strip() else "제목 없음")
+                if new_memo_title.strip():
+                    auto_title = new_memo_title.strip()
+                elif new_memo_body.strip():
+                    auto_title = new_memo_body.strip().splitlines()[0][:40]
+                elif _mm_staged:
+                    auto_title = Path(str(_mm_staged[0].get("name") or "첨부파일")).stem or "제목 없음"
+                else:
+                    auto_title = "제목 없음"
                 mid = db.add_memo(
                     crypto,
                     title=auto_title,
                     content=new_memo_body,
+                    attachments=_mm_staged,
                     is_sticky=False,
                     is_pinned=new_memo_pin,
                     author_role=current_role,
                 )
                 sync_vault_after_mutation(f"add memo #{mid}")
+                st.session_state["tab9_mm_staged_files"] = []
                 st.session_state["tab9_memo_form_ver"] = _memo_ver + 1
                 st.success("메모가 암호화 저장되었습니다.")
                 st.rerun()
@@ -7029,7 +7247,12 @@ with tab_memo:
     if memo_kw.strip():
         _mk = memo_kw.strip().lower()
         filtered_memos = [
-            m for m in all_memos if _mk in f"{m['title']} {m['content']}".lower()
+            m
+            for m in all_memos
+            if _mk in (
+                f"{m['title']} {m['content']} "
+                + " ".join(str(a.get("name") or "") for a in (m.get("attachments") or []))
+            ).lower()
         ]
     else:
         filtered_memos = all_memos
@@ -7046,69 +7269,85 @@ with tab_memo:
         m_start = (m_cur_page - 1) * m_page_size
         m_slice = filtered_memos[m_start : m_start + m_page_size]
 
-        with st.container(border=True):
+        with st.container(border=True, key="otr_memo_tbl"):
             _mm_col_spec = [0.60, 1.00, 3.80, 0.50, 0.50, 0.50]
-            mh1, mh2, mh3, mh4, mh5, mh6 = st.columns(_mm_col_spec, vertical_alignment="center")
-            mh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-            mh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
-            mh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-            mh4.markdown("", unsafe_allow_html=True)
-            mh5.markdown("", unsafe_allow_html=True)
-            mh6.markdown("", unsafe_allow_html=True)
+            with st.container(key="otr_memo_hdr"):
+                mh1, mh2, mh3, mh4, mh5, mh6 = st.columns(_mm_col_spec, vertical_alignment="center")
+                mh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+                mh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
+                mh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                mh4.markdown("", unsafe_allow_html=True)
+                mh5.markdown("", unsafe_allow_html=True)
+                mh6.markdown("", unsafe_allow_html=True)
 
             for m_off, mm in enumerate(m_slice):
                 row_no = m_total - (m_start + m_off)
                 mid = int(mm["id"])
                 m_dt_short = str(mm.get("updated_at") or mm.get("created_at") or "")[:10]
                 m_title_clean = str(mm.get("title") or "(제목 없음)").strip()
+                m_atts = list(mm.get("attachments") or [])
                 pin_badge = (
                     "<span style='display:inline-block;padding:0.05rem 0.34rem;margin-right:0.28rem;"
                     "border-radius:4px;background:#FEF3C7;color:#92400E;font-size:0.72rem;font-weight:700;'>고정</span>"
                     if mm.get("is_pinned")
                     else ""
                 )
-                mr1, mr2, mr3, mr4, mr5, mr6 = st.columns(_mm_col_spec, vertical_alignment="center")
-                mr1.markdown(
-                    f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
-                    unsafe_allow_html=True,
+                att_badge = (
+                    f"<span style='display:inline-block;padding:0.05rem 0.36rem;margin-left:0.35rem;"
+                    f"border-radius:4px;background:#EBF5FB;color:#1B4F72;font-size:0.72rem;font-weight:600;white-space:nowrap;'>"
+                    f"첨부 {len(m_atts)}</span>"
+                    if m_atts
+                    else ""
                 )
-                mr2.markdown(
-                    f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(m_dt_short or '-')}</div>",
-                    unsafe_allow_html=True,
-                )
-                mr3.markdown(
-                    f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
-                    f"{pin_badge}{_html_mod.escape(m_title_clean)}</div>",
-                    unsafe_allow_html=True,
-                )
-                if mr4.button(
-                    "",
-                    icon=":material/open_in_new:",
-                    help="원문 보기",
-                    key=f"tab9_memo_open_{mid}_{m_cur_page}",
-                    use_container_width=True,
-                ):
-                    open_memo_view_dialog(mm)
-                _m_dl_body = f"[제목] {m_title_clean}\n[날짜] {m_dt_short}\n\n{str(mm.get('content') or '')}"
-                _m_dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", m_title_clean).strip() or f"memo_{mid}"
-                mr5.download_button(
-                    "",
-                    data=("\ufeff" + _m_dl_body).encode("utf-8"),
-                    file_name=f"{_m_dl_stem}.txt",
-                    mime="text/plain",
-                    icon=":material/download:",
-                    help="다운로드",
-                    key=f"tab9_memo_dl_{mid}_{m_cur_page}",
-                    use_container_width=True,
-                )
-                if mr6.button(
-                    "",
-                    icon=":material/edit:",
-                    help="수정 / 삭제",
-                    key=f"tab9_memo_edit_{mid}_{m_cur_page}",
-                    use_container_width=True,
-                ):
-                    open_memo_edit_dialog(mm)
+                _mm_stripe = "even" if m_off % 2 == 0 else "odd"
+                with st.container(key=f"otr_memo_row_{_mm_stripe}_{m_cur_page}_{m_off}"):
+                    mr1, mr2, mr3, mr4, mr5, mr6 = st.columns(_mm_col_spec, vertical_alignment="center")
+                    mr1.markdown(
+                        f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    mr2.markdown(
+                        f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(m_dt_short or '-')}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    mr3.markdown(
+                        f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
+                        f"{pin_badge}{_html_mod.escape(m_title_clean)}{att_badge}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    if mr4.button(
+                        "",
+                        icon=":material/open_in_new:",
+                        help="원문 보기",
+                        key=f"tab9_memo_open_{mid}_{m_cur_page}",
+                        use_container_width=True,
+                    ):
+                        open_memo_view_dialog(mm)
+                    _att_names_line = (
+                        "\n[첨부파일] " + ", ".join(str(a.get("name") or "") for a in m_atts)
+                        if m_atts
+                        else ""
+                    )
+                    _m_dl_body = f"[제목] {m_title_clean}\n[날짜] {m_dt_short}{_att_names_line}\n\n{str(mm.get('content') or '')}"
+                    _m_dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", m_title_clean).strip() or f"memo_{mid}"
+                    mr5.download_button(
+                        "",
+                        data=("\ufeff" + _m_dl_body).encode("utf-8"),
+                        file_name=f"{_m_dl_stem}.txt",
+                        mime="text/plain",
+                        icon=":material/download:",
+                        help="메모 텍스트 다운로드",
+                        key=f"tab9_memo_dl_{mid}_{m_cur_page}",
+                        use_container_width=True,
+                    )
+                    if mr6.button(
+                        "",
+                        icon=":material/edit:",
+                        help="수정 / 삭제",
+                        key=f"tab9_memo_edit_{mid}_{m_cur_page}",
+                        use_container_width=True,
+                    ):
+                        open_memo_edit_dialog(mm)
 
         if m_total > 0:
             render_table_pagination(

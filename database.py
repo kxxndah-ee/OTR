@@ -229,6 +229,7 @@ class OTRDatabase:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     title_enc TEXT NOT NULL,
                     content_enc TEXT NOT NULL,
+                    attachments_enc TEXT NOT NULL DEFAULT '',
                     is_sticky INTEGER NOT NULL DEFAULT 0,
                     is_pinned INTEGER NOT NULL DEFAULT 0,
                     color TEXT NOT NULL DEFAULT 'yellow',
@@ -262,6 +263,12 @@ class OTRDatabase:
             }
             if "media_outlet" not in ref_cols:
                 conn.execute("ALTER TABLE reference_docs ADD COLUMN media_outlet TEXT NOT NULL DEFAULT ''")
+            memo_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(memos)").fetchall()
+            }
+            if "attachments_enc" not in memo_cols:
+                conn.execute("ALTER TABLE memos ADD COLUMN attachments_enc TEXT NOT NULL DEFAULT ''")
 
     def _ensure_default_settings(self) -> None:
         defaults = {
@@ -1635,10 +1642,26 @@ class OTRDatabase:
     # Memos & Sticky Notes (Encrypted at Rest + Cloud Vault Persisted)
     # ------------------------------------------------------------------
     def _decrypt_memo_row(self, row: sqlite3.Row, crypto: CryptoManager) -> dict[str, Any]:
+        att_raw = ""
+        try:
+            att_enc = row["attachments_enc"]
+            if att_enc:
+                att_raw = crypto.decrypt_str(att_enc)
+        except Exception:
+            att_raw = ""
+        attachments: list[dict[str, Any]] = []
+        if att_raw:
+            try:
+                parsed = json.loads(att_raw)
+                if isinstance(parsed, list):
+                    attachments = [a for a in parsed if isinstance(a, dict) and a.get("name")]
+            except Exception:
+                attachments = []
         return {
             "id": int(row["id"]),
             "title": crypto.decrypt_str(row["title_enc"]),
             "content": crypto.decrypt_str(row["content_enc"]),
+            "attachments": attachments,
             "is_sticky": bool(row["is_sticky"]),
             "is_pinned": bool(row["is_pinned"]),
             "color": str(row["color"] or "yellow"),
@@ -1653,23 +1676,30 @@ class OTRDatabase:
         *,
         title: str = "",
         content: str = "",
+        attachments: Optional[list[dict[str, Any]]] = None,
         is_sticky: bool = False,
         is_pinned: bool = False,
         color: str = "yellow",
         author_role: str = "member",
     ) -> int:
         now = now_kst_str()
+        att_enc = (
+            crypto.encrypt_str(json.dumps(attachments, ensure_ascii=False))
+            if attachments
+            else ""
+        )
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO memos (
-                    title_enc, content_enc, is_sticky, is_pinned, color,
+                    title_enc, content_enc, attachments_enc, is_sticky, is_pinned, color,
                     created_at, updated_at, author_role
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     crypto.encrypt_str(str(title or "").strip()),
                     crypto.encrypt_str(str(content or "")),
+                    att_enc,
                     1 if is_sticky else 0,
                     1 if is_pinned else 0,
                     str(color or "yellow"),
@@ -1687,6 +1717,7 @@ class OTRDatabase:
         *,
         title: Optional[str] = None,
         content: Optional[str] = None,
+        attachments: Optional[list[dict[str, Any]]] = None,
         is_pinned: Optional[bool] = None,
         color: Optional[str] = None,
         is_sticky: Optional[bool] = None,
@@ -1699,6 +1730,13 @@ class OTRDatabase:
         if content is not None:
             sets.append("content_enc = ?")
             params.append(crypto.encrypt_str(str(content)))
+        if attachments is not None:
+            sets.append("attachments_enc = ?")
+            params.append(
+                crypto.encrypt_str(json.dumps(attachments, ensure_ascii=False))
+                if attachments
+                else ""
+            )
         if is_pinned is not None:
             sets.append("is_pinned = ?")
             params.append(1 if is_pinned else 0)
@@ -1943,16 +1981,23 @@ class OTRDatabase:
                 counts["api_usage_logs"] += 1
 
             for mm in payload.get("memos", []):
+                mm_atts = mm.get("attachments") or []
+                mm_att_enc = (
+                    crypto.encrypt_str(json.dumps(mm_atts, ensure_ascii=False))
+                    if isinstance(mm_atts, list) and mm_atts
+                    else ""
+                )
                 conn.execute(
                     """
                     INSERT INTO memos (
-                        title_enc, content_enc, is_sticky, is_pinned, color,
+                        title_enc, content_enc, attachments_enc, is_sticky, is_pinned, color,
                         created_at, updated_at, author_role
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         crypto.encrypt_str(str(mm.get("title", ""))),
                         crypto.encrypt_str(str(mm.get("content", ""))),
+                        mm_att_enc,
                         1 if mm.get("is_sticky") else 0,
                         1 if mm.get("is_pinned") else 0,
                         str(mm.get("color", "yellow")),

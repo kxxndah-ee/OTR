@@ -11,6 +11,7 @@ OTR (On The Record) SQLite 데이터베이스 관리 모듈.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
@@ -546,7 +547,7 @@ class OTRDatabase:
         years: list[str],
         limit: int = 5,
     ) -> list[dict[str, Any]]:
-        """선별 조회용 관련 공시 상위 N건(기본 5건)을 조회합니다."""
+        """선별 조회용 관련 공시 상위 N건(기본 5건)을 조회합니다. (전 기간 공시 + 공시원문/주석 매칭 + DART 용어 매핑 반영)"""
         safe_limit = clamp_limit(limit)
         with self._connect() as conn:
             rows = conn.execute(
@@ -555,36 +556,152 @@ class OTRDatabase:
                        flr_nm, pblntf_ty, summary, dart_url
                 FROM disclosures
                 WHERE stock_code = ?
-                ORDER BY rcept_dt DESC
-                LIMIT 300
+                ORDER BY rcept_dt DESC, rcept_no DESC
+                """,
+                (stock_code,),
+            ).fetchall()
+            note_title_rows = conn.execute(
+                """
+                SELECT rcept_no, section_title, substr(content, 1, 2000) AS content_head
+                FROM disclosure_notes
+                WHERE stock_code = ?
                 """,
                 (stock_code,),
             ).fetchall()
 
-        scored: list[tuple[float, dict[str, Any]]] = []
-        clean_kws = [k.strip().lower() for k in keywords if k and len(k.strip()) >= 2]
+        notes_text_by_rcept: dict[str, list[str]] = {}
+        for nr in note_title_rows:
+            rno = str(nr["rcept_no"] or "")
+            if rno and len(notes_text_by_rcept.get(rno, ())) < 3:
+                notes_text_by_rcept.setdefault(rno, []).append(
+                    f"{nr['section_title'] or ''} {nr['content_head'] or ''}".lower()
+                )
+
+        # 단일 기업 DB에서 모든 공시에 공통 출현해 변별력이 없는 회사명/보도 관용어 제외
+        _noise_kws = {
+            "코오롱글로벌",
+            "코오롱",
+            "글로벌",
+            "당사",
+            "회사",
+            "기업",
+            "기자",
+            "기사",
+            "보도",
+            "단독",
+            "업계",
+        }
+        clean_kws = [
+            k.strip().lower()
+            for k in keywords
+            if k and len(k.strip()) >= 2 and k.strip().lower() not in _noise_kws
+        ]
         clean_years = [str(y).strip() for y in years if str(y).strip().isdigit()]
 
+        # 기사 일상 용어 -> Open DART 공식 공시명(report_nm) 연관어 확장
+        _dart_synonym_map: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
+            (("배당", "배당금", "주당배당", "현금배당"), ("배당",)),
+            (("합병", "흡수합병", "인수", "분할", "엠오디", "엘에스아이"), ("합병", "분할", "주요사항보고서", "영업양수", "영업양도")),
+            (("실적", "매출", "매출액", "영업이익", "순이익", "당기순이익", "적자", "흑자", "부채비율", "부채", "유동성", "현금흐름"), ("영업(잠정)실적", "매출액또는손익구조", "분기보고서", "반기보고서", "사업보고서")),
+            (("채무보증", "지급보증", "pf", "우발채무", "우발부채", "책임준공", "보증"), ("채무보증", "분기보고서", "반기보고서", "사업보고서")),
+            (("소송", "판결", "분쟁", "청구", "손해배상", "부당이득", "과징금", "공정위", "제재", "압수", "행정처분"), ("소송", "판결", "과징금", "행정처분", "영업정지", "풍문")),
+            (("수주", "계약", "공사", "착공", "해지", "도급", "정비사업", "재개발", "재건축"), ("단일판매", "공급계약")),
+            (("중대재해", "재해", "사망", "안전사고", "산재"), ("중대재해",)),
+            (("자사주", "자기주식", "소각"), ("자기주식",)),
+            (("유상증자", "증자", "전환사채", "신주인수권", "회사채", "사채"), ("유상증자", "사채", "주요사항보고서")),
+            (("대표이사", "사장", "임원", "지분", "최대주주", "주주총회", "주총"), ("대표이사", "최대주주", "주주총회", "임원")),
+            (("풍문", "해명", "조회공시", "매각", "철수"), ("풍문", "해명", "조회공시", "투자판단")),
+            (("자산매각", "유형자산", "양도", "양수"), ("유형자산", "양도", "양수")),
+        ]
+        kw_joined = " ".join(clean_kws)
+        dart_report_boost_terms: set[str] = set()
+        for triggers, targets in _dart_synonym_map:
+            if any(t in kw_joined for t in triggers):
+                dart_report_boost_terms.update(targets)
+
+        scored: list[tuple[float, dict[str, Any]]] = []
         for idx, row in enumerate(rows):
             d = dict(row)
-            haystack = f"{d['report_nm']} {d['summary']} {d['pblntf_ty']}".lower()
-            score = 0.0
+            nm_low = str(d["report_nm"] or "").lower()
+            sum_low = str(d["summary"] or "").lower()
+            ty_low = str(d["pblntf_ty"] or "").lower()
+            rno = str(d["rcept_no"] or "")
+            is_periodic = any(k in nm_low for k in ("사업보고서", "반기보고서", "분기보고서"))
+            is_contract = any(k in nm_low for k in ("단일판매", "공급계약"))
+            note_blob = "" if is_periodic else " ".join(notes_text_by_rcept.get(rno, []))
+            # 단일판매·공급계약 서식에 공통 인쇄되는 일반 양식어는 특정 계약 매칭 점수에서 제외해 무관한 과거 계약이 배당·실적·합병 공시를 밀어내지 않도록 방지
+            _contract_form_words = {"계약", "계약금액", "매출", "매출액", "수주", "공사", "공급", "단일판매"}
+
+            kw_score = 0.0
+            distinct_hits = 0
             for kw in clean_kws:
-                if kw in d["report_nm"].lower():
-                    score += 4.0
-                elif kw in haystack:
-                    score += 2.0
-            if clean_years and any(d["rcept_dt"].startswith(y) for y in clean_years):
-                score += 2.5
-            # 동일 건 기재정정·최신 공시 우선 가중치
-            nm_low = d["report_nm"].lower()
+                if kw in nm_low:
+                    kw_score += 5.5
+                    distinct_hits += 1
+                elif note_blob and kw in note_blob:
+                    if is_contract and kw in _contract_form_words:
+                        continue
+                    kw_score += 4.8
+                    distinct_hits += 1
+                elif kw in sum_low or kw in ty_low:
+                    if is_contract and kw in _contract_form_words:
+                        continue
+                    kw_score += 2.0
+                    distinct_hits += 1
+
+            # DART 공식 공시명 매핑 보너스 (예: 기사 '배당' -> '현금ㆍ현물배당결정', '매출' -> '분기보고서/잠정실적')
+            for term in dart_report_boost_terms:
+                if term in nm_low:
+                    kw_score += 2.8 if is_periodic else (1.8 if is_contract else 4.2)
+                    break
+
+            # 다중 키워드 동시 적중 보너스
+            if distinct_hits >= 2:
+                kw_score += min(4.0, (distinct_hits - 1) * 1.2)
+
+            score = kw_score
+            if clean_years and any(str(d["rcept_dt"]).startswith(y) for y in clean_years):
+                score += 2.5 if kw_score > 0 else 0.8
+
+            # 동일 건 기재정정·최신 공시 우선 가중치: 키워드가 전혀 안 맞은 공시가 관련 공시를 덮어쓰지 않도록 제한
             if "기재정정" in nm_low or "정정" in nm_low:
-                score += 2.2
-            recency_bonus = max(0.0, 2.0 - idx * 0.015)
+                score += 1.4 if kw_score > 0 else 0.15
+
+            recency_bonus = max(0.0, 1.5 - idx * 0.004)
             scored.append((score + recency_bonus, d))
 
         scored.sort(key=lambda pair: (pair[0], pair[1]["rcept_dt"], pair[1]["rcept_no"]), reverse=True)
-        return [d for _, d in scored[:safe_limit]]
+        # 동일 공시유형(단일판매·채무보증·배당 등)이 전체 슬롯을 독식해 타 관련 공시가 밀려나는 현상 방지
+        max_per_family = 3 if safe_limit >= 10 else safe_limit
+        selected: list[dict[str, Any]] = []
+        overflow: list[dict[str, Any]] = []
+        family_counts: dict[str, int] = {}
+        for _, d in scored:
+            raw_nm = str(d.get("report_nm", ""))
+            if any(k in raw_nm for k in ("단일판매", "공급계약")):
+                fam_key = "__contract__"
+            elif "채무보증" in raw_nm:
+                fam_key = "__guarantee__"
+            elif "배당" in raw_nm:
+                fam_key = "__dividend__"
+            elif any(k in raw_nm for k in ("사업보고서", "반기보고서", "분기보고서")):
+                fam_key = "__periodic__"
+            elif any(k in raw_nm for k in ("잠정", "손익구조")):
+                fam_key = "__earnings__"
+            else:
+                fam_key = re.sub(r"\[[^\]]*(?:정정|첨부)[^\]]*\]", "", raw_nm)
+                fam_key = re.sub(r"[\sㆍ·,()\-]+", "", fam_key).lower()
+            cnt = family_counts.get(fam_key, 0)
+            if cnt < max_per_family:
+                family_counts[fam_key] = cnt + 1
+                selected.append(d)
+                if len(selected) >= safe_limit:
+                    break
+            else:
+                overflow.append(d)
+        if len(selected) < safe_limit and overflow:
+            selected.extend(overflow[: safe_limit - len(selected)])
+        return selected[:safe_limit]
 
     def upsert_financials(self, items: list[dict[str, Any]]) -> int:
         if not items:
@@ -794,12 +911,28 @@ class OTRDatabase:
                 FROM disclosure_notes
                 WHERE stock_code = ?
                 ORDER BY rcept_dt DESC, id ASC
-                LIMIT 600
                 """,
                 (stock_code,),
             ).fetchall()
 
-        clean_kws = [k.strip().lower() for k in keywords if k and len(k.strip()) >= 2]
+        _noise_kws = {
+            "코오롱글로벌",
+            "코오롱",
+            "글로벌",
+            "당사",
+            "회사",
+            "기업",
+            "기자",
+            "기사",
+            "보도",
+            "단독",
+            "업계",
+        }
+        clean_kws = [
+            k.strip().lower()
+            for k in keywords
+            if k and len(k.strip()) >= 2 and k.strip().lower() not in _noise_kws
+        ]
         clean_years = [str(y).strip() for y in years if str(y).strip().isdigit()]
         scored: list[tuple[float, dict[str, Any]]] = []
 
@@ -807,16 +940,24 @@ class OTRDatabase:
             d = dict(row)
             title_low = f"{d['report_nm']} {d['section_title']}".lower()
             body_low = d["content"].lower()
-            score = 0.0
+            kw_score = 0.0
+            distinct_hits = 0
             for kw in clean_kws:
                 if kw in title_low:
-                    score += 5.0
+                    kw_score += 5.5
+                    distinct_hits += 1
                 elif kw in body_low:
-                    score += 2.5
+                    kw_score += 2.5
+                    distinct_hits += 1
+            if distinct_hits >= 2:
+                kw_score += min(5.0, (distinct_hits - 1) * 1.5)
+            score = kw_score
             if clean_years and any(d["rcept_dt"].startswith(y) or y in d["report_nm"] for y in clean_years):
-                score += 2.0
+                score += 2.0 if kw_score > 0 else 0.6
+            if kw_score > 0 and ("기재정정" in title_low or "정정" in title_low):
+                score += 0.6
             if score > 0 or not clean_kws:
-                recency = max(0.0, 1.0 - idx * 0.005)
+                recency = max(0.0, 1.0 - idx * 0.002)
                 scored.append((score + recency, d))
 
         scored.sort(key=lambda pair: (pair[0], pair[1]["rcept_dt"]), reverse=True)

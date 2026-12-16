@@ -99,13 +99,16 @@ if (
     or "limit" not in _database_mod.OTRDatabase.list_reference_docs.__code__.co_varnames
     or "media_outlet" not in _database_mod.OTRDatabase.update_reference_doc_info.__code__.co_varnames
     or "attachments" not in _database_mod.OTRDatabase.add_memo.__code__.co_varnames
+    or "_dart_synonym_map" not in _database_mod.OTRDatabase.get_disclosures_for_retrieval.__code__.co_varnames
 ):
     _database_mod = importlib.reload(_database_mod)
 if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
     _dart_client_mod = importlib.reload(_dart_client_mod)
 if (
     not hasattr(_retriever_mod, "_parse_explicit_release_date_from_content")
+    or not hasattr(_retriever_mod, "extract_factcheck_keywords")
     or "search_scope" not in _retriever_mod.build_selective_context.__code__.co_varnames
+    or "fact_check_mode" not in _retriever_mod.build_selective_context.__code__.co_varnames
 ):
     _retriever_mod = importlib.reload(_retriever_mod)
 if (
@@ -116,6 +119,7 @@ if (
     or "reporter_reporting_gaps" not in _ai_engine_mod.PressReleaseSchema.model_fields
     or not hasattr(_ai_engine_mod.PREngine, "propose_pushback_items")
     or "article_type" not in _ai_engine_mod.PREngine.generate_press_release.__code__.co_varnames
+    or "max_keywords" not in _ai_engine_mod.PREngine.analyze_query_with_flash.__code__.co_varnames
     or "ceo_weekly_agenda" not in _ai_engine_mod.KGCAnalysisSchema.model_fields
 ):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
@@ -180,6 +184,7 @@ from retriever import (
     deduplicate_disclosures_prefer_latest,
     extract_document_media_outlet,
     extract_document_release_date,
+    extract_factcheck_keywords,
     local_analyze_query,
     match_similar_archives,
 )
@@ -4751,6 +4756,14 @@ with tab_factcheck:
                     with fcf_del:
                         if st.button("", icon=":material/close:", help="파일 삭제", key="fc_f_del_btn", use_container_width=True):
                             st.session_state.pop("fc_attached_file", None)
+                            if not str(st.session_state.get("fc_url_input", "") or "").strip():
+                                st.session_state["fc_body_extracted"] = False
+                                st.session_state["fc_article_title"] = ""
+                                st.session_state["fc_article_media"] = ""
+                                st.session_state["fc_article_body"] = ""
+                                st.session_state["fc_title_edit"] = ""
+                                st.session_state["fc_media_edit"] = ""
+                                st.session_state["fc_body_edit"] = ""
                             st.rerun()
             else:
                 fc_replaced = None
@@ -4810,6 +4823,7 @@ with tab_factcheck:
             st.session_state["fc_title_edit"] = inferred_title
             st.session_state["fc_media_edit"] = inferred_media
             st.session_state["fc_body_edit"] = extracted_fc
+            st.session_state["fc_body_extracted"] = True
             st.session_state.pop("last_factcheck_result", None)
             if fc_replaced is not None:
                 st.session_state["fc_replace_nonce"] = _fc_rep_nonce + 1
@@ -4830,6 +4844,7 @@ with tab_factcheck:
                 st.session_state["fc_title_edit"] = fetched_art.title
                 st.session_state["fc_media_edit"] = fetched_art.media
                 st.session_state["fc_body_edit"] = fetched_art.body
+                st.session_state["fc_body_extracted"] = True
                 st.session_state.pop("last_factcheck_result", None)
                 st.success(fetched_art.message)
                 st.rerun()
@@ -4843,6 +4858,7 @@ with tab_factcheck:
                 if fetched_art.body:
                     st.session_state["fc_article_body"] = fetched_art.body
                     st.session_state["fc_body_edit"] = fetched_art.body
+                st.session_state["fc_body_extracted"] = True
                 st.warning(fetched_art.message)
         elif _fc_att:
             inferred_title = Path(str(_fc_att.get("name") or "")).stem
@@ -4853,37 +4869,44 @@ with tab_factcheck:
             st.session_state["fc_title_edit"] = inferred_title
             st.session_state["fc_media_edit"] = ""
             st.session_state["fc_body_edit"] = extracted_fc
+            st.session_state["fc_body_extracted"] = True
             st.session_state.pop("last_factcheck_result", None)
             st.rerun()
         else:
             st.warning("URL을 입력하거나 파일을 선택한 뒤 본문 추출을 누르세요.")
 
-    fc_t1, fc_t2 = st.columns([2.5, 1.2])
-    with fc_t1:
-        fc_title = st.text_input(
-            "제목",
-            value=st.session_state.get("fc_article_title", ""),
-            placeholder="제목",
-            key="fc_title_edit",
-            label_visibility="collapsed",
-        )
-    with fc_t2:
-        fc_media = st.text_input(
-            "매체명",
-            value=st.session_state.get("fc_article_media", ""),
-            placeholder="매체명",
-            key="fc_media_edit",
-            label_visibility="collapsed",
-        )
+    _fc_show_extracted = bool(st.session_state.get("fc_body_extracted", False))
+    if _fc_show_extracted:
+        fc_t1, fc_t2 = st.columns([2.5, 1.2])
+        with fc_t1:
+            fc_title = st.text_input(
+                "제목",
+                value=st.session_state.get("fc_article_title", ""),
+                placeholder="제목",
+                key="fc_title_edit",
+                label_visibility="collapsed",
+            )
+        with fc_t2:
+            fc_media = st.text_input(
+                "매체명",
+                value=st.session_state.get("fc_article_media", ""),
+                placeholder="매체명",
+                key="fc_media_edit",
+                label_visibility="collapsed",
+            )
 
-    fc_body = st.text_area(
-        "내용",
-        value=st.session_state.get("fc_article_body", ""),
-        placeholder="내용",
-        height="content",
-        key="fc_body_edit",
-        label_visibility="collapsed",
-    )
+        fc_body = st.text_area(
+            "내용",
+            value=st.session_state.get("fc_article_body", ""),
+            placeholder="내용",
+            height="content",
+            key="fc_body_edit",
+            label_visibility="collapsed",
+        )
+    else:
+        fc_title = str(st.session_state.get("fc_article_title", "") or "")
+        fc_media = str(st.session_state.get("fc_article_media", "") or "")
+        fc_body = str(st.session_state.get("fc_article_body", "") or "")
 
     fc_request = st.text_area(
         "요청내용",
@@ -4909,24 +4932,44 @@ with tab_factcheck:
                 _render_busy_progress(fc_btn_slot, "실행", 0)
                 _fc_req_clean = fc_request.strip()
                 _fc_query_seed = (
-                    f"{fc_title}\n{_fc_req_clean}\n{fc_body[:1500]}"
+                    f"[제목] {fc_title}\n[확인 요청] {_fc_req_clean}\n[본문]\n{fc_body[:4500]}"
                     if _fc_req_clean
-                    else f"{fc_title}\n{fc_body[:1500]}"
+                    else f"[제목] {fc_title}\n[본문]\n{fc_body[:4500]}"
                 )
-                plan = local_analyze_query(_fc_query_seed, "사건/사고/민원", "부정")
+                try:
+                    plan, _fc_flash_cost = pr_engine.analyze_query_with_flash(
+                        query=_fc_query_seed,
+                        issue_tag="팩트체크",
+                        tone="중립",
+                        actor_role=current_role,
+                        max_keywords=16,
+                    )
+                except Exception:
+                    plan = local_analyze_query(_fc_query_seed, "기타", "중립")
+                    _fc_flash_cost = 0.0
+                # 기사 전체 본문·제목·요청내용에서 공시·주석 대조 키워드를 폭넓게 보강 (앞부분 8단어 절단 및 고정 이슈태그 편향 제거)
+                plan.keywords = extract_factcheck_keywords(
+                    fc_title,
+                    fc_body,
+                    _fc_req_clean,
+                    extra_keywords=plan.keywords,
+                    max_keywords=24,
+                )
                 _render_busy_progress(fc_btn_slot, "실행", 25)
                 ctx = build_selective_context(
                     db,
                     crypto,
                     stock_code=stock_code,
                     query=(
-                        f"{fc_title}\n{_fc_req_clean}\n{fc_body[:2000]}"
+                        f"{fc_title}\n{_fc_req_clean}\n{fc_body[:3000]}"
                         if _fc_req_clean
-                        else f"{fc_title}\n{fc_body[:2000]}"
+                        else f"{fc_title}\n{fc_body[:3000]}"
                     ),
-                    issue_tag="사건/사고/민원",
+                    issue_tag="",
                     analysis=plan,
                     decrypted_archives=get_session_decrypted_archives(),
+                    fact_check_mode=True,
+                    dart_client=dart_client,
                 )
                 guidelines = db.get_guidelines(crypto)
                 _render_busy_progress(fc_btn_slot, "실행", 55)
@@ -4938,6 +4981,7 @@ with tab_factcheck:
                     focus_request=_fc_req_clean,
                     actor_role=current_role,
                 )
+                fc_meta["cost_usd"] = float(fc_meta.get("cost_usd", 0.0)) + float(_fc_flash_cost or 0.0)
                 _render_busy_progress(fc_btn_slot, "실행", 85)
                 # 팩트체크 완료 즉시 아카이브에 자동 암호화 저장
                 fc_items_auto = fc_res.get("items", [])
@@ -4974,6 +5018,23 @@ with tab_factcheck:
                     "body": fc_body.strip(),
                     "result": fc_res,
                     "meta": fc_meta,
+                    "matched_disclosures": [
+                        {
+                            "rcept_dt": str(d.get("rcept_dt", "")),
+                            "report_nm": str(d.get("report_nm", "")),
+                            "dart_url": str(d.get("dart_url", "")),
+                        }
+                        for d in (ctx.disclosures or [])
+                    ],
+                    "matched_notes": [
+                        {
+                            "rcept_dt": str(n.get("rcept_dt", "")),
+                            "report_nm": str(n.get("report_nm", "")),
+                            "section_title": str(n.get("section_title", "")),
+                        }
+                        for n in (ctx.disclosure_notes or [])
+                    ],
+                    "matched_fin_count": len(ctx.financials or []),
                 }
                 st.session_state["tab2_fc_ext_hist_page"] = 1
                 st.rerun()
@@ -4987,13 +5048,36 @@ with tab_factcheck:
         fc_res = last_fc["result"]
         fc_meta = last_fc["meta"]
         fc_items = fc_res.get("items", [])
+        fc_discs_used = last_fc.get("matched_disclosures") or []
+        fc_notes_used = last_fc.get("matched_notes") or []
+        fc_fin_cnt = int(last_fc.get("matched_fin_count") or 0)
 
         st.divider()
         st.markdown("### 팩트체크 결과 (취소선: 기사 원문 / 빨간색: DB 확인 팩트)")
         st.caption(
-            f"검출 항목: {len(fc_items)}건 · 모델: `{fc_meta.get('model_id')}` · "
-            f"추정 비용 ${fc_meta.get('cost_usd', 0.0):.4f}"
+            f"검출 항목: {len(fc_items)}건 · 대조 공시: {len(fc_discs_used)}건 · "
+            f"공시 주석·원문: {len(fc_notes_used)}건 · 재무: {fc_fin_cnt}건 · "
+            f"모델: `{fc_meta.get('model_id')}` · 추정 비용 ${fc_meta.get('cost_usd', 0.0):.4f}"
         )
+
+        if fc_discs_used or fc_notes_used:
+            with st.expander(f"대조에 사용된 공시·주석 보기 (공시 {len(fc_discs_used)}건 / 주석·원문 {len(fc_notes_used)}건)", expanded=False):
+                if fc_discs_used:
+                    st.markdown("**선별 공시**")
+                    for _d in fc_discs_used:
+                        _dt = _d.get("rcept_dt", "")
+                        _dt_f = f"{_dt[:4]}-{_dt[4:6]}-{_dt[6:8]}" if len(_dt) == 8 else _dt
+                        _url = _d.get("dart_url", "")
+                        if _url:
+                            st.markdown(f"- [{_dt_f}] [{_d.get('report_nm', '')}]({_url})")
+                        else:
+                            st.markdown(f"- [{_dt_f}] {_d.get('report_nm', '')}")
+                if fc_notes_used:
+                    st.markdown("**대조 주석·공시 원문**")
+                    for _n in fc_notes_used:
+                        _ndt = _n.get("rcept_dt", "")
+                        _ndt_f = f"{_ndt[:4]}-{_ndt[4:6]}-{_ndt[6:8]}" if len(_ndt) == 8 else _ndt
+                        st.markdown(f"- [{_ndt_f}] {_n.get('report_nm', '')} — {_n.get('section_title', '')}")
 
         if last_fc.get("title"):
             st.markdown(f"**기사 제목:** {last_fc['title']}" + (f" ({last_fc['media']})" if last_fc.get("media") else ""))

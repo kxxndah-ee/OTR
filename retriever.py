@@ -456,22 +456,237 @@ def _extract_relevant_snippet(content: str, keywords: list[str], max_chars: int 
         return content
 
     lower = content.lower()
+    _noise = {"코오롱글로벌", "코오롱", "글로벌", "당사", "회사", "기업", "기자", "기사", "보도"}
+    eff_kws = [kw.lower() for kw in keywords if kw and kw.lower() not in _noise]
+    if not eff_kws:
+        eff_kws = [kw.lower() for kw in keywords if kw]
+
+    # 팩트체크 등 긴 컨텍스트(>= 1800자)에서는 서로 떨어진 2개 핵심 구간을 함께 발췌해 표·수치 누락 방지
+    if max_chars >= 1800 and len(content) > max_chars + 400 and eff_kws:
+        half = max_chars // 2
+        step = 200
+        windows: list[tuple[int, int]] = []
+        for start in range(0, max(1, len(content) - half + 1), step):
+            w = lower[start : start + half]
+            hits = sum(1 for kw in eff_kws if kw in w)
+            if hits > 0:
+                windows.append((hits, start))
+        if windows:
+            windows.sort(key=lambda pair: (pair[0], -pair[1]), reverse=True)
+            pos1 = windows[0][1]
+            pos2 = -1
+            for _, cand_pos in windows[1:]:
+                if abs(cand_pos - pos1) >= half:
+                    pos2 = cand_pos
+                    break
+            if pos2 >= 0:
+                p_first, p_second = sorted((pos1, pos2))
+                s1 = content[p_first : p_first + half].strip()
+                s2 = content[p_second : p_second + half].strip()
+                pre1 = "..." if p_first > 0 else ""
+                suf2 = "..." if (p_second + half) < len(content) else ""
+                return f"{pre1}{s1}\n[...중략...]\n{s2}{suf2}"
+
     best_pos = 0
     best_hits = -1
     step = 200
     for start in range(0, max(1, len(content) - max_chars + 1), step):
         window = lower[start : start + max_chars]
-        hits = sum(1 for kw in keywords if kw and kw.lower() in window)
+        hits = sum(1 for kw in eff_kws if kw in window)
         if hits > best_hits:
             best_hits = hits
             best_pos = start
-            if hits == len(keywords) and hits > 0:
+            if hits == len(eff_kws) and hits > 0:
                 break
 
     snippet = content[best_pos : best_pos + max_chars].strip()
     prefix = "..." if best_pos > 0 else ""
     suffix = "..." if (best_pos + max_chars) < len(content) else ""
     return f"{prefix}{snippet}{suffix}"
+
+
+_FACTCHECK_NOISE_WORDS = {
+    "코오롱글로벌",
+    "코오롱",
+    "글로벌",
+    "단독",
+    "기자",
+    "입력",
+    "수정",
+    "보도",
+    "언론",
+    "매체",
+    "업계",
+    "올해",
+    "지난해",
+    "전년",
+    "대비",
+    "기록",
+    "예정",
+    "계획",
+    "전망",
+    "관계자",
+    "밝혔다",
+    "전했다",
+    "따르면",
+    "가운데",
+    "통해",
+    "대한",
+    "관련",
+    "기준",
+    "수준",
+    "규모",
+    "이상",
+    "미만",
+    "약간",
+    "최근",
+    "현재",
+    "이후",
+    "이전",
+    "당시",
+    "이번",
+    "지난",
+    "한편",
+    "특히",
+    "또한",
+    "하지만",
+    "그러나",
+    "따라",
+    "위해",
+    "대해",
+    "건설사",
+    "건설업계",
+}
+
+_FACTCHECK_DOMAIN_PRIORITY_TERMS = (
+    "매출",
+    "매출액",
+    "영업이익",
+    "영업손실",
+    "순이익",
+    "당기순이익",
+    "적자",
+    "흑자",
+    "부채",
+    "부채비율",
+    "차입금",
+    "유동성",
+    "현금흐름",
+    "수주",
+    "수주잔고",
+    "계약",
+    "계약금액",
+    "해지",
+    "미청구공사",
+    "pf",
+    "채무보증",
+    "지급보증",
+    "우발부채",
+    "우발채무",
+    "책임준공",
+    "배당",
+    "배당금",
+    "자사주",
+    "자기주식",
+    "합병",
+    "흡수합병",
+    "분할",
+    "유상증자",
+    "전환사채",
+    "사채",
+    "소송",
+    "판결",
+    "과징금",
+    "공정위",
+    "중대재해",
+    "행정처분",
+    "풍력",
+    "수처리",
+    "모듈러",
+    "하늘채",
+    "대표이사",
+    "최대주주",
+    "엠오디",
+    "엘에스아이",
+)
+
+
+def extract_factcheck_keywords(
+    article_title: str,
+    article_body: str,
+    focus_request: str = "",
+    *,
+    extra_keywords: list[str] | None = None,
+    max_keywords: int = 24,
+) -> list[str]:
+    """
+    기사 제목·요청내용·본문 전체에서 공시·주석 대조에 필요한 핵심 키워드(사업명·재무항목·공시유형·고유명사)를
+    앞부분 절단 없이 폭넓게 추출합니다.
+    """
+    merged: list[str] = []
+    seen: set[str] = set()
+
+    def _is_non_search_token(tok: str) -> bool:
+        if len(tok) < 2:
+            return True
+        if tok in _FACTCHECK_NOISE_WORDS or tok in _STOPWORDS:
+            return True
+        # 순수 1~3자리 숫자 또는 금액 표기('300억원', '12조', '3조원') 제외
+        if tok.isdigit() and len(tok) < 4:
+            return True
+        if re.fullmatch(r"\d+(?:조|억|만|천|백만|원|억원|조원|만원|개월|년|월|일|건|배|곳)", tok):
+            return True
+        # 한국어 서술어 어미(동사/형용사 활용형) 제외 -> 고유명사·명사 위주 보존
+        if re.search(r"(했다|였다|됐다|이다|이었다|었고|졌다|있다|없다|한다|된다|하며|하고|에서|으로|까지|부터)$", tok):
+            return True
+        return False
+
+    def _add(tok: str) -> None:
+        clean = (tok or "").strip().lower()
+        if _is_non_search_token(clean):
+            return
+        if clean not in seen:
+            seen.add(clean)
+            merged.append(clean)
+
+    # 1) Flash 분석 키워드 및 사용자 요청내용 키워드 최우선 반영
+    for kw in extra_keywords or []:
+        _add(kw)
+    for tok in tokenize_korean_query(focus_request or ""):
+        _add(tok)
+
+    # 2) 본문 전체에 등장하는 핵심 재무·공시 도메인 용어 우선 포착
+    full_low = f"{article_title or ''}\n{focus_request or ''}\n{article_body or ''}".lower()
+    for dterm in _FACTCHECK_DOMAIN_PRIORITY_TERMS:
+        if dterm in full_low:
+            _add(dterm)
+
+    # 3) 제목 키워드
+    for tok in tokenize_korean_query(article_title or ""):
+        _add(tok)
+
+    # 4) 본문 전체에서 빈도·고유명사(현장명·프로젝트명·자회사명 등) 상위 토큰 추출
+    body_tokens = tokenize_korean_query((article_body or "")[:8000])
+    freq: dict[str, int] = {}
+    first_pos: dict[str, int] = {}
+    for idx, tok in enumerate(body_tokens):
+        if _is_non_search_token(tok):
+            continue
+        freq[tok] = freq.get(tok, 0) + 1
+        if tok not in first_pos:
+            first_pos[tok] = idx
+
+    ranked_body = sorted(
+        freq.keys(),
+        key=lambda t: (freq[t] >= 2, len(t) >= 3, freq[t], -first_pos[t]),
+        reverse=True,
+    )
+    for tok in ranked_body:
+        _add(tok)
+        if len(merged) >= max_keywords:
+            break
+
+    return merged[:max_keywords]
 
 
 LATEST_CORRECTION_RULE = (
@@ -782,37 +997,46 @@ def deduplicate_disclosures_prefer_latest(
     disclosures: list[dict[str, Any]],
     limit: int = 5,
     notes_by_rcept: dict[str, str] | None = None,
+    preserve_input_order: bool = False,
 ) -> list[dict[str, Any]]:
     """
     동일 공시(사업보고서·반기·분기보고서, 단일판매·공급계약체결, 소송 등)에서
     본문의 체결계약명·사건명·정정관련 공시서류제출일과 공시명을 함께 대조해
     접수일·접수번호가 가장 최신인 [기재정정] 버전만 남기고 구버전 중복을 제거합니다.
+    preserve_input_order=True이면 동일 건 중복 제거 후 입력(관련도 점수) 순서를 유지해 상위 limit건을 반환합니다.
     """
     if not disclosures:
         return []
+    indexed = list(enumerate(disclosures))
     ordered = sorted(
-        disclosures,
-        key=lambda d: (str(d.get("rcept_dt", "")), str(d.get("rcept_no", ""))),
+        indexed,
+        key=lambda pair: (str(pair[1].get("rcept_dt", "")), str(pair[1].get("rcept_no", ""))),
         reverse=True,
     )
     notes_map = notes_by_rcept or {}
 
-    deduped: list[dict[str, Any]] = []
-    seen_periodic_keys: set[str] = set()
-    seen_contract_keys: set[str] = set()
-    seen_case_keys: set[str] = set()
-    superseded_base_dates: set[tuple[str, str]] = set()
-    seen_fallback_base_year: set[tuple[str, str]] = set()
+    deduped_pairs: list[tuple[int, dict[str, Any]]] = []
+    seen_periodic_keys: dict[str, int] = {}
+    seen_contract_keys: dict[str, int] = {}
+    seen_case_keys: dict[str, int] = {}
+    superseded_base_dates: dict[tuple[str, str], int] = {}
+    seen_fallback_base_year: dict[tuple[str, str], int] = {}
 
-    for d in ordered:
+    def _bump_rank(slot_idx: int, new_rank: int) -> None:
+        old_rank, old_doc = deduped_pairs[slot_idx]
+        if new_rank < old_rank:
+            deduped_pairs[slot_idx] = (new_rank, old_doc)
+
+    for orig_idx, d in ordered:
         nm = str(d.get("report_nm", ""))
         base = _normalize_disclosure_base_key(nm)
         rcept_dt = str(d.get("rcept_dt", ""))
         rcept_no = str(d.get("rcept_no", ""))
         yr = rcept_dt[:4]
 
-        # 정정 체인에서 이미 더 최신 정정공시가 대체(supersede)한 과거 제출일 공시면 제외
+        # 정정 체인에서 이미 더 최신 정정공시가 대체(supersede)한 과거 제출일 공시면 제외 (관련도 순위는 최신 정정본에 승계)
         if (base, rcept_dt) in superseded_base_dates:
+            _bump_rank(superseded_base_dates[(base, rcept_dt)], orig_idx)
             continue
 
         body_text = notes_map.get(rcept_no, "")
@@ -822,14 +1046,14 @@ def deduplicate_disclosures_prefer_latest(
             "contract_dt": "",
             "case_id": "",
         }
-        if meta["prev_submit_dt"]:
-            superseded_base_dates.add((base, meta["prev_submit_dt"]))
 
         # 1) 정기보고서(사업/반기/분기보고서): 동일 결산기 최신 1건만 유지
         if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
             if base in seen_periodic_keys:
+                _bump_rank(seen_periodic_keys[base], orig_idx)
                 continue
-            seen_periodic_keys.add(base)
+            slot_idx = len(deduped_pairs)
+            seen_periodic_keys[base] = slot_idx
 
         # 2) 단일판매·공급계약체결: 체결계약명(본문 파싱) 기준 동일 계약 최신 1건만 유지
         #    (같은 날짜에 서로 다른 2개 공사가 올라와도 계약명이 다르면 둘 다 보존)
@@ -837,57 +1061,83 @@ def deduplicate_disclosures_prefer_latest(
             cname_key = _norm_entity_key(meta["contract_name"])
             if cname_key:
                 if cname_key in seen_contract_keys:
+                    _bump_rank(seen_contract_keys[cname_key], orig_idx)
                     continue
-                seen_contract_keys.add(cname_key)
+                slot_idx = len(deduped_pairs)
+                seen_contract_keys[cname_key] = slot_idx
+            else:
+                slot_idx = len(deduped_pairs)
 
         # 3) 소송·판결: 사건번호/사건명 기준 동일 소송 최신 1건만 유지
         elif any(k in nm for k in ("소송", "판결")):
             case_key = _norm_entity_key(meta["case_id"])
             if case_key:
                 if case_key in seen_case_keys:
+                    _bump_rank(seen_case_keys[case_key], orig_idx)
                     continue
-                seen_case_keys.add(case_key)
+                slot_idx = len(deduped_pairs)
+                seen_case_keys[case_key] = slot_idx
             else:
                 key_sy = (base, yr)
                 if key_sy in seen_fallback_base_year:
+                    _bump_rank(seen_fallback_base_year[key_sy], orig_idx)
                     continue
-                seen_fallback_base_year.add(key_sy)
+                slot_idx = len(deduped_pairs)
+                seen_fallback_base_year[key_sy] = slot_idx
 
         # 4) 잠정실적·손익구조·행정처분 등: 동일 연도·동일 공시명 최신 1건 유지
         elif any(k in nm for k in ("손익구조", "잠정", "영업정지", "행정처분", "과징금")):
             key_sy = (base, yr)
             if key_sy in seen_fallback_base_year:
+                _bump_rank(seen_fallback_base_year[key_sy], orig_idx)
                 continue
-            seen_fallback_base_year.add(key_sy)
+            slot_idx = len(deduped_pairs)
+            seen_fallback_base_year[key_sy] = slot_idx
+        else:
+            slot_idx = len(deduped_pairs)
 
-        deduped.append(d)
-        if len(deduped) >= limit:
+        if meta["prev_submit_dt"]:
+            superseded_base_dates[(base, meta["prev_submit_dt"])] = slot_idx
+
+        deduped_pairs.append((orig_idx, d))
+        if not preserve_input_order and len(deduped_pairs) >= limit:
             break
-    return deduped
+
+    if preserve_input_order:
+        deduped_pairs.sort(key=lambda pair: pair[0])
+    return [d for _, d in deduped_pairs[:limit]]
 
 
 def deduplicate_notes_prefer_latest(
     notes: list[dict[str, Any]],
     limit: int = 8,
+    preserve_input_order: bool = False,
 ) -> list[dict[str, Any]]:
     """
     사업보고서 본문·주석 및 단일판매·소송 원문에서
     동일 보고서·동일 계약명·동일 소송사건·정정 체인의 최신 [기재정정] 버전만 남기고 구버전을 제거합니다.
+    preserve_input_order=True이면 동일 건 중복 제거 후 입력(관련도 점수) 순서를 유지해 상위 limit건을 반환합니다.
     """
     if not notes:
         return []
+    indexed = list(enumerate(notes))
     ordered = sorted(
-        notes,
-        key=lambda n: (str(n.get("rcept_dt", "")), str(n.get("rcept_no", ""))),
+        indexed,
+        key=lambda pair: (str(pair[1].get("rcept_dt", "")), str(pair[1].get("rcept_no", ""))),
         reverse=True,
     )
-    kept: list[dict[str, Any]] = []
-    seen_periodic_sec: set[tuple[str, str]] = set()
-    seen_contract_keys: set[str] = set()
-    seen_case_keys: set[str] = set()
-    superseded_base_dates: set[tuple[str, str]] = set()
+    kept_pairs: list[tuple[int, dict[str, Any]]] = []
+    seen_periodic_sec: dict[tuple[str, str], int] = {}
+    seen_contract_keys: dict[str, int] = {}
+    seen_case_keys: dict[str, int] = {}
+    superseded_base_dates: dict[tuple[str, str], int] = {}
 
-    for n in ordered:
+    def _bump_rank(slot_idx: int, new_rank: int) -> None:
+        old_rank, old_note = kept_pairs[slot_idx]
+        if new_rank < old_rank:
+            kept_pairs[slot_idx] = (new_rank, old_note)
+
+    for orig_idx, n in ordered:
         nm = str(n.get("report_nm", ""))
         base_rep = _normalize_disclosure_base_key(nm)
         rcept_dt = str(n.get("rcept_dt", ""))
@@ -895,39 +1145,55 @@ def deduplicate_notes_prefer_latest(
         content = str(n.get("content", ""))
 
         if (base_rep, rcept_dt) in superseded_base_dates:
+            _bump_rank(superseded_base_dates[(base_rep, rcept_dt)], orig_idx)
             continue
 
         if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
             k = (base_rep, sec)
             if k in seen_periodic_sec:
+                _bump_rank(seen_periodic_sec[k], orig_idx)
                 continue
-            seen_periodic_sec.add(k)
+            slot_idx = len(kept_pairs)
+            seen_periodic_sec[k] = slot_idx
         elif any(k in nm for k in ("단일판매", "공급계약", "소송", "판결")):
             meta = extract_filing_identity_meta(content, nm)
-            if meta["prev_submit_dt"]:
-                superseded_base_dates.add((base_rep, meta["prev_submit_dt"]))
             if any(k in nm for k in ("단일판매", "공급계약")):
                 ck = _norm_entity_key(meta["contract_name"])
                 if ck:
                     if ck in seen_contract_keys:
+                        _bump_rank(seen_contract_keys[ck], orig_idx)
                         continue
-                    seen_contract_keys.add(ck)
+                    slot_idx = len(kept_pairs)
+                    seen_contract_keys[ck] = slot_idx
+                else:
+                    slot_idx = len(kept_pairs)
             else:
                 sk = _norm_entity_key(meta["case_id"])
                 if sk:
                     if sk in seen_case_keys:
+                        _bump_rank(seen_case_keys[sk], orig_idx)
                         continue
-                    seen_case_keys.add(sk)
+                    slot_idx = len(kept_pairs)
+                    seen_case_keys[sk] = slot_idx
+                else:
+                    slot_idx = len(kept_pairs)
+            if meta["prev_submit_dt"]:
+                superseded_base_dates[(base_rep, meta["prev_submit_dt"])] = slot_idx
         else:
             k = (base_rep, sec)
             if k in seen_periodic_sec:
+                _bump_rank(seen_periodic_sec[k], orig_idx)
                 continue
-            seen_periodic_sec.add(k)
+            slot_idx = len(kept_pairs)
+            seen_periodic_sec[k] = slot_idx
 
-        kept.append(n)
-        if len(kept) >= limit:
+        kept_pairs.append((orig_idx, n))
+        if not preserve_input_order and len(kept_pairs) >= limit:
             break
-    return kept
+
+    if preserve_input_order:
+        kept_pairs.sort(key=lambda pair: pair[0])
+    return [n for _, n in kept_pairs[:limit]]
 
 
 def build_selective_context(
@@ -941,10 +1207,14 @@ def build_selective_context(
     decrypted_archives: list[dict[str, Any]],
     compact_mode: bool = False,
     search_scope: str = "전체 통합",
+    fact_check_mode: bool = False,
+    dart_client: Any = None,
 ) -> RetrievedContextBundle:
     """
     2단계 Python/SQLite 선별 조회:
     검색 범위(전체 통합 / 공시 / 업로드 자료 / 코멘트)에 따라 해당 DB 소스만 정확히 선별해 압축 추출합니다.
+    fact_check_mode=True이면 기사 팩트체크용으로 공시·주석·재무 대조 폭을 확대하고,
+    로컬 주석이 없는 핵심 매칭 공시는 Open DART 원문을 실시간 발췌·캐싱해 대조 정확도를 높입니다.
     """
     scope_norm = str(search_scope or "전체 통합").strip()
     if scope_norm not in ("전체 통합", "공시", "업로드 자료", "코멘트"):
@@ -954,14 +1224,22 @@ def build_selective_context(
     include_archives = scope_norm in ("전체 통합", "코멘트")
     include_refs = scope_norm in ("전체 통합", "업로드 자료")
 
-    disc_limit = 3 if compact_mode else (8 if scope_norm == "공시" else 5)
-    note_limit = 3 if compact_mode else (10 if scope_norm == "공시" else 8)
-    note_chars = 700 if compact_mode else 1500
-    arch_limit = 1 if compact_mode else (8 if scope_norm == "코멘트" else 3)
-    ref_limit = 2 if compact_mode else (8 if scope_norm == "업로드 자료" else 4)
-    snippet_chars = 400 if compact_mode else (1600 if scope_norm == "업로드 자료" else 850)
+    if fact_check_mode and not compact_mode:
+        disc_limit = 12
+        note_limit = 14
+        note_chars = 2400
+        arch_limit = 3
+        ref_limit = 5
+        snippet_chars = 1000
+    else:
+        disc_limit = 3 if compact_mode else (8 if scope_norm == "공시" else 5)
+        note_limit = 3 if compact_mode else (10 if scope_norm == "공시" else 8)
+        note_chars = 700 if compact_mode else 1500
+        arch_limit = 1 if compact_mode else (8 if scope_norm == "코멘트" else 3)
+        ref_limit = 2 if compact_mode else (8 if scope_norm == "업로드 자료" else 4)
+        snippet_chars = 400 if compact_mode else (1600 if scope_norm == "업로드 자료" else 850)
 
-    # 1) 관련 공시 선별 (본문 체결계약명·사건명·정정관련 공시서류제출일까지 대조해 최신 [기재정정] 우선 채택)
+    # 1) 관련 공시 선별 (본문 체결계약명·사건명·정정관련 공시서류제출일까지 대조해 최신 [기재정정] 우선 채택 + 관련도 순위 유지)
     disclosures: list[dict[str, Any]] = []
     disclosure_notes: list[dict[str, Any]] = []
     financials: list[dict[str, Any]] = []
@@ -970,7 +1248,7 @@ def build_selective_context(
             stock_code=stock_code,
             keywords=analysis.keywords,
             years=analysis.years,
-            limit=min(20, disc_limit * 4),
+            limit=min(30, disc_limit * 3),
         )
         notes_by_rcept: dict[str, str] = {}
         for rd in raw_disclosures:
@@ -981,18 +1259,53 @@ def build_selective_context(
                     notes_by_rcept[rno] = str(nlist[0].get("content", ""))
         disclosures = deduplicate_disclosures_prefer_latest(
             raw_disclosures,
-            limit=disc_limit,
+            limit=disc_limit + 6 if fact_check_mode else disc_limit,
             notes_by_rcept=notes_by_rcept,
+            preserve_input_order=True,
         )
+        # 팩트체크 모드: 정기보고서가 공시 목록을 독식하지 않도록 최대 3건으로 제한해 배당·계약·합병·소송 등 수시공시 보존
+        if fact_check_mode and len(disclosures) > disc_limit:
+            diverse_discs: list[dict[str, Any]] = []
+            periodic_cnt = 0
+            for d in disclosures:
+                nm = str(d.get("report_nm", ""))
+                if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
+                    if periodic_cnt >= 3:
+                        continue
+                    periodic_cnt += 1
+                diverse_discs.append(d)
+                if len(diverse_discs) >= disc_limit:
+                    break
+            disclosures = diverse_discs
 
-        # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별 (동일 계약/소송/보고서는 최신 기재정정 우선)
+        # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별 (최신 기재정정 우선 + 관련도 순위 유지)
         raw_notes_all = db.search_disclosure_notes_for_retrieval(
             stock_code=stock_code,
             keywords=analysis.keywords,
             years=analysis.years,
-            limit=min(30, note_limit * 4),
+            limit=min(30, note_limit * 3),
         )
-        raw_notes = deduplicate_notes_prefer_latest(raw_notes_all, limit=note_limit)
+        raw_notes_dedup = deduplicate_notes_prefer_latest(
+            raw_notes_all,
+            limit=note_limit + 10 if fact_check_mode else note_limit,
+            preserve_input_order=True,
+        )
+        # 팩트체크 모드: 동일 주석 제목이 5~6개 분기에 걸쳐 반복 점유하지 않도록 동일 section_title 최대 2개 결산기까지만 포함
+        if fact_check_mode:
+            raw_notes: list[dict[str, Any]] = []
+            sec_counts: dict[str, int] = {}
+            for n in raw_notes_dedup:
+                nm = str(n.get("report_nm", ""))
+                sec = str(n.get("section_title", "")).strip()
+                if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
+                    if sec_counts.get(sec, 0) >= 2:
+                        continue
+                    sec_counts[sec] = sec_counts.get(sec, 0) + 1
+                raw_notes.append(n)
+                if len(raw_notes) >= note_limit:
+                    break
+        else:
+            raw_notes = raw_notes_dedup[:note_limit]
         disclosure_notes = [
             {
                 "rcept_no": n["rcept_no"],
@@ -1004,11 +1317,82 @@ def build_selective_context(
             for n in raw_notes
         ]
 
-        # 2) 해당 기간 핵심 재무 선별 (연도 미지정 시 최근 3개년 또는 축소 모드 2개년)
+        # 1-3) 팩트체크 모드: 로컬 주석이 없는 핵심 매칭 공시(배당·잠정실적·채무보증·합병·해명·중대재해 등)는
+        #      Open DART 원문을 실시간 발췌(최대 4건)해 로컬 캐시에 저장하고 컨텍스트에 즉시 포함
+        if fact_check_mode and dart_client is not None and bool(getattr(dart_client, "api_key", "")):
+            existing_note_rcepts = {str(n.get("rcept_no", "")) for n in disclosure_notes}
+            live_added = 0
+            live_notes: list[dict[str, Any]] = []
+            for d in disclosures:
+                if live_added >= 4:
+                    break
+                rno = str(d.get("rcept_no", ""))
+                nm = str(d.get("report_nm", ""))
+                if not rno or rno in existing_note_rcepts:
+                    continue
+                # 정기보고서는 별도 섹션 동기화 대상이므로 단건 공시 위주로 실시간 발췌
+                if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
+                    continue
+                local_existing = db.get_disclosure_notes_by_rcept(rno)
+                if local_existing:
+                    n0 = local_existing[0]
+                    live_notes.append(
+                        {
+                            "rcept_no": n0["rcept_no"],
+                            "report_nm": n0["report_nm"],
+                            "rcept_dt": n0["rcept_dt"],
+                            "section_title": n0["section_title"],
+                            "snippet": _extract_relevant_snippet(n0["content"], analysis.keywords, max_chars=note_chars),
+                        }
+                    )
+                    existing_note_rcepts.add(rno)
+                    continue
+                try:
+                    excerpt = dart_client.fetch_disclosure_excerpt(
+                        rno,
+                        report_nm=nm,
+                        max_chars=3200,
+                        db=db,
+                    )
+                except Exception:
+                    excerpt = ""
+                if excerpt and excerpt.strip():
+                    sec_label = f"공시 원문 발췌 | {nm[:60]}"
+                    try:
+                        db.upsert_disclosure_notes(
+                            rcept_no=rno,
+                            stock_code=stock_code,
+                            report_nm=nm,
+                            rcept_dt=str(d.get("rcept_dt", "")),
+                            sections=[(sec_label, excerpt.strip())],
+                        )
+                    except Exception:
+                        pass
+                    live_notes.append(
+                        {
+                            "rcept_no": rno,
+                            "report_nm": nm,
+                            "rcept_dt": str(d.get("rcept_dt", "")),
+                            "section_title": sec_label,
+                            "snippet": _extract_relevant_snippet(excerpt.strip(), analysis.keywords, max_chars=note_chars),
+                        }
+                    )
+                    existing_note_rcepts.add(rno)
+                    live_added += 1
+            if live_notes:
+                disclosure_notes = (live_notes + disclosure_notes)[: (note_limit + 4)]
+
+        # 2) 해당 기간 핵심 재무 선별
+        #    팩트체크 모드에서는 기사에 단일 연도(예: 작성일 2026)가 언급되더라도 전년·과거 수치 대조를 위해 최근 5개년 전체 포함
         cur_yr = datetime.now(KST).year
-        target_years_fin = analysis.years if analysis.years else [
-            str(cur_yr - i) for i in range(3 if compact_mode else 4)
-        ]
+        if fact_check_mode:
+            base_years = {str(cur_yr - i) for i in range(5)}
+            base_years.update(str(y) for y in (analysis.years or []) if str(y).isdigit())
+            target_years_fin = sorted(base_years, reverse=True)
+        else:
+            target_years_fin = analysis.years if analysis.years else [
+                str(cur_yr - i) for i in range(3 if compact_mode else 4)
+            ]
         financials = db.get_financials(stock_code=stock_code, years=target_years_fin)
         if not financials:
             all_fin = db.get_financials(stock_code=stock_code)

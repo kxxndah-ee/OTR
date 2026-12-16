@@ -79,7 +79,7 @@ import retriever as _retriever_mod
 import ui_components as _ui_components_mod
 
 # Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
-if not hasattr(_article_fetcher_mod, "_ARTICLE_FETCHER_CLEAN_V2"):
+if not hasattr(_article_fetcher_mod, "_ARTICLE_FETCHER_CLEAN_V3"):
     _article_fetcher_mod = importlib.reload(_article_fetcher_mod)
 from article_fetcher import fetch_article_from_url
 if (
@@ -4935,10 +4935,25 @@ with tab_factcheck:
         except Exception as exc:
             st.error(f"파일 본문 추출 실패: {exc}")
 
-    if fc_load_clicked:
-        if fc_url.strip():
+    _fc_url_clean = fc_url.strip()
+    _fc_looks_like_url = bool(
+        _fc_url_clean
+        and (
+            _fc_url_clean.startswith(("http://", "https://", "www."))
+            or "http://" in _fc_url_clean
+            or "https://" in _fc_url_clean
+        )
+    )
+    _fc_auto_fetch_url = (
+        _fc_looks_like_url
+        and _fc_url_clean != str(st.session_state.get("_fc_last_fetched_url", "") or "")
+    )
+
+    if fc_load_clicked or _fc_auto_fetch_url:
+        if _fc_url_clean:
+            st.session_state["_fc_last_fetched_url"] = _fc_url_clean
             with st.spinner("기사 본문을 추출하는 중..."):
-                fetched_art = fetch_article_from_url(fc_url)
+                fetched_art = fetch_article_from_url(_fc_url_clean)
             if fetched_art.ok:
                 st.session_state["fc_article_title"] = fetched_art.title
                 st.session_state["fc_article_media"] = fetched_art.media
@@ -4947,21 +4962,19 @@ with tab_factcheck:
                 st.session_state["fc_media_edit"] = fetched_art.media
                 st.session_state["fc_body_edit"] = fetched_art.body
                 st.session_state["fc_body_extracted"] = True
+                st.session_state["_fc_fetch_feedback"] = ("success", fetched_art.message)
                 st.session_state.pop("last_factcheck_result", None)
-                st.success(fetched_art.message)
                 st.rerun()
             else:
-                if fetched_art.title:
-                    st.session_state["fc_article_title"] = fetched_art.title
-                    st.session_state["fc_title_edit"] = fetched_art.title
-                if fetched_art.media:
-                    st.session_state["fc_article_media"] = fetched_art.media
-                    st.session_state["fc_media_edit"] = fetched_art.media
-                if fetched_art.body:
-                    st.session_state["fc_article_body"] = fetched_art.body
-                    st.session_state["fc_body_edit"] = fetched_art.body
+                st.session_state["fc_article_title"] = fetched_art.title or ""
+                st.session_state["fc_article_media"] = fetched_art.media or ""
+                st.session_state["fc_article_body"] = fetched_art.body or ""
+                st.session_state["fc_title_edit"] = fetched_art.title or ""
+                st.session_state["fc_media_edit"] = fetched_art.media or ""
+                st.session_state["fc_body_edit"] = fetched_art.body or ""
                 st.session_state["fc_body_extracted"] = True
-                st.warning(fetched_art.message)
+                st.session_state["_fc_fetch_feedback"] = ("warning", fetched_art.message)
+                st.rerun()
         elif _fc_att:
             inferred_title = Path(str(_fc_att.get("name") or "")).stem
             extracted_fc = str(_fc_att.get("text") or "")
@@ -4972,18 +4985,28 @@ with tab_factcheck:
             st.session_state["fc_media_edit"] = ""
             st.session_state["fc_body_edit"] = extracted_fc
             st.session_state["fc_body_extracted"] = True
+            st.session_state["_fc_fetch_feedback"] = ("success", f"파일 본문 추출 완료 ({len(extracted_fc):,}자)")
             st.session_state.pop("last_factcheck_result", None)
             st.rerun()
-        else:
+        elif fc_load_clicked:
             st.warning("URL을 입력하거나 파일을 선택한 뒤 본문 추출을 누르세요.")
+
+    _fc_fb = st.session_state.pop("_fc_fetch_feedback", None)
+    if isinstance(_fc_fb, tuple) and len(_fc_fb) == 2:
+        if _fc_fb[0] == "success":
+            st.success(_fc_fb[1])
+        else:
+            st.warning(_fc_fb[1])
 
     _fc_show_extracted = bool(st.session_state.get("fc_body_extracted", False))
     if _fc_show_extracted:
+        st.session_state.setdefault("fc_title_edit", st.session_state.get("fc_article_title", ""))
+        st.session_state.setdefault("fc_media_edit", st.session_state.get("fc_article_media", ""))
+        st.session_state.setdefault("fc_body_edit", st.session_state.get("fc_article_body", ""))
         fc_t1, fc_t2 = st.columns([2.5, 1.2])
         with fc_t1:
             fc_title = st.text_input(
                 "제목",
-                value=st.session_state.get("fc_article_title", ""),
                 placeholder="제목",
                 key="fc_title_edit",
                 label_visibility="collapsed",
@@ -4991,7 +5014,6 @@ with tab_factcheck:
         with fc_t2:
             fc_media = st.text_input(
                 "매체명",
-                value=st.session_state.get("fc_article_media", ""),
                 placeholder="매체명",
                 key="fc_media_edit",
                 label_visibility="collapsed",
@@ -4999,7 +5021,6 @@ with tab_factcheck:
 
         fc_body = st.text_area(
             "내용",
-            value=st.session_state.get("fc_article_body", ""),
             placeholder="내용",
             height="content",
             key="fc_body_edit",
@@ -5020,6 +5041,8 @@ with tab_factcheck:
 
     def _reset_tab2_factcheck() -> None:
         st.session_state["fc_url_input"] = ""
+        st.session_state["_fc_last_fetched_url"] = ""
+        st.session_state.pop("_fc_fetch_feedback", None)
         st.session_state["fc_request_edit"] = ""
         st.session_state["fc_article_title"] = ""
         st.session_state["fc_article_media"] = ""

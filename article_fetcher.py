@@ -30,13 +30,27 @@ _BODY_SELECTORS = [
     "#newsct_article",
     "#articeBody",
     "#articleBodyContents",
+    "#articleBody",
     "#article-view-content-div",  # 딜사이트 등 NDSoft 계열
+    ".story-news",  # 연합뉴스
+    ".news_cnt_detail_wrap",  # 매일경제
+    "#news_body_area",
+    "#CmAdContent",
     ".article-body",
     ".article_body",
-    ".news_cnt_detail_wrap",  # 매일경제
+    ".article-content",
+    ".article_content",
     ".article-txt",
+    ".article_txt",
+    ".article_view",
+    ".news_view",
+    ".news_body",
+    ".news_text",
     ".view_cont",
+    ".view_body",
     ".viewBox",  # 더벨 일부
+    ".read_txt",
+    ".detail_body",
     "[itemprop='articleBody']",
     "article",
 ]
@@ -47,12 +61,14 @@ _TITLE_SELECTORS = [
     "h1.headline",
     "h1.heading",
     "h1.news_ttl",
+    "h1.tit",
     "h1",
     "meta[property='og:title']",
 ]
 
 
 _ARTICLE_FETCHER_CLEAN_V2 = True
+_ARTICLE_FETCHER_CLEAN_V3 = True
 
 _NOISE_SELECTORS = (
     "script, style, noscript, iframe, aside, nav, footer, button, "
@@ -171,22 +187,75 @@ def _clean_article_text(text: str) -> str:
     return joined[:18_000]
 
 
+def _extract_json_ld_article(soup: BeautifulSoup) -> tuple[str, str, str]:
+    """<script type='application/ld+json'>에 포함된 NewsArticle/Article 본문·제목·매체명을 추출합니다."""
+    import json
+
+    best_title, best_media, best_body = "", "", ""
+    for sc in soup.find_all("script", attrs={"type": re.compile(r"ld\+json", re.I)}):
+        raw = sc.string or sc.get_text() or ""
+        if not raw.strip():
+            continue
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+        stack = data if isinstance(data, list) else [data]
+        while stack:
+            cur = stack.pop(0)
+            if isinstance(cur, list):
+                stack.extend(cur)
+                continue
+            if not isinstance(cur, dict):
+                continue
+            if "@graph" in cur and isinstance(cur["@graph"], list):
+                stack.extend(cur["@graph"])
+            body_cand = cur.get("articleBody")
+            if isinstance(body_cand, str) and len(body_cand.strip()) > len(best_body):
+                best_body = body_cand.strip()
+                if isinstance(cur.get("headline"), str) and cur["headline"].strip():
+                    best_title = cur["headline"].strip()
+                pub = cur.get("publisher")
+                if isinstance(pub, dict) and isinstance(pub.get("name"), str) and pub["name"].strip():
+                    best_media = pub["name"].strip()
+    return best_title, best_media, best_body
+
+
+def _normalize_input_url(raw_url: str) -> str:
+    """앞뒤 공백·불필요 텍스트를 정리하고 스킴 누락 시 https://를 자동 보정합니다."""
+    s = (raw_url or "").strip()
+    if not s:
+        return ""
+    m = re.search(r"https?://[^\s<>\"']+", s)
+    if m:
+        return m.group(0).rstrip(".,);]")
+    if re.match(r"^(?:www\.[a-z0-9\-\.]+|[a-z0-9\-]+(?:\.[a-z0-9\-]+)+\.(?:co\.kr|kr|com|net|org))(?:/|\?|$)", s, flags=re.I):
+        return "https://" + s.split()[0]
+    return s
+
+
 def fetch_article_from_url(url: str) -> FetchedArticle:
     """기사 URL에서 제목·매체명·본문 텍스트를 안전하게 추출합니다."""
-    clean_url = (url or "").strip()
+    clean_url = _normalize_input_url(url)
     if not clean_url or not clean_url.startswith(("http://", "https://")):
         return FetchedArticle(ok=False, url=clean_url, message="http:// 또는 https://로 시작하는 기사 링크를 입력하세요.")
 
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         ),
-        "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Referer": "https://search.naver.com/",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "cross-site",
+        "Upgrade-Insecure-Requests": "1",
     }
 
     try:
-        resp = requests.get(clean_url, headers=headers, timeout=15)
+        resp = requests.get(clean_url, headers=headers, timeout=15, allow_redirects=True)
         if resp.status_code != 200:
             return FetchedArticle(
                 ok=False,
@@ -206,6 +275,9 @@ def fetch_article_from_url(url: str) -> FetchedArticle:
 
     soup = BeautifulSoup(html_text, "html.parser")
 
+    # JSON-LD 구조화 본문 사전 추출 (<script> 제거 전에 수행)
+    ld_title, ld_media, ld_body = _extract_json_ld_article(soup)
+
     # 제목 추출
     title = ""
     for sel in _TITLE_SELECTORS:
@@ -215,6 +287,8 @@ def fetch_article_from_url(url: str) -> FetchedArticle:
             if cand and len(cand.strip()) >= 4:
                 title = cand.strip()
                 break
+    if not title and ld_title:
+        title = ld_title
     if not title and soup.title:
         title = soup.title.get_text(" ", strip=True)
 
@@ -223,6 +297,8 @@ def fetch_article_from_url(url: str) -> FetchedArticle:
     site_meta = soup.select_one("meta[property='og:site_name']")
     if site_meta and site_meta.get("content"):
         media = str(site_meta.get("content")).strip()
+    if not media and ld_media:
+        media = ld_media
     if not media:
         media = urlparse(clean_url).netloc
 
@@ -230,21 +306,32 @@ def fetch_article_from_url(url: str) -> FetchedArticle:
     for tag in soup.select(_NOISE_SELECTORS):
         tag.decompose()
 
-    # 본문 추출 (인라인 태그 사이 과도한 줄바꿈 방지)
+    # 본문 추출 (인라인 태그 사이 과도한 줄바꿈 방지 + 복수 매칭 시 가장 긴 본문 선택)
     body = ""
     for sel in _BODY_SELECTORS:
-        el = soup.select_one(sel)
-        if el is not None:
+        els = soup.select(sel)
+        if not els:
+            continue
+        best_for_sel = ""
+        for el in els[:5]:
             cand = _clean_article_text(_extract_block_aware_text(el))
-            if len(cand) >= 120:
-                body = cand
-                break
+            if len(cand) > len(best_for_sel):
+                best_for_sel = cand
+        if len(best_for_sel) >= 120:
+            body = best_for_sel
+            break
+
+    if len(body) < 120 and len(ld_body) >= 120:
+        body = _clean_article_text(ld_body)
 
     if not body:
         # <p> 태그 폴백
         p_texts = [p.get_text("", strip=True) for p in soup.find_all("p")]
         long_ps = [re.sub(r"[ \t]+", " ", t).strip() for t in p_texts if len(t.strip()) >= 35]
         body = _clean_article_text("\n".join(long_ps))
+
+    if len(body) < 80 and ld_body:
+        body = _clean_article_text(ld_body)
 
     if len(body) < 80:
         return FetchedArticle(

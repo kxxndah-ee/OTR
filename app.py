@@ -2678,8 +2678,9 @@ with tab_comment:
         _t1_ref_list = list(st.session_state.get("tab1_ref_files") or [])
 
         if _t1_ref_list:
+            tab1_ref_replaced = None
             with st.container(key="tab1_ref_file_bar"):
-                t1f_up, t1f_name, t1f_chg, t1f_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
+                t1f_up, t1f_name, t1f_del = st.columns([0.68, 4.38, 0.44], vertical_alignment="center")
                 with t1f_up:
                     with st.container(key="tab1_ref_file_btn"):
                         tab1_ref_uploaded = st.file_uploader(
@@ -2698,14 +2699,6 @@ with tab_comment:
                         f'<div class="otr-fb-filename"><span>{" · ".join(_t1_name_items)}</span></div>',
                         unsafe_allow_html=True,
                     )
-                with t1f_chg:
-                    with st.container(key="tab1_ref_change_btn"):
-                        tab1_ref_replaced = st.file_uploader(
-                            "변경",
-                            accept_multiple_files=True,
-                            key=f"tab1_ref_replace_{_t1_rep_nonce}",
-                            label_visibility="collapsed",
-                        )
                 with t1f_del:
                     if st.button("", icon=":material/close:", help="파일 삭제", key="tab1_rf_del_all", use_container_width=True):
                         st.session_state["tab1_ref_files"] = []
@@ -3243,8 +3236,9 @@ with tab_comment:
                     label_visibility="collapsed",
                 )
                 if _ov_files:
+                    ov_replaced = None
                     with st.container(key="tab1_ov_file_bar"):
-                        ovf_up, ovf_name, ovf_chg, ovf_del = st.columns([0.72, 3.74, 0.44, 0.44], vertical_alignment="center")
+                        ovf_up, ovf_name, ovf_del = st.columns([0.72, 4.18, 0.44], vertical_alignment="center")
                         with ovf_up:
                             with st.container(key="tab1_ov_file_btn"):
                                 ov_uploaded = st.file_uploader(
@@ -3263,14 +3257,6 @@ with tab_comment:
                                 f'<div class="otr-fb-filename"><span>{" · ".join(_ov_name_items)}</span></div>',
                                 unsafe_allow_html=True,
                             )
-                        with ovf_chg:
-                            with st.container(key="tab1_ov_change_btn"):
-                                ov_replaced = st.file_uploader(
-                                    "변경",
-                                        accept_multiple_files=True,
-                                    key=f"ov_replace_{_ov_rep_nonce}",
-                                    label_visibility="collapsed",
-                                )
                         with ovf_del:
                             if st.button("", icon=":material/close:", help="파일 삭제", key="ov_f_del_all", use_container_width=True):
                                 st.session_state["ov_attached_files"] = []
@@ -3644,8 +3630,9 @@ with tab_press:
                 )
 
             if _fn_staged:
+                fn_replaced = None
                 with st.container(key=f"tab3_final_file_bar"):
-                    fnu_up, fnu_name, fnu_chg, fnu_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
+                    fnu_up, fnu_name, fnu_del = st.columns([0.68, 4.38, 0.44], vertical_alignment="center")
                     with fnu_up:
                         with st.container(key="tab3_final_file_btn"):
                             fn_uploaded = st.file_uploader(
@@ -3660,14 +3647,6 @@ with tab_press:
                             f' <span class="otr-fb-len">({len(str(_fn_staged.get("text") or "").strip()):,}자)</span></span></div>',
                             unsafe_allow_html=True,
                         )
-                    with fnu_chg:
-                        with st.container(key="tab3_final_change_btn"):
-                            fn_replaced = st.file_uploader(
-                                "변경",
-                                accept_multiple_files=True,
-                                key=f"{prefix}_final_rep_{_fn_rep_nonce}",
-                                label_visibility="collapsed",
-                            )
                     with fnu_del:
                         if st.button("", icon=":material/close:", help="파일 삭제", key=f"{prefix}_final_del", use_container_width=True):
                             st.session_state.pop(f"{prefix}_final_staged", None)
@@ -3766,8 +3745,9 @@ with tab_press:
         _pr_attached_list = list(st.session_state.get("pr_attached_files") or [])
 
         if _pr_attached_list:
+            pr_replace_files = None
             with st.container(key="tab2_draft_file_bar"):
-                fb_up, fb_name, fb_chg, fb_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
+                fb_up, fb_name, fb_del = st.columns([0.68, 4.38, 0.44], vertical_alignment="center")
                 with fb_up:
                     with st.container(key="tab2_file_btn"):
                         pr_draft_files = st.file_uploader(
@@ -3786,14 +3766,6 @@ with tab_press:
                         f'<div class="otr-fb-filename"><span>{" · ".join(_name_html_items)}</span></div>',
                         unsafe_allow_html=True,
                     )
-                with fb_chg:
-                    with st.container(key="tab2_change_btn"):
-                        pr_replace_files = st.file_uploader(
-                            "변경",
-                            accept_multiple_files=True,
-                            key=f"pr_replace_files_{_pr_rep_nonce}",
-                            label_visibility="collapsed",
-                        )
                 with fb_del:
                     if st.button("", icon=":material/close:", help="파일 삭제", key="pr_af_del_all", use_container_width=True):
                         st.session_state["pr_attached_files"] = []
@@ -4102,8 +4074,9 @@ with tab_press:
                     label_visibility="collapsed",
                 )
                 if _pb_iss_files:
+                    pb_replace_files = None
                     with st.container(key="tab3_pb_file_bar"):
-                        pbi_up, pbi_name, pbi_chg, pbi_del = st.columns([0.72, 3.74, 0.44, 0.44], vertical_alignment="center")
+                        pbi_up, pbi_name, pbi_del = st.columns([0.72, 4.18, 0.44], vertical_alignment="center")
                         with pbi_up:
                             with st.container(key="tab3_pb_file_btn"):
                                 pb_upload_files = st.file_uploader(
@@ -4122,14 +4095,6 @@ with tab_press:
                                 f'<div class="otr-fb-filename"><span>{" · ".join(_pbi_name_items)}</span></div>',
                                 unsafe_allow_html=True,
                             )
-                        with pbi_chg:
-                            with st.container(key="tab3_pb_change_btn"):
-                                pb_replace_files = st.file_uploader(
-                                    "변경",
-                                        accept_multiple_files=True,
-                                    key=f"pb_iss_replace_{_pb_iss_rep_nonce}",
-                                    label_visibility="collapsed",
-                                )
                         with pbi_del:
                             if st.button("", icon=":material/close:", help="파일 삭제", key="pb_iss_f_del_all", use_container_width=True):
                                 st.session_state["pb_iss_attached_files"] = []
@@ -4352,8 +4317,9 @@ with tab_press:
             _pb_ref_list = list(st.session_state.get("pb_ref_files") or [])
 
             if _pb_ref_list:
+                pb_ref_replaced = None
                 with st.container(key="tab3_ref_file_bar"):
-                    pfb_up, pfb_name, pfb_chg, pfb_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
+                    pfb_up, pfb_name, pfb_del = st.columns([0.68, 4.38, 0.44], vertical_alignment="center")
                     with pfb_up:
                         with st.container(key="tab3_ref_file_btn"):
                             pb_ref_uploaded = st.file_uploader(
@@ -4372,14 +4338,6 @@ with tab_press:
                             f'<div class="otr-fb-filename"><span>{" · ".join(_pb_name_html_items)}</span></div>',
                             unsafe_allow_html=True,
                         )
-                    with pfb_chg:
-                        with st.container(key="tab3_ref_change_btn"):
-                            pb_ref_replaced = st.file_uploader(
-                                "변경",
-                                accept_multiple_files=True,
-                                key=f"pb_ref_replace_{_pb_rep_nonce}",
-                                label_visibility="collapsed",
-                            )
                     with pfb_del:
                         if st.button("", icon=":material/close:", help="파일 삭제", key="pb_rf_del_all", use_container_width=True):
                             st.session_state["pb_ref_files"] = []
@@ -4768,8 +4726,9 @@ with tab_factcheck:
                 key="fc_url_input",
             )
             if _fc_att:
+                fc_replaced = None
                 with st.container(key="tab2_fc_file_bar"):
-                    fcf_up, fcf_name, fcf_chg, fcf_del = st.columns([0.72, 3.74, 0.44, 0.44], vertical_alignment="center")
+                    fcf_up, fcf_name, fcf_del = st.columns([0.72, 4.18, 0.44], vertical_alignment="center")
                     with fcf_up:
                         with st.container(key="tab2_fc_file_btn"):
                             fc_uploaded = st.file_uploader(
@@ -4783,13 +4742,6 @@ with tab_factcheck:
                             f' <span class="otr-fb-len">({len(str(_fc_att.get("text") or "").strip()):,}자)</span></span></div>',
                             unsafe_allow_html=True,
                         )
-                    with fcf_chg:
-                        with st.container(key="tab2_fc_change_btn"):
-                            fc_replaced = st.file_uploader(
-                                "변경",
-                                label_visibility="collapsed",
-                                key=f"fc_file_replace_{_fc_rep_nonce}",
-                            )
                     with fcf_del:
                         if st.button("", icon=":material/close:", help="파일 삭제", key="fc_f_del_btn", use_container_width=True):
                             st.session_state.pop("fc_attached_file", None)
@@ -6270,8 +6222,9 @@ with tab_db:
                 )
 
             if _du_staged:
+                du_replaced = None
                 with st.container(key="tab5_du_file_bar"):
-                    duf_up, duf_name, duf_chg, duf_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
+                    duf_up, duf_name, duf_del = st.columns([0.68, 4.38, 0.44], vertical_alignment="center")
                     with duf_up:
                         with st.container(key="tab5_du_file_btn"):
                             du_uploaded = st.file_uploader(
@@ -6296,14 +6249,6 @@ with tab_db:
                             f'<div class="otr-fb-filename"><span>{_du_disp}</span></div>',
                             unsafe_allow_html=True,
                         )
-                    with duf_chg:
-                        with st.container(key="tab5_du_change_btn"):
-                            du_replaced = st.file_uploader(
-                                "변경",
-                                accept_multiple_files=True,
-                                key=f"tab6_du_replace_{_up_ver}_{_du_rep_nonce}",
-                                label_visibility="collapsed",
-                            )
                     with duf_del:
                         if st.button("", icon=":material/close:", help="파일 삭제", key=f"tab5_du_del_all_{_up_ver}", use_container_width=True):
                             st.session_state["tab5_du_staged_files"] = []
@@ -7122,8 +7067,9 @@ with tab_memo:
         )
 
         if _mm_staged:
+            mm_replaced = None
             with st.container(key="tab9_memo_file_bar"):
-                mmf_up, mmf_name, mmf_chg, mmf_del = st.columns([0.68, 3.94, 0.44, 0.44], vertical_alignment="center")
+                mmf_up, mmf_name, mmf_del = st.columns([0.68, 4.38, 0.44], vertical_alignment="center")
                 with mmf_up:
                     with st.container(key="tab9_memo_file_btn"):
                         mm_uploaded = st.file_uploader(
@@ -7148,14 +7094,6 @@ with tab_memo:
                         f'<div class="otr-fb-filename"><span>{_mm_disp}</span></div>',
                         unsafe_allow_html=True,
                     )
-                with mmf_chg:
-                    with st.container(key="tab9_memo_change_btn"):
-                        mm_replaced = st.file_uploader(
-                            "변경",
-                            accept_multiple_files=True,
-                            key=f"tab9_mm_replace_{_memo_ver}_{_mm_rep_nonce}",
-                            label_visibility="collapsed",
-                        )
                 with mmf_del:
                     if st.button("", icon=":material/close:", help="파일 삭제", key=f"tab9_mm_del_all_{_memo_ver}", use_container_width=True):
                         st.session_state["tab9_mm_staged_files"] = []

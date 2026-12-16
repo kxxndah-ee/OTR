@@ -1106,7 +1106,7 @@ def _format_file_size_label(num_bytes: int) -> str:
 
 @st.dialog("메모 원문 보기", width="large")
 def open_memo_view_dialog(mm: dict[str, Any]) -> None:
-    """9번 탭(메모) 표에서 제목 클릭 시 메모 제목·첨부파일(원본 다운로드 및 파일 내용)·본문을 표시합니다."""
+    """9번 탭(메모) 표에서 제목 클릭 시 메모 본문과 하단 첨부파일명(클릭 시 열기/다운로드)을 표시합니다."""
     st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     mid = int(mm["id"])
     live_mm = db.get_memo(crypto, mid) or mm
@@ -1119,53 +1119,6 @@ def open_memo_view_dialog(mm: dict[str, Any]) -> None:
     st.markdown(f"### {m_title}")
     st.caption(f"날짜: {m_dt}{pin_txt}{att_txt}")
 
-    if m_atts:
-        st.markdown(f"**첨부파일 ({len(m_atts)}건)**")
-        for a_idx, att in enumerate(m_atts):
-            att_name = str(att.get("name") or f"attachment_{a_idx + 1}")
-            att_mime = str(att.get("mime") or "application/octet-stream")
-            att_bytes = _decode_memo_attachment_bytes(att)
-            att_sz = _format_file_size_label(int(att.get("size") or len(att_bytes)))
-            with st.container(border=True):
-                ac1, ac2 = st.columns([3.8, 1.1], vertical_alignment="center")
-                with ac1:
-                    st.markdown(
-                        f"<div style='font-size:0.88rem;font-weight:600;color:#0F172A;word-break:break-all;'>"
-                        f"{_html_mod.escape(att_name)} "
-                        f"<span style='font-size:0.78rem;font-weight:400;color:#64748B;'>({att_sz})</span></div>",
-                        unsafe_allow_html=True,
-                    )
-                with ac2:
-                    st.download_button(
-                        "다운로드",
-                        data=att_bytes,
-                        file_name=att_name,
-                        mime=att_mime,
-                        icon=":material/download:",
-                        key=f"dlg_memo_att_dl_{mid}_{a_idx}",
-                        use_container_width=True,
-                        disabled=(len(att_bytes) == 0),
-                    )
-                if att_bytes and att_name.lower().endswith(_MEMO_IMAGE_EXTS):
-                    st.image(att_bytes, caption=att_name, use_container_width=True)
-                elif att_bytes:
-                    att_extracted = ""
-                    try:
-                        att_extracted = extract_text_from_bytes(att_name, att_bytes).strip()
-                    except Exception:
-                        att_extracted = ""
-                    if att_extracted:
-                        render_comment_card(
-                            title=f"첨부 내용 · {att_name}",
-                            subtitle=f"{len(att_extracted):,}자",
-                            body=att_extracted,
-                            variant="short",
-                            copy_label="첨부 내용 복사",
-                            copy_key=f"dlg_memo_att_cp_{mid}_{a_idx}",
-                        )
-                    else:
-                        st.caption("텍스트를 자동 추출할 수 없는 파일 형식입니다. 위 다운로드 버튼으로 원본을 확인하세요.")
-
     render_comment_card(
         title="메모 본문",
         subtitle=m_dt,
@@ -1174,6 +1127,27 @@ def open_memo_view_dialog(mm: dict[str, Any]) -> None:
         copy_label="메모 내용 복사",
         copy_key=f"dlg_memo_view_cp_{mid}",
     )
+
+    if m_atts:
+        st.divider()
+        st.markdown(f"**첨부파일 ({len(m_atts)}건)**")
+        with st.container(key=f"otr_memo_view_atts_{mid}"):
+            for a_idx, att in enumerate(m_atts):
+                att_name = str(att.get("name") or f"attachment_{a_idx + 1}")
+                att_mime = str(att.get("mime") or "application/octet-stream")
+                att_bytes = _decode_memo_attachment_bytes(att)
+                att_sz = _format_file_size_label(int(att.get("size") or len(att_bytes)))
+                st.download_button(
+                    _escape_btn_label(f"{att_name} ({att_sz})"),
+                    data=att_bytes,
+                    file_name=att_name,
+                    mime=att_mime,
+                    icon=":material/attach_file:",
+                    type="tertiary",
+                    help="클릭하여 파일 열기 / 다운로드",
+                    key=f"dlg_memo_att_dl_{mid}_{a_idx}",
+                    disabled=(len(att_bytes) == 0),
+                )
 
 
 @st.dialog("해당 기사 목록", width="large")
@@ -2634,10 +2608,8 @@ if st.session_state.get("show_admin_panel", False):
 
 
 # ======================================================================
-# 7) 메인 홍보 업무 8개 탭 (순서 번호 표기 · 이모지 전면 미사용)
+# 7) 메인 홍보 업무 10개 탭 (PC · 모바일 공통, 이모지 전면 미사용)
 # ======================================================================
-render_floating_sticky_notes()
-
 with st.container(key="otr_main_tabs"):
     (
         tab_comment,
@@ -8090,7 +8062,7 @@ with tab_stats:
 
 
 # ======================================================================
-# [탭 10] 스티커 (모바일 전용 — PC에서는 우측 스티커 도크 사용 및 탭 숨김)
+# [탭 10] 스티커 (PC · 모바일 공통 스티커 메모 탭)
 # ======================================================================
 with tab_sticky:
-    _render_sticky_cards_body(key_prefix="mob_", mobile_mode=True)
+    _render_sticky_cards_body(key_prefix="", mobile_mode=True)

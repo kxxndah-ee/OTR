@@ -1107,23 +1107,23 @@ div[data-testid="stTextArea"] textarea {
     overflow-y: auto !important;
 }
 
-/* 모든 팝업창(상세·수정·기사목록 등)을 우측 스티커 메모 왼쪽 영역의 통일된 적정 폭·높이로 중앙 배치 */
+/* 모든 팝업창(상세·수정·기사목록 등)을 화면 중앙의 통일된 적정 폭·높이로 배치 */
 .otr-wide-viewer-marker {
     display: none !important;
 }
 
-@media (min-width: 1401px) {
+@media (min-width: 1180px) {
     [data-testid="stDialog"] {
         justify-content: center !important;
         align-items: flex-start !important;
-        padding: 4.5rem calc(324px + 2.4rem) 1.5rem 2.4rem !important;
+        padding: 4.5rem 2.4rem 1.5rem 2.4rem !important;
         overflow: hidden !important;
         box-sizing: border-box !important;
     }
 
     [data-testid="stDialog"] > div {
-        width: min(1120px, calc(100vw - 324px - 5.2rem)) !important;
-        max-width: min(1120px, calc(100vw - 324px - 5.2rem)) !important;
+        width: min(1120px, calc(100vw - 4.8rem)) !important;
+        max-width: min(1120px, calc(100vw - 4.8rem)) !important;
         height: calc(100vh - 6.0rem) !important;
         max-height: calc(100vh - 6.0rem) !important;
         margin: 0 !important;
@@ -1141,33 +1141,36 @@ div[data-testid="stTextArea"] textarea {
     }
 }
 
-@media (min-width: 1180px) and (max-width: 1400px) {
-    [data-testid="stDialog"] {
-        justify-content: center !important;
-        align-items: flex-start !important;
-        padding: 4.5rem calc(275px + 1.6rem) 1.4rem 1.6rem !important;
-        overflow: hidden !important;
-        box-sizing: border-box !important;
-    }
+/* 메모 원문 보기 하단 첨부파일명 클릭 열기 스타일 (PC · 모바일 공통) */
+[class*="st-key-otr_memo_view_atts_"] [data-testid="stVerticalBlock"] {
+    gap: 0.2rem !important;
+}
 
-    [data-testid="stDialog"] > div {
-        width: min(940px, calc(100vw - 275px - 3.6rem)) !important;
-        max-width: min(940px, calc(100vw - 275px - 3.6rem)) !important;
-        height: calc(100vh - 5.9rem) !important;
-        max-height: calc(100vh - 5.9rem) !important;
-        margin: 0 !important;
-    }
+[class*="st-key-otr_memo_view_atts_"] [data-testid="stDownloadButton"] button {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 3px 4px !important;
+    min-height: 0 !important;
+    height: auto !important;
+    color: #1B4F72 !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+}
 
-    [data-testid="stDialog"] [role="dialog"] {
-        width: 100% !important;
-        flex: 1 1 auto !important;
-        min-height: 0 !important;
-        height: 100% !important;
-        max-height: 100% !important;
-        display: flex !important;
-        flex-direction: column !important;
-        overflow-y: auto !important;
-    }
+[class*="st-key-otr_memo_view_atts_"] [data-testid="stDownloadButton"] button:hover {
+    background: #F1F5F9 !important;
+    border-radius: 6px !important;
+    color: #0D9488 !important;
+}
+
+[class*="st-key-otr_memo_view_atts_"] [data-testid="stDownloadButton"] button p {
+    font-size: 0.88rem !important;
+    font-weight: 500 !important;
+    color: inherit !important;
+    text-decoration: underline !important;
+    text-underline-offset: 2px !important;
+    margin: 0 !important;
 }
 
 @media (max-width: 1179px) {
@@ -1492,9 +1495,8 @@ a.otr-tbl-title-link:hover {
     margin: 0 !important;
 }
 
-/* PC 전용: 모바일용 10. 스티커 탭, 사이드바 모바일 컨트롤 및 Face ID 안내 숨김 (PC 화면은 기존 레이아웃 그대로 유지) */
+/* PC 전용: 사이드바 모바일 컨트롤 및 Face ID 안내 숨김 (10. 스티커 탭은 PC·모바일 공통 표시) */
 @media (min-width: 769px) {
-    .st-key-otr_main_tabs [data-testid="stTabs"]:not([data-testid="stTabPanel"] [data-testid="stTabs"]) [role="tablist"] [role="tab"]:nth-of-type(10),
     .st-key-otr_mob_sidebar_controls,
     .otr-mob-faceid-hint {
         display: none !important;

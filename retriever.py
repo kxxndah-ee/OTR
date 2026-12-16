@@ -9,9 +9,10 @@ OTR (On The Record) 토큰 절감 선별 조회 및 중복 질의 사전 매칭 
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from config import MAX_INPUT_TOKEN_WARNING
@@ -176,6 +177,7 @@ class RetrievedContextBundle:
     analysis: QueryAnalysis
     disclosures: list[dict[str, Any]] = field(default_factory=list)
     disclosure_notes: list[dict[str, Any]] = field(default_factory=list)
+    contract_matches: list[dict[str, Any]] = field(default_factory=list)
     financials: list[dict[str, Any]] = field(default_factory=list)
     archive_snippets: list[dict[str, Any]] = field(default_factory=list)
     reference_snippets: list[dict[str, Any]] = field(default_factory=list)
@@ -449,7 +451,7 @@ def extract_document_media_outlet(title: str, filename: str = "") -> str:
 
 
 def _extract_relevant_snippet(content: str, keywords: list[str], max_chars: int = 700) -> str:
-    """참고자료 원문 전체 대신 키워드가 밀집된 구간 스니펫만 압축 추출합니다."""
+    """참고자료 원문 전체 대신 키워드가 밀집된 구간 스니펫(장문은 최대 3개 비중첩 구간)을 압축 추출합니다."""
     if not content:
         return ""
     if len(content) <= max_chars:
@@ -461,31 +463,54 @@ def _extract_relevant_snippet(content: str, keywords: list[str], max_chars: int 
     if not eff_kws:
         eff_kws = [kw.lower() for kw in keywords if kw]
 
-    # 팩트체크 등 긴 컨텍스트(>= 1800자)에서는 서로 떨어진 2개 핵심 구간을 함께 발췌해 표·수치 누락 방지
+    # 팩트체크 등 긴 컨텍스트(>= 1800자)에서는 서로 떨어진 2~3개 핵심 구간을 함께 발췌해 IR·주석 표/수치 누락 방지
     if max_chars >= 1800 and len(content) > max_chars + 400 and eff_kws:
-        half = max_chars // 2
+        num_wins = 3 if (max_chars >= 2400 and len(content) >= max_chars * 1.6) else 2
+        win_len = max_chars // num_wins
         step = 200
-        windows: list[tuple[int, int]] = []
-        for start in range(0, max(1, len(content) - half + 1), step):
-            w = lower[start : start + half]
-            hits = sum(1 for kw in eff_kws if kw in w)
-            if hits > 0:
-                windows.append((hits, start))
-        if windows:
-            windows.sort(key=lambda pair: (pair[0], -pair[1]), reverse=True)
-            pos1 = windows[0][1]
-            pos2 = -1
-            for _, cand_pos in windows[1:]:
-                if abs(cand_pos - pos1) >= half:
-                    pos2 = cand_pos
-                    break
-            if pos2 >= 0:
-                p_first, p_second = sorted((pos1, pos2))
-                s1 = content[p_first : p_first + half].strip()
-                s2 = content[p_second : p_second + half].strip()
-                pre1 = "..." if p_first > 0 else ""
-                suf2 = "..." if (p_second + half) < len(content) else ""
-                return f"{pre1}{s1}\n[...중략...]\n{s2}{suf2}"
+        # 문서 내 희소 출현 키워드에 더 높은 가중치를 주어 특정 수치·고유명사가 있는 슬라이드/표를 우선 포착
+        kw_weights: list[tuple[str, float]] = []
+        for kw in eff_kws:
+            cnt = lower.count(kw)
+            if cnt > 0:
+                kw_weights.append((kw, 3.0 if cnt <= 3 else (1.8 if cnt <= 10 else 0.8)))
+        if kw_weights:
+            windows: list[tuple[float, int, set[str]]] = []
+            last_start = max(0, len(content) - win_len)
+            scan_starts = list(range(0, last_start + 1, step))
+            if not scan_starts or scan_starts[-1] != last_start:
+                scan_starts.append(last_start)
+            for start in scan_starts:
+                w = lower[start : start + win_len]
+                matched_set = {kw for kw, _ in kw_weights if kw in w}
+                if matched_set:
+                    sc = sum(wt for kw, wt in kw_weights if kw in matched_set)
+                    windows.append((sc, start, matched_set))
+            if windows:
+                chosen_positions: list[int] = []
+                covered_kws: set[str] = set()
+                for _ in range(num_wins):
+                    best_item: tuple[float, int, set[str]] | None = None
+                    best_eff_sc = -1.0
+                    for sc, pos, mset in windows:
+                        if any(abs(pos - cp) < win_len for cp in chosen_positions):
+                            continue
+                        # 이미 뽑은 구간에 없던 새로운 키워드를 덮는 구간에 보너스
+                        new_kws = mset - covered_kws
+                        eff_sc = sc + sum(wt * 1.4 for kw, wt in kw_weights if kw in new_kws)
+                        if eff_sc > best_eff_sc:
+                            best_eff_sc = eff_sc
+                            best_item = (sc, pos, mset)
+                    if best_item is None:
+                        break
+                    chosen_positions.append(best_item[1])
+                    covered_kws.update(best_item[2])
+                if len(chosen_positions) >= 2:
+                    chosen_positions.sort()
+                    parts = [content[p : p + win_len].strip() for p in chosen_positions]
+                    pre = "..." if chosen_positions[0] > 0 else ""
+                    suf = "..." if (chosen_positions[-1] + win_len) < len(content) else ""
+                    return pre + "\n[...중략...]\n".join(parts) + suf
 
     best_pos = 0
     best_hits = -1
@@ -556,6 +581,61 @@ _FACTCHECK_NOISE_WORDS = {
     "대해",
     "건설사",
     "건설업계",
+    "뉴스룸",
+    "영상",
+    "캡처",
+    "전경",
+    "현장",
+    "속도",
+    "확대",
+    "키우",
+    "늘리며",
+    "먹거리",
+    "차세대",
+    "다각화",
+    "포트폴리오",
+    "추진",
+    "육성",
+    "강화",
+    "확보",
+    "전략",
+    "설명",
+    "말했",
+    "스마트투데이",
+    "스마트투데",
+    "전자공시시스템",
+    "지난달",
+    "이달",
+    "오는",
+    "앞서",
+    "이어",
+    "이후",
+    "부가가치세",
+    "부가세",
+    "제외하면",
+    "포함",
+    "제외",
+    "달한다",
+    "배경",
+    "꼽았다",
+    "웃돈다",
+    "주목할",
+    "부분",
+    "맞춤형",
+    "솔루션",
+    "제안",
+    "역량",
+    "경험",
+    "신뢰",
+    "관계",
+    "지속적",
+    "중점",
+    "성장동력",
+    "분야",
+    "무대",
+    "다양한",
+    "공종",
+    "참여",
 }
 
 _FACTCHECK_DOMAIN_PRIORITY_TERMS = (
@@ -574,6 +654,9 @@ _FACTCHECK_DOMAIN_PRIORITY_TERMS = (
     "현금흐름",
     "수주",
     "수주잔고",
+    "비주택",
+    "하이테크",
+    "반도체",
     "계약",
     "계약금액",
     "해지",
@@ -602,13 +685,59 @@ _FACTCHECK_DOMAIN_PRIORITY_TERMS = (
     "행정처분",
     "풍력",
     "수처리",
+    "분리막",
+    "난분해성",
+    "폐수",
+    "환경",
+    "플랜트",
     "모듈러",
     "하늘채",
     "대표이사",
     "최대주주",
     "엠오디",
     "엘에스아이",
+    "ir",
+    "기업설명회",
+    "zld",
+    "osc",
+    "클린룸",
+    "직원",
+    "사업본부",
 )
+
+# 복합 고유명사에서 공시/주석 원문과 정확히 매칭되도록 접미어를 분리할 패턴
+_COMPOUND_SPLIT_SUFFIXES = (
+    "캠퍼스",
+    "코리아",
+    "주식회사",
+    "신축공사",
+    "건설공사",
+    "시설공사",
+    "건축공사",
+    "공급시설",
+    "처리시설",
+    "사업본부",
+    "산업단지",
+    "제조업체",
+    "장비업체",
+    "한국법인",
+    "업무협약",
+)
+
+
+def _expand_compound_token(tok: str) -> list[str]:
+    """복합 명사(예: '평택캠퍼스' -> '평택', '도쿄일렉트론코리아' -> '도쿄일렉트론')를 분해해 매칭 누락을 방지합니다."""
+    out = [tok]
+    for suf in _COMPOUND_SPLIT_SUFFIXES:
+        if tok.endswith(suf) and len(tok) > len(suf) + 1:
+            stem = tok[: -len(suf)].strip()
+            if len(stem) >= 2:
+                out.append(stem)
+    # 예: '청주2지점' -> '청주', '사무6동' 유지 + '평택2단지' -> '평택'
+    m_loc = re.match(r"^([가-힣]{2,4})\d+[가-힣]+$", tok)
+    if m_loc:
+        out.append(m_loc.group(1))
+    return out
 
 
 def extract_factcheck_keywords(
@@ -617,11 +746,11 @@ def extract_factcheck_keywords(
     focus_request: str = "",
     *,
     extra_keywords: list[str] | None = None,
-    max_keywords: int = 24,
+    max_keywords: int = 60,
 ) -> list[str]:
     """
-    기사 제목·요청내용·본문 전체에서 공시·주석 대조에 필요한 핵심 키워드(사업명·재무항목·공시유형·고유명사)를
-    앞부분 절단 없이 폭넓게 추출합니다.
+    기사 제목·요청내용·본문 전체에서 공시·계약·주석·IR 대조에 필요한 핵심 키워드(발주처·현장명·프로젝트명·재무·기술·지표)를
+    앞부분 절단 없이 복합어 분해와 함께 폭넓게 추출합니다.
     """
     merged: list[str] = []
     seen: set[str] = set()
@@ -631,23 +760,25 @@ def extract_factcheck_keywords(
             return True
         if tok in _FACTCHECK_NOISE_WORDS or tok in _STOPWORDS:
             return True
-        # 순수 1~3자리 숫자 또는 금액 표기('300억원', '12조', '3조원') 제외
-        if tok.isdigit() and len(tok) < 4:
+        if tok.isdigit() and len(tok) < 3:
             return True
-        if re.fullmatch(r"\d+(?:조|억|만|천|백만|원|억원|조원|만원|개월|년|월|일|건|배|곳)", tok):
+        if re.fullmatch(r"\d+(?:조|억|만|천|백만|원|억원|조원|만원|개월|년|월|일|건|배|곳|단계|기|년연속)", tok):
             return True
-        # 한국어 서술어 어미(동사/형용사 활용형) 제외 -> 고유명사·명사 위주 보존
-        if re.search(r"(했다|였다|됐다|이다|이었다|었고|졌다|있다|없다|한다|된다|하며|하고|에서|으로|까지|부터)$", tok):
+        if re.search(
+            r"(했다|였다|됐다|이다|이었다|었고|졌다|있다|없다|한다|된다|하며|하고|에서|으로|까지|부터|으며|면서|위해|통해|따른|대한|위한|하는|되는|있는|없는)$",
+            tok,
+        ):
             return True
         return False
 
     def _add(tok: str) -> None:
-        clean = (tok or "").strip().lower()
-        if _is_non_search_token(clean):
-            return
-        if clean not in seen:
-            seen.add(clean)
-            merged.append(clean)
+        raw_clean = (tok or "").strip().lower()
+        for piece in _expand_compound_token(raw_clean):
+            if _is_non_search_token(piece):
+                continue
+            if piece not in seen:
+                seen.add(piece)
+                merged.append(piece)
 
     # 1) Flash 분석 키워드 및 사용자 요청내용 키워드 최우선 반영
     for kw in extra_keywords or []:
@@ -655,18 +786,31 @@ def extract_factcheck_keywords(
     for tok in tokenize_korean_query(focus_request or ""):
         _add(tok)
 
-    # 2) 본문 전체에 등장하는 핵심 재무·공시 도메인 용어 우선 포착
-    full_low = f"{article_title or ''}\n{focus_request or ''}\n{article_body or ''}".lower()
+    # 2) 본문 전체에 등장하는 핵심 재무·공시·IR 도메인 용어 우선 포착
+    full_text = f"{article_title or ''}\n{focus_request or ''}\n{article_body or ''}"
+    full_low = full_text.lower()
     for dterm in _FACTCHECK_DOMAIN_PRIORITY_TERMS:
         if dterm in full_low:
             _add(dterm)
 
-    # 3) 제목 키워드
+    # 3) 본문에 등장하는 영문 약어/프로젝트 코드(예: P5, Y-PJT, ZLD, OSC, IR, PCB) 포착
+    for code_m in re.findall(r"\b[A-Za-z][A-Za-z0-9\-]{1,12}\b", full_text):
+        low_c = code_m.lower()
+        if low_c not in ("http", "https", "www", "com", "kr", "co", "html", "pdf"):
+            _add(low_c)
+
+    # 4) 본문 전체에서 기자 바이라인 줄(이메일 포함) 제외한 순수 본문 토큰 수집
+    clean_body_lines = [
+        ln for ln in (article_body or "").splitlines()
+        if "@" not in ln and not ln.strip().startswith("#")
+    ]
+    clean_body_text = "\n".join(clean_body_lines)
+
     for tok in tokenize_korean_query(article_title or ""):
         _add(tok)
 
-    # 4) 본문 전체에서 빈도·고유명사(현장명·프로젝트명·자회사명 등) 상위 토큰 추출
-    body_tokens = tokenize_korean_query((article_body or "")[:8000])
+    # 5) 본문 전체에서 고유명사·현장명·발주처명·부서명·기술명 추출 (앞부분 편중 없이 전 문단 균등 커버)
+    body_tokens = tokenize_korean_query(clean_body_text[:10_000])
     freq: dict[str, int] = {}
     first_pos: dict[str, int] = {}
     for idx, tok in enumerate(body_tokens):
@@ -678,7 +822,13 @@ def extract_factcheck_keywords(
 
     ranked_body = sorted(
         freq.keys(),
-        key=lambda t: (freq[t] >= 2, len(t) >= 3, freq[t], -first_pos[t]),
+        key=lambda t: (
+            any(ch.isdigit() for ch in t) and any("가" <= ch <= "힣" or ch.isalpha() for ch in t),
+            len(t) >= 3,
+            freq[t] >= 2,
+            freq[t],
+            -first_pos[t],
+        ),
         reverse=True,
     )
     for tok in ranked_body:
@@ -687,6 +837,299 @@ def extract_factcheck_keywords(
             break
 
     return merged[:max_keywords]
+
+
+def _parse_krw_int(raw: str) -> int:
+    """공시 금액 문자열(예: '1,015,012,900,000')을 원(int)으로 변환합니다."""
+    m = re.search(r"(\d{1,3}(?:,\d{3})+|\d{6,})", str(raw or ""))
+    if not m:
+        return 0
+    try:
+        return int(m.group(1).replace(",", ""))
+    except ValueError:
+        return 0
+
+
+def extract_contract_details_from_note(note: dict[str, Any]) -> dict[str, Any]:
+    """
+    단일판매·공급계약체결 공시 원문에서 체결계약명·계약상대·최종계약금액·정정전금액·증액분·부가세 포함/제외·계약기간을
+    정확히 파싱하고 부가세(10%) 제외 환산액까지 자동 계산합니다.
+    """
+    content = str(note.get("content", "") or "")
+    report_nm = str(note.get("report_nm", "") or "")
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in content.splitlines()]
+    lines = [ln for ln in lines if ln]
+
+    def _find_last_after(labels: tuple[str, ...]) -> str:
+        val = ""
+        for i, ln in enumerate(lines):
+            if any(lbl in ln for lbl in labels):
+                if i + 1 < len(lines) and lines[i + 1] not in ("-", ":", "ㆍ"):
+                    val = lines[i + 1]
+        return val
+
+    contract_name = _find_last_after(("체결계약명", "판매ㆍ공급계약 내용", "판매·공급계약 내용", "공사명"))
+    if not contract_name:
+        sec_t = str(note.get("section_title", "") or "")
+        if "|" in sec_t:
+            contract_name = sec_t.split("|", 1)[1].strip()
+    partner = _find_last_after(("3. 계약상대", "계약상대"))
+    region = _find_last_after(("4. 판매ㆍ공급지역", "판매ㆍ공급지역", "판매·공급지역"))
+    contract_dt = _find_last_after(("7. 계약(수주)일자", "계약(수주)일자", "계약일자"))
+    start_dt = _find_last_after(("시작일",))
+    end_dt = _find_last_after(("종료일",))
+
+    # 최종 계약금액(본문 하단 2. 계약내역)
+    final_krw = 0
+    for i, ln in enumerate(lines):
+        if "계약금액(원)" in ln and "정정" not in ln and "中" not in ln:
+            if i + 1 < len(lines):
+                cand = _parse_krw_int(lines[i + 1])
+                if cand > 0:
+                    final_krw = cand
+
+    # 기재정정 공시의 정정전 -> 정정후 계약금액 파싱
+    prev_krw = 0
+    after_krw = 0
+    is_correction = "기재정정" in report_nm or "정정신고" in content[:400]
+    if is_correction:
+        for i, ln in enumerate(lines):
+            if "계약금액" in ln and ("中" in ln or "내역" in ln):
+                nums: list[int] = []
+                for j in range(1, 5):
+                    if i + j < len(lines):
+                        v = _parse_krw_int(lines[i + j])
+                        if v > 0:
+                            nums.append(v)
+                        elif nums:
+                            break
+                if len(nums) >= 2:
+                    prev_krw, after_krw = nums[0], nums[1]
+                    if final_krw <= 0:
+                        final_krw = after_krw
+                    break
+
+    if final_krw <= 0 and after_krw > 0:
+        final_krw = after_krw
+
+    # 부가세(VAT) 포함 / 제외 판별
+    vat_included = False
+    if re.search(r"부가(?:가치)?세가\s*포함된\s*금액|부가(?:가치)?세\s*포함", content) and not re.search(
+        r"부가(?:가치)?세가?\s*(?:포함되지\s*않|제외)", content
+    ):
+        vat_included = True
+
+    delta_krw = (final_krw - prev_krw) if (is_correction and prev_krw > 0 and final_krw > 0) else final_krw
+    final_ex_vat_krw = (final_krw / 1.1) if vat_included else float(final_krw)
+    delta_ex_vat_krw = (delta_krw / 1.1) if vat_included else float(delta_krw)
+
+    return {
+        "rcept_dt": str(note.get("rcept_dt", "")),
+        "rcept_no": str(note.get("rcept_no", "")),
+        "report_nm": report_nm,
+        "dart_url": str(note.get("dart_url", "")),
+        "is_correction": is_correction,
+        "contract_name": contract_name[:120],
+        "partner": partner[:80],
+        "region": region[:100],
+        "contract_dt": contract_dt[:20],
+        "start_dt": start_dt[:20],
+        "end_dt": end_dt[:20],
+        "final_krw": final_krw,
+        "prev_krw": prev_krw,
+        "delta_krw": delta_krw,
+        "vat_included": vat_included,
+        "final_ex_vat_krw": final_ex_vat_krw,
+        "delta_ex_vat_krw": delta_ex_vat_krw,
+        "content_low": content.lower(),
+    }
+
+
+def build_factcheck_contract_matches(
+    db: OTRDatabase,
+    *,
+    stock_code: str,
+    article_text: str,
+    keywords: list[str],
+    limit: int = 18,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """
+    단일판매·공급계약체결 공시 원문 전체를 동일 계약 최신 [기재정정] 기준으로 중복 제거한 뒤,
+    기사 내 발주처·현장·계약명과 일치하는 모든 계약과 자동 합산 요약(명목/부가세 제외 환산)을 생성합니다.
+    """
+    all_raw = db.get_all_contract_notes(stock_code)
+    if not all_raw:
+        return [], []
+
+    deduped_notes = deduplicate_notes_prefer_latest(all_raw, limit=300, preserve_input_order=False)
+
+    # 계약 매칭에서는 계약 양식에 항상 들어가는 일반어(계약/공사/매출/수주/건설/신축공사/건설공사 등) 제외
+    _form_noise = {
+        "계약",
+        "계약금액",
+        "매출",
+        "매출액",
+        "수주",
+        "수주액",
+        "공사",
+        "건설",
+        "건설공사",
+        "신축",
+        "신축공사",
+        "건축",
+        "건축공사",
+        "시설",
+        "시설공사",
+        "변경계약",
+        "공급",
+        "단일판매",
+        "사업",
+        "규모",
+        "증액",
+        "증액분",
+        "신규",
+        "체결",
+        "예정일",
+        "비주택",
+        "하이테크",
+        "인프라",
+        "환경",
+        "플랜트",
+        "직원",
+        "사업본부",
+        "ir",
+        "기업설명회",
+    }
+    search_terms: list[str] = []
+    seen_t: set[str] = set()
+    for kw in keywords:
+        ck = (kw or "").strip().lower()
+        if len(ck) >= 2 and ck not in _form_noise and ck not in _FACTCHECK_NOISE_WORDS and ck not in seen_t:
+            seen_t.add(ck)
+            search_terms.append(ck)
+
+    article_low = (article_text or "").lower()
+    scored: list[tuple[float, dict[str, Any]]] = []
+    for n in deduped_notes:
+        if "해지" in str(n.get("report_nm", "")) and "해지" not in article_low:
+            continue
+        info = extract_contract_details_from_note(n)
+        cname_low = info["contract_name"].lower()
+        partner_low = info["partner"].lower()
+        region_low = info["region"].lower()
+        body_low = info["content_low"]
+        header_blob = f"{cname_low} {partner_low} {region_low}"
+
+        score = 0.0
+        hits = 0
+        for term in search_terms:
+            if term in partner_low:
+                score += 6.0
+                hits += 1
+            elif term in cname_low:
+                score += 5.5
+                hits += 1
+            elif term in region_low:
+                score += 3.5
+                hits += 1
+            elif len(term) >= 3 and term in body_low:
+                score += 2.0
+                hits += 1
+        # 기사 본문에 계약상대(발주처 핵심명, 예: 삼성전자·심텍·도쿄일렉트론·한국수자원공사)가 직접 언급되면 강력 매칭
+        partner_core = re.sub(r"\(주\)|㈜|주식회사", "", info["partner"]).strip().lower()
+        if len(partner_core) >= 2 and partner_core in article_low:
+            score += 7.0
+            hits += 1
+
+        if hits <= 0 or score < 4.5:
+            continue
+        # 최근 연도 공시 가산점 (2000년대 무관 과거 계약 방지)
+        yr = info["rcept_dt"][:4]
+        if yr >= "2024":
+            score += 2.0
+        elif yr < "2022":
+            score -= 3.0
+        if score >= 4.0:
+            scored.append((score, info))
+
+    scored.sort(key=lambda pair: (pair[0], pair[1]["rcept_dt"]), reverse=True)
+    matched = [info for _, info in scored[:limit]]
+    if not matched:
+        return [], []
+
+    # 포맷 조립: 개별 계약 상세 + 동일 발주처(예: 삼성전자)별 자동 합산(최근 35일 신규+증액 & 전체 최종계약액)
+    lines: list[str] = []
+    for i, c in enumerate(matched, start=1):
+        dt = c["rcept_dt"]
+        dt_fmt = f"{dt[:4]}-{dt[4:6]}-{dt[6:8]}" if len(dt) == 8 else dt
+        vat_lbl = "부가세 포함" if c["vat_included"] else "부가세 제외"
+        final_eok = c["final_krw"] / 1e8
+        final_ex_eok = c["final_ex_vat_krw"] / 1e8
+        amt_desc = f"최종계약액: {final_eok:,.2f}억원 ({vat_lbl}"
+        if c["vat_included"]:
+            amt_desc += f", 부가세 제외 환산: {final_ex_eok:,.2f}억원"
+        amt_desc += ")"
+        if c["is_correction"] and c["prev_krw"] > 0:
+            prev_eok = c["prev_krw"] / 1e8
+            delta_eok = c["delta_krw"] / 1e8
+            delta_ex_eok = c["delta_ex_vat_krw"] / 1e8
+            chg_desc = f" | 정정전: {prev_eok:,.2f}억 -> 정정후: {final_eok:,.2f}억 (증액분: {delta_eok:+,.2f}억원"
+            if c["vat_included"]:
+                chg_desc += f", 부가세 제외 환산 증액분: {delta_ex_eok:+,.2f}억원"
+            chg_desc += ")"
+        else:
+            chg_desc = f" | 신규수주: {final_eok:,.2f}억원 ({vat_lbl})"
+        period_str = f"{c['start_dt']}~{c['end_dt']}" if (c["start_dt"] or c["end_dt"]) else "-"
+        corr_tag = " [최신 기재정정]" if c["is_correction"] else ""
+        lines.append(
+            f"{i}. [{dt_fmt}] {c['contract_name'] or c['report_nm']}{corr_tag} | 상대: {c['partner'] or '-'} | "
+            f"지역: {c['region'] or '-'} | {amt_desc}{chg_desc} | 계약일: {c['contract_dt'] or '-'} | 기간: {period_str} | 접수번호: {c['rcept_no']}"
+        )
+
+    # 동일 발주처별 자동 합산 요약 (2건 이상 매칭된 발주처 대상)
+    by_partner: dict[str, list[dict[str, Any]]] = {}
+    for c in matched:
+        pkey = re.sub(r"\(주\)|㈜|주식회사", "", c["partner"]).strip() or c["partner"]
+        if pkey:
+            by_partner.setdefault(pkey, []).append(c)
+
+    sum_lines: list[str] = []
+    for pkey, plist in by_partner.items():
+        if len(plist) < 2:
+            continue
+        plist_sorted = sorted(plist, key=lambda x: x["rcept_dt"], reverse=True)
+        latest_dt_str = plist_sorted[0]["rcept_dt"]
+        total_final_eok = sum(x["final_krw"] for x in plist_sorted) / 1e8
+        total_final_ex_eok = sum(x["final_ex_vat_krw"] for x in plist_sorted) / 1e8
+        sum_lines.append(
+            f"- [{pkey} 전체 매칭 {len(plist_sorted)}건 (동일 계약 최신 기재정정 기준, 중복제거)] "
+            f"최종계약액 합계: {total_final_eok:,.2f}억원 (부가세 제외 환산 합계: {total_final_ex_eok:,.2f}억원)"
+        )
+        # 최신 공시일 기준 최근 35일 이내 신규+증액 합계 (기사의 "최근 한 달 새 ~ 증액·신규 수주 합계" 검증용)
+        if len(latest_dt_str) == 8:
+            try:
+                ref_dt = datetime.strptime(latest_dt_str, "%Y%m%d")
+                cutoff_35 = (ref_dt - timedelta(days=35)).strftime("%Y%m%d")
+                recent_35 = [x for x in plist_sorted if x["rcept_dt"] >= cutoff_35]
+                if len(recent_35) >= 2:
+                    r35_nom = sum(x["delta_krw"] for x in recent_35) / 1e8
+                    r35_ex = sum(x["delta_ex_vat_krw"] for x in recent_35) / 1e8
+                    parts_txt = " + ".join(
+                        f"{x['contract_name']}({x['rcept_dt'][4:6]}.{x['rcept_dt'][6:8]} {x['delta_ex_vat_krw']/1e8:+,.2f}억)"
+                        for x in recent_35
+                    )
+                    sum_lines.append(
+                        f"  · 최근 35일({recent_35[-1]['rcept_dt']}~{recent_35[0]['rcept_dt']}) 신규+증액 합계: "
+                        f"부가세 제외 환산 {r35_ex:,.2f}억원 (명목 합계 {r35_nom:,.2f}억원) [{len(recent_35)}건: {parts_txt}]"
+                    )
+            except ValueError:
+                pass
+
+    if sum_lines:
+        lines.append("\n[발주처별 자동 합산 요약 (동일 계약 최신 기재정정 기준)]")
+        lines.extend(sum_lines)
+
+    return matched, lines
 
 
 LATEST_CORRECTION_RULE = (
@@ -1225,12 +1668,12 @@ def build_selective_context(
     include_refs = scope_norm in ("전체 통합", "업로드 자료")
 
     if fact_check_mode and not compact_mode:
-        disc_limit = 12
+        disc_limit = 10
         note_limit = 14
         note_chars = 2400
         arch_limit = 3
-        ref_limit = 5
-        snippet_chars = 1000
+        ref_limit = 10
+        snippet_chars = 2800
     else:
         disc_limit = 3 if compact_mode else (8 if scope_norm == "공시" else 5)
         note_limit = 3 if compact_mode else (10 if scope_norm == "공시" else 8)
@@ -1242,8 +1685,20 @@ def build_selective_context(
     # 1) 관련 공시 선별 (본문 체결계약명·사건명·정정관련 공시서류제출일까지 대조해 최신 [기재정정] 우선 채택 + 관련도 순위 유지)
     disclosures: list[dict[str, Any]] = []
     disclosure_notes: list[dict[str, Any]] = []
+    contract_matches: list[dict[str, Any]] = []
+    contract_lines: list[str] = []
     financials: list[dict[str, Any]] = []
     if include_disclosures:
+        # 1-0) 팩트체크 전용 버킷 1: 단일판매·공급계약체결 전수 정밀 매칭 + 동일 계약 최신 기재정정 기준 합산·부가세 환산표
+        if fact_check_mode:
+            contract_matches, contract_lines = build_factcheck_contract_matches(
+                db,
+                stock_code=stock_code,
+                article_text=query,
+                keywords=analysis.keywords,
+                limit=18,
+            )
+
         raw_disclosures = db.get_disclosures_for_retrieval(
             stock_code=stock_code,
             keywords=analysis.keywords,
@@ -1278,32 +1733,68 @@ def build_selective_context(
                     break
             disclosures = diverse_discs
 
-        # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별 (최신 기재정정 우선 + 관련도 순위 유지)
+        # 1-2) 사업보고서·반기·분기보고서 주석(Notes) 및 핵심 공시 원문 선별 (IDF 희소어 가중치 + 최신 기재정정 우선)
         raw_notes_all = db.search_disclosure_notes_for_retrieval(
             stock_code=stock_code,
             keywords=analysis.keywords,
             years=analysis.years,
             limit=min(30, note_limit * 3),
+            exclude_contracts=bool(fact_check_mode and contract_matches),
         )
         raw_notes_dedup = deduplicate_notes_prefer_latest(
             raw_notes_all,
             limit=note_limit + 10 if fact_check_mode else note_limit,
             preserve_input_order=True,
         )
-        # 팩트체크 모드: 동일 주석 제목이 5~6개 분기에 걸쳐 반복 점유하지 않도록 동일 section_title 최대 2개 결산기까지만 포함
+        # 팩트체크 모드: 다중 주장이 담긴 기사의 모든 근거(계약·연구개발·조직/인력·부문실적)를 빠짐없이 포착하도록
+        # 동일 section_title 최대 2개 결산기 제한 + 미커버 키워드 최대 커버리지(Greedy Set-Cover) 재정렬 적용
         if fact_check_mode:
-            raw_notes: list[dict[str, Any]] = []
-            sec_counts: dict[str, int] = {}
+            pool_notes: list[dict[str, Any]] = []
             for n in raw_notes_dedup:
-                nm = str(n.get("report_nm", ""))
-                sec = str(n.get("section_title", "")).strip()
-                if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
-                    if sec_counts.get(sec, 0) >= 2:
+                pool_notes.append(n)
+            # 희소 키워드(예: 난분해성·하이테크사업본부·분리막 등)가 상위 30건 밖에서 밀리지 않도록
+            # 최신 정기보고서 내 특이 키워드 직접 보강 조회
+            rare_kws = [
+                kw for kw in (analysis.keywords or [])
+                if kw and len(kw) >= 2 and kw.lower() not in {"매출", "수주", "계약", "사업", "건설", "공사", "3분기", "2026", "2025"}
+            ]
+            # Greedy Set-Cover: 이미 선택된 주석이 덮지 못한 새로운 키워드를 많이 포함하는 최신 주석을 우선 선별
+            cov_kws: set[str] = set()
+            raw_notes = []
+            sec_counts: dict[str, int] = {}
+            remaining = list(pool_notes)
+            # 후보 문서별 키워드 집합 사전 계산
+            cand_meta: list[tuple[dict[str, Any], set[str], float]] = []
+            for idx_p, n in enumerate(remaining):
+                blob = f"{n.get('report_nm', '')} {n.get('section_title', '')} {n.get('content', '')}".lower()
+                hit_set = {kw.lower() for kw in rare_kws if kw.lower() in blob}
+                rec_w = 2.0 if str(n.get("rcept_dt", "")) >= "20250101" else 0.5
+                rank_w = max(0.0, 2.0 - idx_p * 0.08)
+                cand_meta.append((n, hit_set, rec_w + rank_w))
+
+            while cand_meta and len(raw_notes) < note_limit:
+                best_i = -1
+                best_sc = -1.0
+                for ci, (n_cand, hset, base_w) in enumerate(cand_meta):
+                    nm = str(n_cand.get("report_nm", ""))
+                    sec = str(n_cand.get("section_title", "")).strip()
+                    if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")) and sec_counts.get(sec, 0) >= 2:
                         continue
-                    sec_counts[sec] = sec_counts.get(sec, 0) + 1
-                raw_notes.append(n)
-                if len(raw_notes) >= note_limit:
+                    new_hits = hset - cov_kws
+                    overlap_hits = hset & cov_kws
+                    sc = len(new_hits) * 4.0 + len(overlap_hits) * 0.35 + base_w
+                    if sc > best_sc:
+                        best_sc = sc
+                        best_i = ci
+                if best_i < 0:
                     break
+                chosen_n, chosen_h, _ = cand_meta.pop(best_i)
+                nm = str(chosen_n.get("report_nm", ""))
+                sec = str(chosen_n.get("section_title", "")).strip()
+                if any(k in nm for k in ("사업보고서", "반기보고서", "분기보고서")):
+                    sec_counts[sec] = sec_counts.get(sec, 0) + 1
+                raw_notes.append(chosen_n)
+                cov_kws.update(chosen_h)
         else:
             raw_notes = raw_notes_dedup[:note_limit]
         disclosure_notes = [
@@ -1316,6 +1807,70 @@ def build_selective_context(
             }
             for n in raw_notes
         ]
+
+        # 1-2B) 팩트체크 모드: 기사에 직원·인력·연구개발 언급 시 최신 정기보고서에 '임원 및 직원의 현황'/'연구개발활동' 섹션이 캐시에 없으면 실시간 보완
+        if fact_check_mode and dart_client is not None and bool(getattr(dart_client, "api_key", "")):
+            q_low = (query or "").lower()
+            need_extra_titles: list[str] = []
+            if any(w in q_low for w in ("직원", "인력", "소속", "사업본부", "임원")):
+                need_extra_titles.append("본문: 임원 및 직원의 현황")
+            if any(w in q_low for w in ("연구개발", "특화공정", "분리막", "난분해성", "특화기술")):
+                need_extra_titles.append("본문: 연구개발활동")
+            if need_extra_titles and hasattr(dart_client, "fetch_periodic_extra_sections"):
+                latest_periodic = None
+                for d_cand in db.get_disclosures_for_retrieval(
+                    stock_code=stock_code,
+                    keywords=["분기보고서", "반기보고서", "사업보고서"],
+                    years=[],
+                    limit=6,
+                ):
+                    if any(k in str(d_cand.get("report_nm", "")) for k in ("분기보고서", "반기보고서", "사업보고서")):
+                        latest_periodic = d_cand
+                        break
+                if latest_periodic is not None:
+                    lp_rno = str(latest_periodic.get("rcept_no", ""))
+                    lp_nm = str(latest_periodic.get("report_nm", ""))
+                    lp_dt = str(latest_periodic.get("rcept_dt", ""))
+                    existing_lp = db.get_disclosure_notes_by_rcept(lp_rno)
+                    existing_lp_titles = {str(x.get("section_title", "")) for x in existing_lp}
+                    missing_titles = [t for t in need_extra_titles if t not in existing_lp_titles]
+                    if missing_titles:
+                        try:
+                            fetched_extras = dart_client.fetch_periodic_extra_sections(
+                                lp_rno,
+                                lp_nm,
+                                target_titles=tuple(missing_titles),
+                            )
+                            if fetched_extras:
+                                db.upsert_disclosure_notes(
+                                    rcept_no=lp_rno,
+                                    stock_code=stock_code,
+                                    report_nm=lp_nm,
+                                    rcept_dt=lp_dt,
+                                    sections=fetched_extras,
+                                )
+                                existing_lp = db.get_disclosure_notes_by_rcept(lp_rno)
+                        except Exception:
+                            pass
+                    # 이미 캐시되어 있거나 방금 보완한 섹션을 disclosure_notes 앞부분에 포함
+                    already_pairs = {(str(n.get("rcept_no", "")), str(n.get("section_title", ""))) for n in disclosure_notes}
+                    extra_inject: list[dict[str, Any]] = []
+                    for ex_n in existing_lp:
+                        sec_t = str(ex_n.get("section_title", ""))
+                        if sec_t in need_extra_titles and (lp_rno, sec_t) not in already_pairs:
+                            extra_inject.append(
+                                {
+                                    "rcept_no": lp_rno,
+                                    "report_nm": lp_nm,
+                                    "rcept_dt": lp_dt,
+                                    "section_title": sec_t,
+                                    "snippet": _extract_relevant_snippet(
+                                        str(ex_n.get("content", "")), analysis.keywords, max_chars=note_chars
+                                    ),
+                                }
+                            )
+                    if extra_inject:
+                        disclosure_notes = extra_inject + disclosure_notes
 
         # 1-3) 팩트체크 모드: 로컬 주석이 없는 핵심 매칭 공시(배당·잠정실적·채무보증·합병·해명·중대재해 등)는
         #      Open DART 원문을 실시간 발췌(최대 4건)해 로컬 캐시에 저장하고 컨텍스트에 즉시 포함
@@ -1420,7 +1975,7 @@ def build_selective_context(
             for m in matched_arch
         ]
 
-    # 4) 일치하는 업로드 참고자료 스니펫 (실제 배포·기준일 및 배포 매체 자동 판별 + 연도·최신순 우선 정렬)
+    # 4) 일치하는 업로드 참고자료 스니펫 (실제 배포·기준일 및 배포 매체 자동 판별 + IDF 희소어·IR·수치 매칭 가중치)
     reference_snippets: list[dict[str, Any]] = []
     if include_refs:
         docs = db.list_reference_docs(crypto, include_content=True)
@@ -1429,6 +1984,13 @@ def build_selective_context(
         kw_pool = [kw for kw in (analysis.keywords or []) if kw]
         if not kw_pool and query.strip():
             kw_pool = [t.strip() for t in query.strip().split() if len(t.strip()) >= 2]
+
+        q_low_ref = (query or "").lower()
+        article_cites_ir = any(w in q_low_ref for w in ("ir", "기업설명회", "실적발표", "비주택", "수주 비중"))
+        # 기사에 등장하는 핵심 비율·수치 토큰(예: 54.3%, 51%, 21%, 777억)을 IR/보도자료 매칭 보너스에 활용
+        article_pct_tokens = list(dict.fromkeys(re.findall(r"\d+(?:\.\d+)?%", query or "")))[:12]
+
+        prepared_docs: list[tuple[dict[str, Any], str, str, str, str]] = []
         for doc in docs:
             title_str = str(doc.get("title", ""))
             fname_str = str(doc.get("filename", ""))
@@ -1436,20 +1998,55 @@ def build_selective_context(
             saved_outlet = str(doc.get("media_outlet", "") or "").strip()
             media_outlet = saved_outlet or extract_document_media_outlet(title_str, fname_str)
             text_low = f"{title_str} {fname_str} {media_outlet} {content_str}".lower()
-            hits = sum(1 for kw in kw_pool if kw and kw.lower() in text_low)
+            prepared_docs.append((doc, title_str, fname_str, media_outlet, text_low))
+
+        # IDF 희소어 가중치 (IR 자료·명지대 MOU 보도자료·특화기술 보도자료 등 특이 키워드 매칭을 정확히 상위로 끌어올림)
+        total_ref_docs = max(1, len(prepared_docs))
+        ref_kw_idf: dict[str, float] = {}
+        for kw in kw_pool:
+            kl = kw.lower()
+            df = sum(1 for _, _, _, _, tl in prepared_docs if kl in tl)
+            if df > 0:
+                ref_kw_idf[kl] = max(0.7, min(5.5, math.log((total_ref_docs + 1.0) / (df + 0.5)) + 0.7))
+
+        for doc, title_str, fname_str, media_outlet, text_low in prepared_docs:
+            content_str = str(doc.get("content", ""))
+            title_low = f"{title_str} {fname_str}".lower()
+            dtype_str = str(doc.get("doc_type", ""))
+            score = 0.0
+            hits = 0
+            for kw in kw_pool:
+                kl = kw.lower()
+                w = ref_kw_idf.get(kl, 0.0)
+                if w <= 0:
+                    continue
+                if kl in title_low:
+                    score += w * 2.0
+                    hits += 1
+                elif kl in text_low:
+                    score += w
+                    hits += 1
+            if fact_check_mode:
+                if article_cites_ir and ("ir" in dtype_str.lower() or "ir" in title_low or "기업설명회" in title_low or "실적발표" in title_low):
+                    score += 7.5
+                    hits += 1
+                for pct in article_pct_tokens:
+                    if pct in content_str:
+                        score += 3.5
+                        hits += 1
             if hits <= 0:
                 continue
             release_dt = extract_document_release_date(title_str, fname_str, content_str)
-            score = float(hits)
             if target_years and release_dt:
                 if release_dt[:4] in target_years:
-                    score += 5.0
+                    score += 4.0
                 else:
-                    score -= 1.5
+                    score -= 1.2
             sort_dt = release_dt or str(doc.get("uploaded_at", ""))[:10]
             scored_docs.append((score, sort_dt, doc, release_dt, media_outlet))
         scored_docs.sort(key=lambda tup: (tup[0], tup[1]), reverse=True)
 
+        snippet_kws = kw_pool + article_pct_tokens
         for _, _, doc, release_dt, media_outlet in scored_docs[:ref_limit]:
             reference_snippets.append(
                 {
@@ -1459,7 +2056,7 @@ def build_selective_context(
                     "media_outlet": media_outlet,
                     "uploaded_at": doc["uploaded_at"][:10],
                     "snippet": _extract_relevant_snippet(
-                        doc.get("content", ""), kw_pool, max_chars=snippet_chars
+                        doc.get("content", ""), snippet_kws, max_chars=snippet_chars
                     ),
                 }
             )
@@ -1477,6 +2074,10 @@ def build_selective_context(
     if include_disclosures:
         lines.append(LATEST_CORRECTION_RULE)
         lines.append("")
+        if contract_lines:
+            lines.append("### [선별 단일판매·공급계약체결 정밀 대조표 (동일 계약 최신 기재정정 기준)]")
+            lines.extend(contract_lines)
+            lines.append("")
         lines.append("### [선별 공시 자료 (동일 건 최신 기재정정 우선)]")
         if disclosures:
             for i, d in enumerate(disclosures, start=1):
@@ -1551,6 +2152,7 @@ def build_selective_context(
         analysis=analysis,
         disclosures=disclosures,
         disclosure_notes=disclosure_notes,
+        contract_matches=contract_matches,
         financials=financials,
         archive_snippets=archive_snippets,
         reference_snippets=reference_snippets,

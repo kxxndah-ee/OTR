@@ -11,6 +11,7 @@ OTR (On The Record) SQLite 데이터베이스 관리 모듈.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -895,14 +896,33 @@ class OTRDatabase:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def get_all_contract_notes(self, stock_code: str) -> list[dict[str, Any]]:
+        """단일판매·공급계약체결 및 해지 공시 원문 전체를 최신순으로 조회합니다 (팩트체크 계약 합산·대조 전용)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT n.rcept_no, n.stock_code, n.report_nm, n.rcept_dt, n.section_title, n.content,
+                       COALESCE(d.dart_url, '') AS dart_url
+                FROM disclosure_notes n
+                LEFT JOIN disclosures d
+                  ON d.rcept_no = n.rcept_no AND d.stock_code = n.stock_code
+                WHERE n.stock_code = ?
+                  AND (n.report_nm LIKE '%단일판매%' OR n.report_nm LIKE '%공급계약%')
+                ORDER BY n.rcept_dt DESC, n.rcept_no DESC, n.id ASC
+                """,
+                (stock_code,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def search_disclosure_notes_for_retrieval(
         self,
         stock_code: str,
         keywords: list[str],
         years: list[str],
         limit: int = 5,
+        exclude_contracts: bool = False,
     ) -> list[dict[str, Any]]:
-        """질의 키워드·연도와 일치하는 사업보고서 주석(Notes) 및 공시 원문 섹션 상위 N건을 선별 조회합니다."""
+        """질의 키워드·연도와 일치하는 사업보고서 주석(Notes) 및 공시 원문 섹션 상위 N건을 IDF 희소어 가중치로 선별 조회합니다."""
         safe_limit = clamp_limit(limit)
         with self._connect() as conn:
             rows = conn.execute(
@@ -928,36 +948,62 @@ class OTRDatabase:
             "단독",
             "업계",
         }
-        clean_kws = [
-            k.strip().lower()
-            for k in keywords
-            if k and len(k.strip()) >= 2 and k.strip().lower() not in _noise_kws
-        ]
+        clean_kws: list[str] = []
+        seen_kw: set[str] = set()
+        for k in keywords:
+            ck = (k or "").strip().lower()
+            if len(ck) >= 2 and ck not in _noise_kws and ck not in seen_kw:
+                seen_kw.add(ck)
+                clean_kws.append(ck)
         clean_years = [str(y).strip() for y in years if str(y).strip().isdigit()]
-        scored: list[tuple[float, dict[str, Any]]] = []
 
+        items: list[tuple[int, dict[str, Any], str, str]] = []
         for idx, row in enumerate(rows):
             d = dict(row)
-            title_low = f"{d['report_nm']} {d['section_title']}".lower()
+            nm_str = str(d.get("report_nm", ""))
+            if exclude_contracts and ("단일판매" in nm_str or "공급계약" in nm_str):
+                continue
+            title_low = f"{nm_str} {d['section_title']}".lower()
             body_low = d["content"].lower()
+            items.append((idx, d, title_low, body_low))
+
+        # IDF 희소어 가중치 계산: 전체 문서의 25% 이상에 흔히 나오는 단어('사업/매출/계약/3분기')는 낮은 가중치,
+        # 소수 문서에만 등장하는 희소 고유어('난분해성/하이테크사업본부/분리막/심텍')는 강한 가중치 부여
+        total_docs = max(1, len(items))
+        kw_idf: dict[str, float] = {}
+        for kw in clean_kws:
+            df = sum(1 for _, _, tl, bl in items if kw in tl or kw in bl)
+            if df > 0:
+                ratio = df / total_docs
+                if ratio > 0.25:
+                    kw_idf[kw] = 0.5
+                else:
+                    raw_idf = math.log((total_docs + 1.0) / (df + 0.5))
+                    kw_idf[kw] = max(1.0, min(14.0, (raw_idf ** 1.45)))
+
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for idx, d, title_low, body_low in items:
             kw_score = 0.0
             distinct_hits = 0
             for kw in clean_kws:
+                w = kw_idf.get(kw, 0.0)
+                if w <= 0:
+                    continue
                 if kw in title_low:
-                    kw_score += 5.5
+                    kw_score += w * 2.2
                     distinct_hits += 1
                 elif kw in body_low:
-                    kw_score += 2.5
+                    kw_score += w
                     distinct_hits += 1
             if distinct_hits >= 2:
-                kw_score += min(5.0, (distinct_hits - 1) * 1.5)
+                kw_score += min(4.5, (distinct_hits - 1) * 1.1)
             score = kw_score
             if clean_years and any(d["rcept_dt"].startswith(y) or y in d["report_nm"] for y in clean_years):
-                score += 2.0 if kw_score > 0 else 0.6
+                score += 1.6 if kw_score > 0 else 0.4
             if kw_score > 0 and ("기재정정" in title_low or "정정" in title_low):
                 score += 0.6
             if score > 0 or not clean_kws:
-                recency = max(0.0, 1.0 - idx * 0.002)
+                recency = max(0.0, 1.4 - idx * 0.0025)
                 scored.append((score + recency, d))
 
         scored.sort(key=lambda pair: (pair[0], pair[1]["rcept_dt"]), reverse=True)

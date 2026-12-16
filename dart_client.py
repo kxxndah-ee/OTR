@@ -438,6 +438,25 @@ def extract_report_note_sections(xml_texts: list[str], report_nm: str) -> list[t
         if mda_txt:
             sections.append(("본문: 이사의 경영진단 및 분석의견", mda_txt))
 
+    # 1-B) 연구개발활동 및 임원·직원 현황(사업본부별 인원수 등)도 누락 없이 추출
+    for sec_name, markers, win_len in (
+        ("본문: 연구개발활동", ("연구개발활동", "연구개발 실적", "연구개발현황"), 7000),
+        ("본문: 임원 및 직원의 현황", ("직원의 현황", "임원 및 직원 등에 관한 사항", "임원 및 직원의 현황"), 7500),
+    ):
+        sec_pos = -1
+        for mk in markers:
+            # 목차(앞부분 2,500자)를 건너뛰고 실제 본문 헤더 우선 탐색
+            pos = full_plain.find(mk, 2500)
+            if pos == -1:
+                pos = full_plain.find(mk)
+            if pos != -1:
+                sec_pos = pos
+                break
+        if sec_pos != -1:
+            sec_txt = full_plain[max(0, sec_pos - 120) : sec_pos + win_len].strip()
+            if sec_txt:
+                sections.append((sec_name, sec_txt))
+
     note_zone = full_plain[note_start_idx:] if note_start_idx != -1 else full_plain
 
     # 2) 핵심 주석 주제별 심층 구간 추출 (주석 영역 우선, 없으면 본문 포함)
@@ -664,6 +683,22 @@ class DartClient:
             parts = [f"[{title}]\n{body[:1800]}" for title, body in sections[:6]]
             return "\n\n".join(parts)[:max_chars]
         return _strip_xml_to_plain("\n".join(xml_docs))[:max_chars]
+
+    def fetch_periodic_extra_sections(
+        self,
+        rcept_no: str,
+        report_nm: str,
+        target_titles: tuple[str, ...] = ("본문: 임원 및 직원의 현황", "본문: 연구개발활동"),
+    ) -> list[tuple[str, str]]:
+        """정기보고서 XML에서 임원·직원 현황이나 연구개발활동처럼 캐시에 누락된 본문 섹션만 추출합니다."""
+        if not self.api_key or not rcept_no:
+            return []
+        xml_docs = self._fetch_raw_xml_docs(rcept_no)
+        if not xml_docs:
+            return []
+        all_secs = extract_report_note_sections(xml_docs, report_nm)
+        target_set = set(target_titles)
+        return [(t, b) for t, b in all_secs if t in target_set and b.strip()]
 
     def fetch_disclosures(
         self,

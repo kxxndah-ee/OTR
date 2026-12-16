@@ -103,13 +103,18 @@ if (
     or "media_outlet" not in _database_mod.OTRDatabase.update_reference_doc_info.__code__.co_varnames
     or "attachments" not in _database_mod.OTRDatabase.add_memo.__code__.co_varnames
     or "_dart_synonym_map" not in _database_mod.OTRDatabase.get_disclosures_for_retrieval.__code__.co_varnames
+    or not hasattr(_database_mod.OTRDatabase, "get_all_contract_notes")
 ):
     _database_mod = importlib.reload(_database_mod)
-if not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes"):
+if (
+    not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes")
+    or not hasattr(_dart_client_mod.DartClient, "fetch_periodic_extra_sections")
+):
     _dart_client_mod = importlib.reload(_dart_client_mod)
 if (
     not hasattr(_retriever_mod, "_parse_explicit_release_date_from_content")
     or not hasattr(_retriever_mod, "extract_factcheck_keywords")
+    or not hasattr(_retriever_mod, "build_factcheck_contract_matches")
     or "search_scope" not in _retriever_mod.build_selective_context.__code__.co_varnames
     or "fact_check_mode" not in _retriever_mod.build_selective_context.__code__.co_varnames
 ):
@@ -5067,13 +5072,13 @@ with tab_factcheck:
                 except Exception:
                     plan = local_analyze_query(_fc_query_seed, "기타", "중립")
                     _fc_flash_cost = 0.0
-                # 기사 전체 본문·제목·요청내용에서 공시·주석 대조 키워드를 폭넓게 보강 (앞부분 8단어 절단 및 고정 이슈태그 편향 제거)
+                # 기사 전체 본문·제목·요청내용에서 공시·계약·주석·IR 대조 키워드를 복합어 분해와 함께 폭넓게 보강
                 plan.keywords = extract_factcheck_keywords(
                     fc_title,
                     fc_body,
                     _fc_req_clean,
                     extra_keywords=plan.keywords,
-                    max_keywords=24,
+                    max_keywords=60,
                 )
                 _render_busy_progress(fc_btn_slot, "실행", 25)
                 ctx = build_selective_context(
@@ -5081,9 +5086,9 @@ with tab_factcheck:
                     crypto,
                     stock_code=stock_code,
                     query=(
-                        f"{fc_title}\n{_fc_req_clean}\n{fc_body[:3000]}"
+                        f"{fc_title}\n{_fc_req_clean}\n{fc_body[:8000]}"
                         if _fc_req_clean
-                        else f"{fc_title}\n{fc_body[:3000]}"
+                        else f"{fc_title}\n{fc_body[:8000]}"
                     ),
                     issue_tag="",
                     analysis=plan,
@@ -5154,6 +5159,25 @@ with tab_factcheck:
                         }
                         for n in (ctx.disclosure_notes or [])
                     ],
+                    "matched_contracts": [
+                        {
+                            "rcept_dt": str(c.get("rcept_dt", "")),
+                            "contract_name": str(c.get("contract_name", "") or c.get("report_nm", "")),
+                            "partner": str(c.get("partner", "")),
+                            "final_eok": round(float(c.get("final_krw", 0)) / 1e8, 2),
+                            "delta_ex_vat_eok": round(float(c.get("delta_ex_vat_krw", 0)) / 1e8, 2),
+                            "dart_url": str(c.get("dart_url", "")),
+                        }
+                        for c in (getattr(ctx, "contract_matches", None) or [])
+                    ],
+                    "matched_refs": [
+                        {
+                            "doc_type": str(r.get("doc_type", "")),
+                            "title": str(r.get("title", "")),
+                            "release_date": str(r.get("release_date", "") or r.get("uploaded_at", "")),
+                        }
+                        for r in (ctx.reference_snippets or [])
+                    ],
                     "matched_fin_count": len(ctx.financials or []),
                 }
                 st.session_state["tab2_fc_ext_hist_page"] = 1
@@ -5168,22 +5192,44 @@ with tab_factcheck:
         fc_res = last_fc["result"]
         fc_meta = last_fc["meta"]
         fc_items = fc_res.get("items", [])
+        fc_contracts_used = last_fc.get("matched_contracts") or []
         fc_discs_used = last_fc.get("matched_disclosures") or []
         fc_notes_used = last_fc.get("matched_notes") or []
+        fc_refs_used = last_fc.get("matched_refs") or []
         fc_fin_cnt = int(last_fc.get("matched_fin_count") or 0)
 
         st.divider()
         st.markdown("### 팩트체크 결과 (취소선: 기사 원문 / 빨간색: DB 확인 팩트)")
         st.caption(
-            f"검출 항목: {len(fc_items)}건 · 대조 공시: {len(fc_discs_used)}건 · "
-            f"공시 주석·원문: {len(fc_notes_used)}건 · 재무: {fc_fin_cnt}건 · "
+            f"검출 항목: {len(fc_items)}건 · 계약 공시: {len(fc_contracts_used)}건 · "
+            f"일반 공시: {len(fc_discs_used)}건 · 주석·원문: {len(fc_notes_used)}건 · "
+            f"업로드·IR 자료: {len(fc_refs_used)}건 · 재무: {fc_fin_cnt}건 · "
             f"모델: `{fc_meta.get('model_id')}` · 추정 비용 ${fc_meta.get('cost_usd', 0.0):.4f}"
         )
 
-        if fc_discs_used or fc_notes_used:
-            with st.expander(f"대조에 사용된 공시·주석 보기 (공시 {len(fc_discs_used)}건 / 주석·원문 {len(fc_notes_used)}건)", expanded=False):
+        if fc_contracts_used or fc_discs_used or fc_notes_used or fc_refs_used:
+            with st.expander(
+                f"대조에 사용된 공시·주석·IR 자료 보기 "
+                f"(계약 {len(fc_contracts_used)}건 / 공시 {len(fc_discs_used)}건 / 주석 {len(fc_notes_used)}건 / 업로드·IR {len(fc_refs_used)}건)",
+                expanded=False,
+            ):
+                if fc_contracts_used:
+                    st.markdown("**대조 단일판매·공급계약체결 공시 (동일 계약 최신 기재정정 기준)**")
+                    for _c in fc_contracts_used:
+                        _cdt = _c.get("rcept_dt", "")
+                        _cdt_f = f"{_cdt[:4]}-{_cdt[4:6]}-{_cdt[6:8]}" if len(_cdt) == 8 else _cdt
+                        _curl = _c.get("dart_url", "")
+                        _cname = _c.get("contract_name", "")
+                        _cpart = _c.get("partner", "")
+                        _cfinal = _c.get("final_eok", 0)
+                        _cdelta = _c.get("delta_ex_vat_eok", 0)
+                        _cmeta = f"상대: {_cpart} · 최종: {_cfinal:,.1f}억 · 신규/증액(부가세제외): {_cdelta:+,.1f}억"
+                        if _curl:
+                            st.markdown(f"- [{_cdt_f}] [{_cname}]({_curl}) ({_cmeta})")
+                        else:
+                            st.markdown(f"- [{_cdt_f}] {_cname} ({_cmeta})")
                 if fc_discs_used:
-                    st.markdown("**선별 공시**")
+                    st.markdown("**선별 일반·정기 공시**")
                     for _d in fc_discs_used:
                         _dt = _d.get("rcept_dt", "")
                         _dt_f = f"{_dt[:4]}-{_dt[4:6]}-{_dt[6:8]}" if len(_dt) == 8 else _dt
@@ -5193,11 +5239,15 @@ with tab_factcheck:
                         else:
                             st.markdown(f"- [{_dt_f}] {_d.get('report_nm', '')}")
                 if fc_notes_used:
-                    st.markdown("**대조 주석·공시 원문**")
+                    st.markdown("**대조 사업보고서 주석·공시 원문**")
                     for _n in fc_notes_used:
                         _ndt = _n.get("rcept_dt", "")
                         _ndt_f = f"{_ndt[:4]}-{_ndt[4:6]}-{_ndt[6:8]}" if len(_ndt) == 8 else _ndt
                         st.markdown(f"- [{_ndt_f}] {_n.get('report_nm', '')} — {_n.get('section_title', '')}")
+                if fc_refs_used:
+                    st.markdown("**대조 업로드·IR 자료**")
+                    for _r in fc_refs_used:
+                        st.markdown(f"- [{_r.get('doc_type', '')} | {_r.get('release_date', '')}] {_r.get('title', '')}")
 
         if last_fc.get("title"):
             st.markdown(f"**기사 제목:** {last_fc['title']}" + (f" ({last_fc['media']})" if last_fc.get("media") else ""))

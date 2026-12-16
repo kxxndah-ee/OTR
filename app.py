@@ -79,7 +79,11 @@ import retriever as _retriever_mod
 import ui_components as _ui_components_mod
 
 # Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
-if not hasattr(_auth_mod, "_REAUTH_MINIMAL_UI") or not hasattr(_auth_mod, "_AUTH_FACEID_AUTOFILL"):
+if (
+    not hasattr(_auth_mod, "_REAUTH_MINIMAL_UI")
+    or not hasattr(_auth_mod, "_AUTH_FACEID_AUTOFILL")
+    or not hasattr(_auth_mod, "_AUTH_LOGIN_MINIMAL_V2")
+):
     _auth_mod = importlib.reload(_auth_mod)
 if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)

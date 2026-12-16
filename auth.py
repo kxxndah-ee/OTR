@@ -253,15 +253,12 @@ def require_auth(db: OTRDatabase, secrets: RuntimeSecrets) -> str:
                 unsafe_allow_html=True,
             )
             pwd = st.text_input(
-                "접속 비밀번호 (팀원 또는 관리자)",
+                "접속 비밀번호",
                 type="password",
                 autocomplete="current-password",
+                label_visibility="collapsed",
             )
-            submitted = st.form_submit_button("OTR 접속하기", type="primary", use_container_width=True)
-            st.markdown(
-                '<div class="otr-mob-faceid-hint">아이폰은 최초 1회 로그인 후 암호 저장을 누르면 다음부터 Face ID로 바로 입력됩니다.</div>',
-                unsafe_allow_html=True,
-            )
+            submitted = st.form_submit_button("접속하기", type="primary", use_container_width=True)
 
         if submitted:
             decision = evaluate_login(pwd, secrets, _GLOBAL_THROTTLE, db=db, now=now)
@@ -288,6 +285,7 @@ def is_admin_reauthenticated() -> bool:
 
 _REAUTH_MINIMAL_UI = True
 _AUTH_FACEID_AUTOFILL = True
+_AUTH_LOGIN_MINIMAL_V2 = True
 
 
 def render_admin_reauth_gate(

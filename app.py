@@ -24,15 +24,14 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from PIL import Image
 
-# 1) Streamlit 페이지 설정 (반드시 최초 호출, 원형 O 파비콘 적용)
+# 1) Streamlit 페이지 설정 (반드시 최초 호출, 원형 O 파비콘 적용 — PIL 즉시 로딩 생략으로 기동 고속화)
 _FAVICON_PATH = Path(__file__).resolve().parent / "assets" / "favicon.png"
 _fav_icon: Any = "O"
 _fav_b64 = ""
 if _FAVICON_PATH.exists():
     try:
-        _fav_icon = Image.open(_FAVICON_PATH)
+        _fav_icon = str(_FAVICON_PATH)
         _fav_b64 = base64.b64encode(_FAVICON_PATH.read_bytes()).decode("ascii")
     except Exception:
         _fav_icon = "O"
@@ -92,6 +91,7 @@ if (
     or not hasattr(_database_mod.OTRDatabase, "update_reference_doc_info")
     or not hasattr(_database_mod.OTRDatabase, "list_memos")
     or not hasattr(_database_mod.OTRDatabase, "get_memo")
+    or not hasattr(_database_mod.OTRDatabase, "upsert_disclosure_notes_bulk")
     or "limit" not in _database_mod.OTRDatabase.list_reference_docs.__code__.co_varnames
     or "media_outlet" not in _database_mod.OTRDatabase.update_reference_doc_info.__code__.co_varnames
     or "attachments" not in _database_mod.OTRDatabase.add_memo.__code__.co_varnames
@@ -221,7 +221,9 @@ except ValueError as exc:
     st.stop()
 
 inject_responsive_css()
-db.ensure_default_guidelines(crypto)
+if not st.session_state.get("_otr_guidelines_ensured"):
+    db.ensure_default_guidelines(crypto)
+    st.session_state["_otr_guidelines_ensured"] = True
 
 vault_sync = VaultSyncManager(db=db, crypto=crypto, secrets=secrets)
 cost_tracker = CostTracker(db)
@@ -273,123 +275,17 @@ def run_initial_bootstrap_once() -> None:
 
 run_initial_bootstrap_once()
 
-# 실행 중 세션이라도 GitHub Actions가 갱신한 최신 DART 캐시(전체 공시·사업보고서 본문/주석)가 있으면 즉시 병합
+# 실행 중 세션이라도 GitHub Actions가 갱신한 최신 DART 캐시가 있으면 즉시 병합 (mtime 메모리 캐시로 0.1ms 이내 검사)
 _cur_cache_meta = _dart_client_mod.get_public_dart_cache_meta(stock_code)
-if _cur_cache_meta and (
-    _cur_cache_meta.get("synced_at", "") != db.get_setting("last_public_cache_synced_at", "")
-    or db.count_disclosures(stock_code) < int(_cur_cache_meta.get("disclosures_count", 0))
-    or db.count_disclosure_notes(stock_code) < int(_cur_cache_meta.get("notes_count", 0))
-):
-    _dart_client_mod.load_public_dart_cache(db, stock_code)
-
-# 구버전 기본값(gemini-4-argon + 구 단가 0.10/0.40/1.25/5.00)을 2026-12 공식 권장 모델·단가로 1회 자동 갱신
-if db.get_setting("pricing_migrated_202612", "") != "1":
-    cur_pro = db.get_setting("pro_model", "")
-    cur_fin = db.get_setting("flash_input_price", "")
-    cur_pin = db.get_setting("pro_input_price", "")
-    changed_any = False
-    if cur_pro in ("", "gemini-4-argon"):
-        db.set_setting("pro_model", DEFAULT_PRO_MODEL)
-        changed_any = True
-    if cur_fin in ("", "0.1", "0.10"):
-        db.set_setting("flash_input_price", str(DEFAULT_PRICING["flash"]["input_per_1m"]))
-        db.set_setting("flash_output_price", str(DEFAULT_PRICING["flash"]["output_per_1m"]))
-        changed_any = True
-    if cur_pin in ("", "1.25"):
-        db.set_setting("pro_input_price", str(DEFAULT_PRICING["pro"]["input_per_1m"]))
-        db.set_setting("pro_output_price", str(DEFAULT_PRICING["pro"]["output_per_1m"]))
-        changed_any = True
-    db.set_setting("pricing_migrated_202612", "1")
-    if changed_any and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
-
-# 수동 수정되지 않은 기본 작성 가이드 5종(코멘트·Q&A·보도자료·기획기사·밀어내기) 1회 자동 갱신
-if db.get_setting("guides_v13_migrated_202612", "") != "1":
-    upgraded_g = db.upgrade_system_default_guidelines(
-        crypto,
-        {
-            "guide_comment": DEFAULT_GUIDE_COMMENT,
-            "guide_qa": DEFAULT_GUIDE_QA,
-            "guide_press_release": DEFAULT_GUIDE_PRESS_RELEASE,
-            "guide_feature_article": DEFAULT_GUIDE_FEATURE_ARTICLE,
-            "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
-        },
-    )
-    db.set_setting("guides_v13_migrated_202612", "1")
-    if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled("refine lead rule to summary or overall meaning across Tab 2 & 3 guides")
-
-# 2020년 IR 업로드 자료 유형을 'IR 자료'로 1회 자동 보정
-if db.get_setting("fix_2020_ir_doctype_20261214", "") != "1":
-    fixed_ir_ids = db.update_reference_doc_type_by_pattern(
-        year_tokens=["2020", "20년"],
-        doc_token_regex=r"(?:^|[^a-z])ir(?:[^a-z]|$)",
-        new_doc_type="IR 자료",
-    )
-    db.set_setting("fix_2020_ir_doctype_20261214", "1")
-    if fixed_ir_ids:
-        db.log_audit(
-            event_type="REF_DOC_TYPE_UPDATED",
-            actor_role="system",
-            success=True,
-            detail=f"2020년 IR 자료 {len(fixed_ir_ids)}건(ID: {fixed_ir_ids}) 유형을 'IR 자료'로 변경",
-        )
-        if st.session_state.get("_vault_pull_ok", True):
-            vault_sync.auto_push_if_enabled(f"update 2020 IR ref_doc type ({len(fixed_ir_ids)} docs)")
-
-# 2026년 3분기 실적자료 업로드 유형을 'IR 자료'로 1회 자동 보정
-if db.get_setting("fix_2026_3q_ir_doctype_20261214", "") != "1":
-    fixed_26q3_ids = db.update_reference_doc_type_by_pattern(
-        year_tokens=["2026", "26년", "26_"],
-        doc_token_regex=r"(?:3분기|3q|실적)",
-        new_doc_type="IR 자료",
-    )
-    db.set_setting("fix_2026_3q_ir_doctype_20261214", "1")
-    if fixed_26q3_ids:
-        db.log_audit(
-            event_type="REF_DOC_TYPE_UPDATED",
-            actor_role="system",
-            success=True,
-            detail=f"2026년 3분기 실적자료 {len(fixed_26q3_ids)}건(ID: {fixed_26q3_ids}) 유형을 'IR 자료'로 변경",
-        )
-        if st.session_state.get("_vault_pull_ok", True):
-            vault_sync.auto_push_if_enabled(f"update 2026 3Q IR ref_doc type ({len(fixed_26q3_ids)} docs)")
-
-# 추가 요청 IR 자료(주택비주택수주, 3분기 실적 Q&A 3) 유형을 'IR 자료'로 1회 자동 보정
-if db.get_setting("fix_ir_20261214_extra", "") != "1":
-    fixed_extra_ids = db.update_reference_doc_type_by_pattern(
-        year_tokens=["주택비주택수주", "3분기 실적 q&a", "3분기 실적"],
-        doc_token_regex=r"(?:주택비주택수주|3분기\s*실적\s*q&a)",
-        new_doc_type="IR 자료",
-    )
-    db.set_setting("fix_ir_20261214_extra", "1")
-    if fixed_extra_ids:
-        db.log_audit(
-            event_type="REF_DOC_TYPE_UPDATED",
-            actor_role="system",
-            success=True,
-            detail=f"IR 자료 추가 보정 {len(fixed_extra_ids)}건(ID: {fixed_extra_ids}) 유형을 'IR 자료'로 변경",
-        )
-        if st.session_state.get("_vault_pull_ok", True):
-            vault_sync.auto_push_if_enabled(f"update extra IR ref_doc type ({len(fixed_extra_ids)} docs)")
-
-# direct_input.txt 제목을 '원가기획팀'으로 1회 자동 변경
-if db.get_setting("fix_direct_input_title_20261214", "") != "1":
-    renamed_ids = db.rename_reference_doc_by_exact_title(
-        "direct_input.txt",
-        "원가기획팀",
-        uploaded_date_prefix="2026-12-14",
-    )
-    db.set_setting("fix_direct_input_title_20261214", "1")
-    if renamed_ids:
-        db.log_audit(
-            event_type="REF_DOC_UPDATED",
-            actor_role="system",
-            success=True,
-            detail=f"참고자료(ID: {renamed_ids}) 제목 변경: direct_input.txt -> 원가기획팀",
-        )
-        if st.session_state.get("_vault_pull_ok", True):
-            vault_sync.auto_push_if_enabled(f"rename direct_input.txt to 원가기획팀 ({len(renamed_ids)} docs)")
+_last_synced_cache_ts = st.session_state.get("_otr_last_checked_cache_ts", "")
+if _cur_cache_meta and _cur_cache_meta.get("synced_at", "") != _last_synced_cache_ts:
+    if (
+        _cur_cache_meta.get("synced_at", "") != db.get_setting("last_public_cache_synced_at", "")
+        or db.count_disclosures(stock_code) < int(_cur_cache_meta.get("disclosures_count", 0))
+        or db.count_disclosure_notes(stock_code) < int(_cur_cache_meta.get("notes_count", 0))
+    ):
+        _dart_client_mod.load_public_dart_cache(db, stock_code)
+    st.session_state["_otr_last_checked_cache_ts"] = _cur_cache_meta.get("synced_at", "")
 
 
 def _build_comment_ref_doc_entry(
@@ -431,43 +327,149 @@ def _build_comment_ref_doc_entry(
     return title, "\n".join(parts)
 
 
-# 기존 1번 탭 코멘트 아카이브를 [파일 리스트 -> 코멘트]로 1회 자동 동기화
-if db.get_setting("sync_existing_comments_to_refdocs_20261214", "") != "1":
-    existing_arch_for_sync = db.get_all_archive_for_memory_matching(crypto)
-    existing_ref_fnames = {
-        str(r.get("filename", "")) for r in db.list_reference_docs(crypto, include_content=False)
-    }
-    synced_comment_cnt = 0
-    for _ca in existing_arch_for_sync:
-        _q_str = str(_ca.get("query", "")).strip()
-        if not _q_str or _q_str.startswith("[팩트체크]") or _q_str.startswith("[보도자료]") or _q_str.startswith("[밀어내기"):
-            continue
-        _fname_tag = f"comment_archive_{_ca['id']}.txt"
-        if _fname_tag in existing_ref_fnames:
-            continue
-        _ctitle, _cbody = _build_comment_ref_doc_entry(
-            query_text=_q_str,
-            issue_tag=str(_ca.get("issue_tag", "기타")),
-            tone=str(_ca.get("tone", "중립")),
-            basic_comment=str(_ca.get("basic_comment", "")),
-            short_comment=str(_ca.get("short_comment", "")),
-            risk_comment=str(_ca.get("risk_comment", "")),
-            checkpoints=str(_ca.get("checkpoints", "")),
-            citations=str(_ca.get("citations", "")),
-            created_date=str(_ca.get("created_at", ""))[:10] or today_kst_iso,
-        )
-        db.add_reference_doc(
+# 1회성 데이터 마이그레이션은 세션당 최초 1회만 확인해 매 클릭 시 불필요한 DB 조회 제거
+if not st.session_state.get("_otr_startup_migrations_done"):
+    if db.get_setting("pricing_migrated_202612", "") != "1":
+        cur_pro = db.get_setting("pro_model", "")
+        cur_fin = db.get_setting("flash_input_price", "")
+        cur_pin = db.get_setting("pro_input_price", "")
+        changed_any = False
+        if cur_pro in ("", "gemini-4-argon"):
+            db.set_setting("pro_model", DEFAULT_PRO_MODEL)
+            changed_any = True
+        if cur_fin in ("", "0.1", "0.10"):
+            db.set_setting("flash_input_price", str(DEFAULT_PRICING["flash"]["input_per_1m"]))
+            db.set_setting("flash_output_price", str(DEFAULT_PRICING["flash"]["output_per_1m"]))
+            changed_any = True
+        if cur_pin in ("", "1.25"):
+            db.set_setting("pro_input_price", str(DEFAULT_PRICING["pro"]["input_per_1m"]))
+            db.set_setting("pro_output_price", str(DEFAULT_PRICING["pro"]["output_per_1m"]))
+            changed_any = True
+        db.set_setting("pricing_migrated_202612", "1")
+        if changed_any and st.session_state.get("_vault_pull_ok", True):
+            vault_sync.auto_push_if_enabled("migrate default model & official pricing (gemini-4-hydrogen)")
+
+    if db.get_setting("guides_v13_migrated_202612", "") != "1":
+        upgraded_g = db.upgrade_system_default_guidelines(
             crypto,
-            title=_ctitle,
-            doc_type="코멘트",
-            filename=_fname_tag,
-            content=_cbody,
-            uploaded_by=str(_ca.get("author_role", "member")),
+            {
+                "guide_comment": DEFAULT_GUIDE_COMMENT,
+                "guide_qa": DEFAULT_GUIDE_QA,
+                "guide_press_release": DEFAULT_GUIDE_PRESS_RELEASE,
+                "guide_feature_article": DEFAULT_GUIDE_FEATURE_ARTICLE,
+                "guide_pushback": DEFAULT_GUIDE_PUSHBACK,
+            },
         )
-        synced_comment_cnt += 1
-    db.set_setting("sync_existing_comments_to_refdocs_20261214", "1")
-    if synced_comment_cnt > 0 and st.session_state.get("_vault_pull_ok", True):
-        vault_sync.auto_push_if_enabled(f"sync {synced_comment_cnt} existing comments to file list")
+        db.set_setting("guides_v13_migrated_202612", "1")
+        if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
+            vault_sync.auto_push_if_enabled("refine lead rule to summary or overall meaning across Tab 2 & 3 guides")
+
+    if db.get_setting("fix_2020_ir_doctype_20261214", "") != "1":
+        fixed_ir_ids = db.update_reference_doc_type_by_pattern(
+            year_tokens=["2020", "20년"],
+            doc_token_regex=r"(?:^|[^a-z])ir(?:[^a-z]|$)",
+            new_doc_type="IR 자료",
+        )
+        db.set_setting("fix_2020_ir_doctype_20261214", "1")
+        if fixed_ir_ids:
+            db.log_audit(
+                event_type="REF_DOC_TYPE_UPDATED",
+                actor_role="system",
+                success=True,
+                detail=f"2020년 IR 자료 {len(fixed_ir_ids)}건(ID: {fixed_ir_ids}) 유형을 'IR 자료'로 변경",
+            )
+            if st.session_state.get("_vault_pull_ok", True):
+                vault_sync.auto_push_if_enabled(f"update 2020 IR ref_doc type ({len(fixed_ir_ids)} docs)")
+
+    if db.get_setting("fix_2026_3q_ir_doctype_20261214", "") != "1":
+        fixed_26q3_ids = db.update_reference_doc_type_by_pattern(
+            year_tokens=["2026", "26년", "26_"],
+            doc_token_regex=r"(?:3분기|3q|실적)",
+            new_doc_type="IR 자료",
+        )
+        db.set_setting("fix_2026_3q_ir_doctype_20261214", "1")
+        if fixed_26q3_ids:
+            db.log_audit(
+                event_type="REF_DOC_TYPE_UPDATED",
+                actor_role="system",
+                success=True,
+                detail=f"2026년 3분기 실적자료 {len(fixed_26q3_ids)}건(ID: {fixed_26q3_ids}) 유형을 'IR 자료'로 변경",
+            )
+            if st.session_state.get("_vault_pull_ok", True):
+                vault_sync.auto_push_if_enabled(f"update 2026 3Q IR ref_doc type ({len(fixed_26q3_ids)} docs)")
+
+    if db.get_setting("fix_ir_20261214_extra", "") != "1":
+        fixed_extra_ids = db.update_reference_doc_type_by_pattern(
+            year_tokens=["주택비주택수주", "3분기 실적 q&a", "3분기 실적"],
+            doc_token_regex=r"(?:주택비주택수주|3분기\s*실적\s*q&a)",
+            new_doc_type="IR 자료",
+        )
+        db.set_setting("fix_ir_20261214_extra", "1")
+        if fixed_extra_ids:
+            db.log_audit(
+                event_type="REF_DOC_TYPE_UPDATED",
+                actor_role="system",
+                success=True,
+                detail=f"IR 자료 추가 보정 {len(fixed_extra_ids)}건(ID: {fixed_extra_ids}) 유형을 'IR 자료'로 변경",
+            )
+            if st.session_state.get("_vault_pull_ok", True):
+                vault_sync.auto_push_if_enabled(f"update extra IR ref_doc type ({len(fixed_extra_ids)} docs)")
+
+    if db.get_setting("fix_direct_input_title_20261214", "") != "1":
+        renamed_ids = db.rename_reference_doc_by_exact_title(
+            "direct_input.txt",
+            "원가기획팀",
+            uploaded_date_prefix="2026-12-14",
+        )
+        db.set_setting("fix_direct_input_title_20261214", "1")
+        if renamed_ids:
+            db.log_audit(
+                event_type="REF_DOC_UPDATED",
+                actor_role="system",
+                success=True,
+                detail=f"참고자료(ID: {renamed_ids}) 제목 변경: direct_input.txt -> 원가기획팀",
+            )
+            if st.session_state.get("_vault_pull_ok", True):
+                vault_sync.auto_push_if_enabled(f"rename direct_input.txt to 원가기획팀 ({len(renamed_ids)} docs)")
+
+    if db.get_setting("sync_existing_comments_to_refdocs_20261214", "") != "1":
+        existing_arch_for_sync = db.get_all_archive_for_memory_matching(crypto)
+        existing_ref_fnames = {
+            str(r.get("filename", "")) for r in db.list_reference_docs(crypto, include_content=False)
+        }
+        synced_comment_cnt = 0
+        for _ca in existing_arch_for_sync:
+            _q_str = str(_ca.get("query", "")).strip()
+            if not _q_str or _q_str.startswith("[팩트체크]") or _q_str.startswith("[보도자료]") or _q_str.startswith("[밀어내기"):
+                continue
+            _fname_tag = f"comment_archive_{_ca['id']}.txt"
+            if _fname_tag in existing_ref_fnames:
+                continue
+            _ctitle, _cbody = _build_comment_ref_doc_entry(
+                query_text=_q_str,
+                issue_tag=str(_ca.get("issue_tag", "기타")),
+                tone=str(_ca.get("tone", "중립")),
+                basic_comment=str(_ca.get("basic_comment", "")),
+                short_comment=str(_ca.get("short_comment", "")),
+                risk_comment=str(_ca.get("risk_comment", "")),
+                checkpoints=str(_ca.get("checkpoints", "")),
+                citations=str(_ca.get("citations", "")),
+                created_date=str(_ca.get("created_at", ""))[:10] or today_kst_iso,
+            )
+            db.add_reference_doc(
+                crypto,
+                title=_ctitle,
+                doc_type="코멘트",
+                filename=_fname_tag,
+                content=_cbody,
+                uploaded_by=str(_ca.get("author_role", "member")),
+            )
+            synced_comment_cnt += 1
+        db.set_setting("sync_existing_comments_to_refdocs_20261214", "1")
+        if synced_comment_cnt > 0 and st.session_state.get("_vault_pull_ok", True):
+            vault_sync.auto_push_if_enabled(f"sync {synced_comment_cnt} existing comments to file list")
+
+    st.session_state["_otr_startup_migrations_done"] = True
 
 
 def _upsert_comment_ref_doc(

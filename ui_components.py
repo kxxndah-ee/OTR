@@ -24,10 +24,20 @@ from cost_tracker import BudgetStatus
 _TOP_HEADER_BUDGET_ENABLED = True
 
 
+_CSS_CACHE: dict[str, tuple[int, str]] = {}
+
+
 def inject_responsive_css() -> None:
     css_path = ASSETS_DIR / "style.css"
     if css_path.exists():
-        css_text = css_path.read_text(encoding="utf-8")
+        mtime_ns = css_path.stat().st_mtime_ns
+        key = str(css_path)
+        cached = _CSS_CACHE.get(key)
+        if cached and cached[0] == mtime_ns:
+            css_text = cached[1]
+        else:
+            css_text = css_path.read_text(encoding="utf-8")
+            _CSS_CACHE[key] = (mtime_ns, css_text)
         st.markdown(f"<style>{css_text}</style>", unsafe_allow_html=True)
 
 

@@ -105,8 +105,11 @@ def _infer_pblntf_label(report_nm: str, raw_ty: str = "") -> str:
     return "기타공시"
 
 
+_PUBLIC_CACHE_META_MEM: dict[tuple[str, int, str], dict[str, Any]] = {}
+
+
 def load_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = DART_PUBLIC_CACHE_PATH) -> int:
-    """GitHub Actions가 생성한 공개 DART 캐시 파일이 있으면 SQLite에 병합합니다."""
+    """GitHub Actions가 생성한 공개 DART 캐시 파일이 있으면 SQLite에 단일 트랜잭션으로 고속 병합합니다."""
     if not cache_path.exists():
         return 0
     try:
@@ -125,19 +128,22 @@ def load_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
         db.upsert_media_articles(stock_code, media_rows)
     note_rows = data.get("disclosure_notes", [])
     if note_rows:
-        grouped_notes: dict[str, list[dict[str, Any]]] = {}
-        for nr in note_rows:
-            rno = str(nr.get("rcept_no", "")).strip()
-            if rno:
-                grouped_notes.setdefault(rno, []).append(nr)
-        for rno, items_n in grouped_notes.items():
-            db.upsert_disclosure_notes(
-                rcept_no=rno,
-                stock_code=stock_code,
-                report_nm=str(items_n[0].get("report_nm", "")),
-                rcept_dt=str(items_n[0].get("rcept_dt", "")),
-                sections=[(str(x.get("section_title", "")), str(x.get("content", ""))) for x in items_n],
-            )
+        if hasattr(db, "upsert_disclosure_notes_bulk"):
+            db.upsert_disclosure_notes_bulk(stock_code, note_rows)
+        else:
+            grouped_notes: dict[str, list[dict[str, Any]]] = {}
+            for nr in note_rows:
+                rno = str(nr.get("rcept_no", "")).strip()
+                if rno:
+                    grouped_notes.setdefault(rno, []).append(nr)
+            for rno, items_n in grouped_notes.items():
+                db.upsert_disclosure_notes(
+                    rcept_no=rno,
+                    stock_code=stock_code,
+                    report_nm=str(items_n[0].get("report_nm", "")),
+                    rcept_dt=str(items_n[0].get("rcept_dt", "")),
+                    sections=[(str(x.get("section_title", "")), str(x.get("content", ""))) for x in items_n],
+                )
     if data.get("synced_at"):
         db.set_setting("last_dart_sync", str(data["synced_at"]))
         db.set_setting("last_public_cache_synced_at", str(data["synced_at"]))
@@ -147,19 +153,27 @@ def load_public_dart_cache(db: OTRDatabase, stock_code: str, cache_path: Path = 
 
 
 def get_public_dart_cache_meta(stock_code: str, cache_path: Path = DART_PUBLIC_CACHE_PATH) -> dict[str, Any]:
-    """공개 DART 캐시 파일의 동기화 시각 및 건수 메타데이터만 빠르게 확인합니다."""
+    """공개 DART 캐시 파일의 동기화 시각 및 건수 메타데이터를 mtime 기반 메모리 캐시로 즉시 반환합니다."""
     if not cache_path.exists():
         return {}
     try:
+        mtime_ns = cache_path.stat().st_mtime_ns
+        mem_key = (str(cache_path), mtime_ns, stock_code)
+        cached = _PUBLIC_CACHE_META_MEM.get(mem_key)
+        if cached is not None:
+            return cached
         data = json.loads(cache_path.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("stock_code") != stock_code:
             return {}
-        return {
+        meta = {
             "synced_at": str(data.get("synced_at", "")),
             "disclosures_count": len(data.get("disclosures", [])),
             "notes_count": len(data.get("disclosure_notes", [])),
             "financials_count": len(data.get("financials", [])),
         }
+        _PUBLIC_CACHE_META_MEM.clear()
+        _PUBLIC_CACHE_META_MEM[mem_key] = meta
+        return meta
     except Exception:
         return {}
 
@@ -474,12 +488,7 @@ class DartClient:
         if not self.api_key:
             raise ValueError("DART_API_KEY가 설정되지 않았습니다.")
         if self._dart is None:
-            try:
-                import OpenDartReader
-
-                self._dart = OpenDartReader(self.api_key)
-            except Exception:
-                self._dart = _DirectOpenDartReader(self.api_key)
+            self._dart = _DirectOpenDartReader(self.api_key)
         return self._dart
 
     def _fetch_raw_xml_docs(self, rcept_no: str) -> list[str]:

@@ -26,6 +26,9 @@ class SyncResult:
     counts: Optional[dict[str, int]] = None
 
 
+_VERIFIED_PRIVATE_REPOS: set[str] = set()
+
+
 class VaultSyncManager:
     """암호화 볼트(.enc) 생성·복원 및 GitHub Private 저장소 동기화 관리자."""
 
@@ -76,6 +79,8 @@ class VaultSyncManager:
     def _verify_repo_is_private(self) -> Optional[str]:
         """보안 가드: 암호화 볼트 대상 저장소가 반드시 비공개(Private) 저장소인지 검증합니다."""
         repo = (self.secrets.github_repo or "").strip().strip("/")
+        if repo in _VERIFIED_PRIVATE_REPOS:
+            return None
         repo_url = f"https://api.github.com/repos/{repo}"
         try:
             resp = requests.get(repo_url, headers=self._github_headers(), timeout=15)
@@ -86,6 +91,7 @@ class VaultSyncManager:
                         f"보안 차단: '{repo}' 저장소가 공개(Public) 상태입니다. "
                         "암호화 백업(GITHUB_REPO)은 반드시 별도의 비공개(Private) 저장소로 지정하세요."
                     )
+                _VERIFIED_PRIVATE_REPOS.add(repo)
                 return None
             if resp.status_code == 404:
                 return f"저장소 '{repo}'를 찾을 수 없거나 GITHUB_TOKEN에 접근 권한이 없습니다."

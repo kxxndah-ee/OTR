@@ -45,13 +45,19 @@ def clamp_limit(limit: int) -> int:
     return max(1, min(int(limit), MAX_PAGE_SIZE))
 
 
+_SCHEMA_READY_PATHS: set[str] = set()
+
+
 class OTRDatabase:
     """암호화 지원 SQLite 저장소."""
 
     def __init__(self, db_path: Path | str = DB_PATH):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._init_schema()
+        resolved_key = str(self.db_path.resolve())
+        if resolved_key not in _SCHEMA_READY_PATHS or not self.db_path.exists():
+            self._init_schema()
+            _SCHEMA_READY_PATHS.add(resolved_key)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -395,60 +401,65 @@ class OTRDatabase:
         from media_study import classify_disclosure_watch
 
         now = now_kst_str()
-        inserted = 0
-        with self._connect() as conn:
-            for item in items:
-                rcept_no = str(item.get("rcept_no", "")).strip()
-                if not rcept_no:
-                    continue
-                exists = conn.execute(
-                    "SELECT 1 FROM disclosures WHERE rcept_no = ?",
-                    (rcept_no,),
-                ).fetchone()
-                dart_url = item.get("dart_url") or f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rcept_no}"
-                report_nm = str(item.get("report_nm", "")).strip()
-                pblntf_ty = str(item.get("pblntf_ty", "")).strip()
-                is_watch, severity, reason = classify_disclosure_watch(report_nm, pblntf_ty)
-                conn.execute(
-                    """
-                    INSERT INTO disclosures (
-                        rcept_no, stock_code, corp_name, report_nm, rcept_dt,
-                        flr_nm, pblntf_ty, rm, summary, dart_url,
-                        is_issue_watch, watch_severity, watch_reason, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(rcept_no) DO UPDATE SET
-                        report_nm = excluded.report_nm,
-                        flr_nm = excluded.flr_nm,
-                        pblntf_ty = excluded.pblntf_ty,
-                        rm = excluded.rm,
-                        summary = CASE
-                            WHEN excluded.summary != '' THEN excluded.summary
-                            ELSE disclosures.summary
-                        END,
-                        dart_url = excluded.dart_url,
-                        is_issue_watch = excluded.is_issue_watch,
-                        watch_severity = excluded.watch_severity,
-                        watch_reason = excluded.watch_reason
-                    """,
-                    (
-                        rcept_no,
-                        str(item.get("stock_code", "")).strip(),
-                        str(item.get("corp_name", "")).strip(),
-                        report_nm,
-                        str(item.get("rcept_dt", "")).strip(),
-                        str(item.get("flr_nm", "")).strip(),
-                        pblntf_ty,
-                        str(item.get("rm", "")).strip(),
-                        str(item.get("summary", "")).strip(),
-                        dart_url,
-                        1 if is_watch else 0,
-                        severity,
-                        reason,
-                        now,
-                    ),
+        params_list: list[tuple[Any, ...]] = []
+        rcept_nos: list[str] = []
+        for item in items:
+            rcept_no = str(item.get("rcept_no", "")).strip()
+            if not rcept_no:
+                continue
+            rcept_nos.append(rcept_no)
+            dart_url = item.get("dart_url") or f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rcept_no}"
+            report_nm = str(item.get("report_nm", "")).strip()
+            pblntf_ty = str(item.get("pblntf_ty", "")).strip()
+            is_watch, severity, reason = classify_disclosure_watch(report_nm, pblntf_ty)
+            params_list.append(
+                (
+                    rcept_no,
+                    str(item.get("stock_code", "")).strip(),
+                    str(item.get("corp_name", "")).strip(),
+                    report_nm,
+                    str(item.get("rcept_dt", "")).strip(),
+                    str(item.get("flr_nm", "")).strip(),
+                    pblntf_ty,
+                    str(item.get("rm", "")).strip(),
+                    str(item.get("summary", "")).strip(),
+                    dart_url,
+                    1 if is_watch else 0,
+                    severity,
+                    reason,
+                    now,
                 )
-                if not exists:
-                    inserted += 1
+            )
+        if not params_list:
+            return 0
+        with self._connect() as conn:
+            existing = {
+                str(r[0]) for r in conn.execute("SELECT rcept_no FROM disclosures").fetchall()
+            }
+            inserted = sum(1 for rno in set(rcept_nos) if rno not in existing)
+            conn.executemany(
+                """
+                INSERT INTO disclosures (
+                    rcept_no, stock_code, corp_name, report_nm, rcept_dt,
+                    flr_nm, pblntf_ty, rm, summary, dart_url,
+                    is_issue_watch, watch_severity, watch_reason, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(rcept_no) DO UPDATE SET
+                    report_nm = excluded.report_nm,
+                    flr_nm = excluded.flr_nm,
+                    pblntf_ty = excluded.pblntf_ty,
+                    rm = excluded.rm,
+                    summary = CASE
+                        WHEN excluded.summary != '' THEN excluded.summary
+                        ELSE disclosures.summary
+                    END,
+                    dart_url = excluded.dart_url,
+                    is_issue_watch = excluded.is_issue_watch,
+                    watch_severity = excluded.watch_severity,
+                    watch_reason = excluded.watch_reason
+                """,
+                params_list,
+            )
         return inserted
 
     def update_disclosure_summary(self, rcept_no: str, summary: str) -> None:
@@ -663,6 +674,52 @@ class OTRDatabase:
                 (rcept_no,),
             ).fetchone()
             return row is not None
+
+    def upsert_disclosure_notes_bulk(
+        self,
+        stock_code: str,
+        note_rows: list[dict[str, Any]],
+    ) -> int:
+        """대량의 사업보고서 본문·주석 행을 단일 SQLite 트랜잭션(executemany)으로 고속 적재합니다."""
+        if not note_rows:
+            return 0
+        now = now_kst_str()
+        params_list: list[tuple[Any, ...]] = []
+        for nr in note_rows:
+            rno = str(nr.get("rcept_no", "")).strip()
+            sec_title = str(nr.get("section_title", "")).strip()[:160]
+            sec_body = str(nr.get("content", "")).strip()
+            if not rno or not sec_title or not sec_body:
+                continue
+            params_list.append(
+                (
+                    rno,
+                    stock_code,
+                    str(nr.get("report_nm", "")).strip(),
+                    str(nr.get("rcept_dt", "")).strip(),
+                    sec_title,
+                    sec_body,
+                    len(sec_body),
+                    now,
+                )
+            )
+        if not params_list:
+            return 0
+        with self._connect() as conn:
+            conn.executemany(
+                """
+                INSERT INTO disclosure_notes (
+                    rcept_no, stock_code, report_nm, rcept_dt,
+                    section_title, content, char_count, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(rcept_no, section_title) DO UPDATE SET
+                    content = excluded.content,
+                    char_count = excluded.char_count,
+                    updated_at = excluded.updated_at
+                """,
+                params_list,
+            )
+        return len(params_list)
 
     def upsert_disclosure_notes(
         self,

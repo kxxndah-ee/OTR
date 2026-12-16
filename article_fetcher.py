@@ -92,7 +92,7 @@ def fetch_article_from_url(url: str) -> FetchedArticle:
             message=f"기사 링크 접속 실패({exc}). 아래 입력란에 기사 본문을 직접 붙여넣어 주세요.",
         )
 
-    soup = BeautifulSoup(html_text, "lxml")
+    soup = BeautifulSoup(html_text, "html.parser")
 
     # 제목 추출
     title = ""

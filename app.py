@@ -2683,22 +2683,13 @@ with tab_comment:
             st.session_state.pop("last_onevoice_result", None)
             st.session_state.pop("ov_attach_warnings", None)
 
-    t1_head_l, t1_head_r = st.columns([4.6, 0.85], vertical_alignment="center")
-    with t1_head_l:
-        tab1_mode = st.radio(
-            "코멘트 유형",
-            ["질의응답", "원보이스"],
-            horizontal=True,
-            key="tab1_mode",
-            label_visibility="collapsed",
-        )
-    with t1_head_r:
-        st.button(
-            "초기화",
-            key="tab1_reset_btn",
-            use_container_width=True,
-            on_click=_reset_tab1_comment,
-        )
+    tab1_mode = st.radio(
+        "코멘트 유형",
+        ["질의응답", "원보이스"],
+        horizontal=True,
+        key="tab1_mode",
+        label_visibility="collapsed",
+    )
 
     if tab1_mode == "질의응답":
         query_text = st.text_area(
@@ -2960,14 +2951,23 @@ with tab_comment:
                     st.text(preview_bundle.formatted_context)
 
         generate_disabled = budget_status.is_hard_capped or not bool(query_text.strip() or tab1_extra_ref_block)
-        tab1_btn_slot = st.empty()
-        tab1_gen_clicked = tab1_btn_slot.button(
-            "작성",
-            type="primary",
-            use_container_width=True,
-            disabled=generate_disabled,
-            key="tab1_generate_btn",
-        )
+        t1_act_l, t1_act_r = st.columns([4.6, 0.85], vertical_alignment="center")
+        with t1_act_l:
+            tab1_btn_slot = st.empty()
+            tab1_gen_clicked = tab1_btn_slot.button(
+                "작성",
+                type="primary",
+                use_container_width=True,
+                disabled=generate_disabled,
+                key="tab1_generate_btn",
+            )
+        with t1_act_r:
+            st.button(
+                "초기화",
+                key="tab1_reset_btn",
+                use_container_width=True,
+                on_click=_reset_tab1_comment,
+            )
         if tab1_gen_clicked:
             if not secrets.gemini_api_key:
                 st.error("GEMINI_API_KEY가 설정되지 않았습니다. Secrets 또는 `.env`를 확인하세요.")
@@ -3271,7 +3271,7 @@ with tab_comment:
         _ov_files = list(st.session_state.get("ov_attached_files") or [])
 
         with st.container(key="tab1_ov_box"):
-            ov_left, ov_right = st.columns([4.2, 0.95], vertical_alignment="top")
+            ov_left, ov_right, ov_rst = st.columns([3.85, 0.85, 0.75], vertical_alignment="top")
             with ov_left:
                 ov_url = st.text_input(
                     "URL",
@@ -3322,6 +3322,14 @@ with tab_comment:
                         use_container_width=True,
                         disabled=budget_status.is_hard_capped,
                         key="ov_run_btn",
+                    )
+            with ov_rst:
+                with st.container(key="tab1_ov_rst_wrap"):
+                    st.button(
+                        "초기화",
+                        key="tab1_ov_reset_btn",
+                        use_container_width=True,
+                        on_click=_reset_tab1_comment,
                     )
 
         if ov_uploaded:
@@ -3653,22 +3661,13 @@ with tab_press:
             st.session_state.pop("pb_ref_warnings", None)
             st.session_state.pop("pb_final_staged", None)
 
-    t3_head_l, t3_head_r = st.columns([4.6, 0.85], vertical_alignment="center")
-    with t3_head_l:
-        pr_article_mode = st.radio(
-            "기사 유형",
-            ["보도자료", "기획자료", "밀어내기"],
-            horizontal=True,
-            key="pr_article_mode",
-            label_visibility="collapsed",
-        )
-    with t3_head_r:
-        st.button(
-            "초기화",
-            key="tab3_reset_btn",
-            use_container_width=True,
-            on_click=_reset_tab3_press,
-        )
+    pr_article_mode = st.radio(
+        "기사 유형",
+        ["보도자료", "기획자료", "밀어내기"],
+        horizontal=True,
+        key="pr_article_mode",
+        label_visibility="collapsed",
+    )
 
     def _render_final_article_upload_box(*, prefix: str, default_doc_type: str, default_title: str) -> None:
         """보도자료·기획자료·밀어내기 작성 후 사용자가 수정한 최종본 파일을 DB(파일 리스트)에 업로드합니다."""
@@ -3930,14 +3929,23 @@ with tab_press:
         )
 
         pr_has_input = bool(pr_topic.strip() or pr_files_block)
-        pr_btn_slot = st.empty()
-        pr_gen_clicked = pr_btn_slot.button(
-            "작성",
-            type="primary",
-            use_container_width=True,
-            disabled=budget_status.is_hard_capped or not pr_has_input,
-            key="pr_gen_btn",
-        )
+        pr_act_l, pr_act_r = st.columns([4.6, 0.85], vertical_alignment="center")
+        with pr_act_l:
+            pr_btn_slot = st.empty()
+            pr_gen_clicked = pr_btn_slot.button(
+                "작성",
+                type="primary",
+                use_container_width=True,
+                disabled=budget_status.is_hard_capped or not pr_has_input,
+                key="pr_gen_btn",
+            )
+        with pr_act_r:
+            st.button(
+                "초기화",
+                key="tab3_reset_btn",
+                use_container_width=True,
+                on_click=_reset_tab3_press,
+            )
         if pr_gen_clicked:
             if not secrets.gemini_api_key:
                 st.error("GEMINI_API_KEY가 설정되지 않았습니다.")
@@ -4148,7 +4156,7 @@ with tab_press:
         _pb_iss_files = list(st.session_state.get("pb_iss_attached_files") or [])
 
         with st.container(key="tab3_pb_box"):
-            pb_left, pb_right = st.columns([4.2, 0.95], vertical_alignment="top")
+            pb_left, pb_right, pb_rst = st.columns([3.85, 0.85, 0.75], vertical_alignment="top")
             with pb_left:
                 pb_url = st.text_input(
                     "기사 링크(URL)",
@@ -4199,6 +4207,14 @@ with tab_press:
                         use_container_width=True,
                         disabled=budget_status.is_hard_capped,
                         key="pb_analyze_btn",
+                    )
+            with pb_rst:
+                with st.container(key="tab3_pb_rst_wrap"):
+                    st.button(
+                        "초기화",
+                        key="tab3_pb_reset_btn",
+                        use_container_width=True,
+                        on_click=_reset_tab3_press,
                     )
 
         if pb_upload_files:
@@ -4515,14 +4531,23 @@ with tab_press:
                 or pb_pos.strip()
                 or pb_ref_files_block
             )
-            pb_gen_btn_slot = st.empty()
-            pb_gen_clicked = pb_gen_btn_slot.button(
-                "작성",
-                type="primary",
-                use_container_width=True,
-                disabled=budget_status.is_hard_capped or not pb_has_draft_input,
-                key="pb_gen_btn",
-            )
+            pb_act_l, pb_act_r = st.columns([4.6, 0.85], vertical_alignment="center")
+            with pb_act_l:
+                pb_gen_btn_slot = st.empty()
+                pb_gen_clicked = pb_gen_btn_slot.button(
+                    "작성",
+                    type="primary",
+                    use_container_width=True,
+                    disabled=budget_status.is_hard_capped or not pb_has_draft_input,
+                    key="pb_gen_btn",
+                )
+            with pb_act_r:
+                st.button(
+                    "초기화",
+                    key="tab3_pb_gen_reset_btn",
+                    use_container_width=True,
+                    on_click=_reset_tab3_press,
+                )
             if pb_gen_clicked:
                 if not secrets.gemini_api_key:
                     st.error("GEMINI_API_KEY가 설정되지 않았습니다.")

@@ -648,7 +648,7 @@ a.otr-top-billing-btn:hover {
     pointer-events: none !important;
 }
 
-:is(.st-key-tab1_ov_run_wrap, .st-key-tab2_fc_run_wrap, .st-key-tab3_pb_run_wrap) [data-testid="stButton"] button {
+:is(.st-key-tab1_ov_run_wrap, .st-key-tab1_ov_rst_wrap, .st-key-tab2_fc_run_wrap, .st-key-tab3_pb_run_wrap, .st-key-tab3_pb_rst_wrap) [data-testid="stButton"] button {
     height: 98px !important;
     min-height: 98px !important;
     border-radius: 10px !important;
@@ -660,7 +660,7 @@ a.otr-top-billing-btn:hover {
     box-shadow: none !important;
 }
 
-:is(.st-key-tab1_ov_run_wrap, .st-key-tab2_fc_run_wrap, .st-key-tab3_pb_run_wrap) [data-testid="stButton"] button:hover:not(:disabled) {
+:is(.st-key-tab1_ov_run_wrap, .st-key-tab1_ov_rst_wrap, .st-key-tab2_fc_run_wrap, .st-key-tab3_pb_run_wrap, .st-key-tab3_pb_rst_wrap) [data-testid="stButton"] button:hover:not(:disabled) {
     border-color: #1B4F72 !important;
     background: #F8FAFC !important;
 }
@@ -1834,11 +1834,15 @@ a.otr-tbl-title-link:hover {
         padding: 0.24rem 0.18rem !important;
     }
 
-    /* 모바일 팩트체크 본문 추출 · 기사작성 밀어내기 실행 버튼: URL 입력칸과 동일한 높이·너비로 정렬 */
+    /* 모바일 팩트체크 본문 추출 · 원보이스/밀어내기 실행·초기화 버튼: URL 입력칸과 동일한 높이·너비로 정렬 */
+    .st-key-tab1_ov_run_wrap [data-testid="stButton"] button,
+    .st-key-tab1_ov_run_wrap .otr-busy-btn,
+    .st-key-tab1_ov_rst_wrap [data-testid="stButton"] button,
     .st-key-tab2_fc_run_wrap [data-testid="stButton"] button,
     .st-key-tab2_fc_run_wrap .otr-busy-btn,
     .st-key-tab3_pb_run_wrap [data-testid="stButton"] button,
-    .st-key-tab3_pb_run_wrap .otr-busy-btn {
+    .st-key-tab3_pb_run_wrap .otr-busy-btn,
+    .st-key-tab3_pb_rst_wrap [data-testid="stButton"] button {
         width: 100% !important;
         height: 40px !important;
         min-height: 40px !important;

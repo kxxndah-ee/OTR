@@ -1105,7 +1105,7 @@ def _format_file_size_label(num_bytes: int) -> str:
 
 @st.dialog("메모 원문 보기", width="large")
 def open_memo_view_dialog(mm: dict[str, Any]) -> None:
-    """9번 탭(메모) 표에서 [원문 보기] 아이콘 클릭 시 메모 제목·첨부파일·본문을 표시합니다."""
+    """9번 탭(메모) 표에서 제목 클릭 시 메모 제목·본문·첨부파일(원본 다운로드 및 파일 내용)을 표시합니다."""
     st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     mid = int(mm["id"])
     m_title = str(mm.get("title") or "(제목 없음)").strip()
@@ -1117,7 +1117,17 @@ def open_memo_view_dialog(mm: dict[str, Any]) -> None:
     st.markdown(f"### {m_title}")
     st.caption(f"날짜: {m_dt}{pin_txt}{att_txt}")
 
+    render_comment_card(
+        title="메모 본문",
+        subtitle=m_dt,
+        body=m_body or "(내용 없음)",
+        variant="basic",
+        copy_label="메모 내용 복사",
+        copy_key=f"dlg_memo_view_cp_{mid}",
+    )
+
     if m_atts:
+        st.divider()
         st.markdown(f"**첨부파일 ({len(m_atts)}건)**")
         for a_idx, att in enumerate(m_atts):
             att_name = str(att.get("name") or f"attachment_{a_idx + 1}")
@@ -1146,15 +1156,23 @@ def open_memo_view_dialog(mm: dict[str, Any]) -> None:
                     )
                 if att_bytes and att_name.lower().endswith(_MEMO_IMAGE_EXTS):
                     st.image(att_bytes, caption=att_name, use_container_width=True)
-
-    render_comment_card(
-        title="메모 본문",
-        subtitle=m_dt,
-        body=m_body or "(내용 없음)",
-        variant="basic",
-        copy_label="메모 내용 복사",
-        copy_key=f"dlg_memo_view_cp_{mid}",
-    )
+                elif att_bytes:
+                    att_extracted = ""
+                    try:
+                        att_extracted = extract_text_from_bytes(att_name, att_bytes).strip()
+                    except Exception:
+                        att_extracted = ""
+                    if att_extracted:
+                        render_comment_card(
+                            title=f"첨부 내용 · {att_name}",
+                            subtitle=f"{len(att_extracted):,}자",
+                            body=att_extracted,
+                            variant="short",
+                            copy_label="첨부 내용 복사",
+                            copy_key=f"dlg_memo_att_cp_{mid}_{a_idx}",
+                        )
+                    else:
+                        st.caption("텍스트를 자동 추출할 수 없는 파일 형식입니다. 위 다운로드 버튼으로 원본을 확인하세요.")
 
 
 @st.dialog("해당 기사 목록", width="large")
@@ -1705,6 +1723,12 @@ def render_table_pagination(
                 st.rerun()
 
 
+def _escape_btn_label(text: str) -> str:
+    """st.button 라벨에서 마크다운 특수문자가 서식으로 오인되지 않도록 이스케이프합니다."""
+    s = str(text or "").replace("\n", " ").strip()
+    return _re_mod.sub(r"([\\*_`$~\[\]])", r"\\\1", s)
+
+
 def render_accumulated_history_table(
     items: list[dict[str, Any]],
     *,
@@ -1739,16 +1763,15 @@ def render_accumulated_history_table(
 
     if mode in ("comment", "unified"):
         with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
-            _cm_col_spec = [0.60, 0.96, 0.90, 2.94, 0.50, 0.50, 0.50]
+            _cm_col_spec = [0.60, 0.96, 0.90, 3.44, 0.50, 0.50]
             with st.container(key=f"otr_ext_hdr_{state_prefix}"):
-                ch1, ch2, ch3, ch4, ch5, ch6, ch7 = st.columns(_cm_col_spec, vertical_alignment="center")
+                ch1, ch2, ch3, ch4, ch5, ch6 = st.columns(_cm_col_spec, vertical_alignment="center")
                 ch1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                 ch2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                 ch3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
                 ch4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
                 ch5.markdown("", unsafe_allow_html=True)
                 ch6.markdown("", unsafe_allow_html=True)
-                ch7.markdown("", unsafe_allow_html=True)
 
             _last_off = len(page_items) - 1
             for offset, it in enumerate(page_items):
@@ -1771,16 +1794,13 @@ def render_accumulated_history_table(
                     "밀어내기": "#6D28D9",
                     "질의응답": "#1B4F72",
                 }.get(badge_label, "#1B4F72")
-                pin_badge = (
-                    "<span style='display:inline-block;padding:0.05rem 0.34rem;margin-right:0.28rem;"
-                    "border-radius:4px;background:#FEF3C7;color:#92400E;font-size:0.72rem;font-weight:700;'>고정</span>"
-                    if it.get("is_pinned")
-                    else ""
+                _title_btn_lbl = _escape_btn_label(
+                    f"[고정] {title_line}" if it.get("is_pinned") else title_line
                 )
                 _row_stripe = "even" if offset % 2 == 0 else "odd"
                 _row_last = "_last" if offset == _last_off else ""
                 with st.container(key=f"otr_ext_row_{_row_stripe}{_row_last}_{state_prefix}_{cur_page}_{offset}"):
-                    r1, r2, r3, r4, r5, r6, r7 = st.columns(_cm_col_spec, vertical_alignment="center")
+                    r1, r2, r3, r4, r5, r6 = st.columns(_cm_col_spec, vertical_alignment="center")
                     r1.markdown(
                         f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                         unsafe_allow_html=True,
@@ -1794,15 +1814,10 @@ def render_accumulated_history_table(
                         f"{_html_mod.escape(badge_label)}</div>",
                         unsafe_allow_html=True,
                     )
-                    r4.markdown(
-                        f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
-                        f"{pin_badge}{_html_mod.escape(title_line)}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    if r5.button(
-                        "",
-                        icon=":material/open_in_new:",
-                        help="상세 열기",
+                    if r4.button(
+                        _title_btn_lbl,
+                        type="tertiary",
+                        help="원문 보기",
                         key=f"{state_prefix}_open_{cid}_{cur_page}",
                         use_container_width=True,
                     ):
@@ -1837,7 +1852,7 @@ def render_accumulated_history_table(
                         if str(it.get("followup_qa") or "").strip():
                             _dl_body += f"\n\n[예상 Q&A]\n{str(it.get('followup_qa') or '').strip()}"
                         _dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", _dl_title).strip() or f"response_{cid}"
-                    r6.download_button(
+                    r5.download_button(
                         "",
                         data=("\ufeff" + _dl_body).encode("utf-8"),
                         file_name=f"{_dl_stem}.txt",
@@ -1847,7 +1862,7 @@ def render_accumulated_history_table(
                         key=f"{state_prefix}_dl_{cid}_{cur_page}",
                         use_container_width=True,
                     )
-                    if r7.button(
+                    if r6.button(
                         "",
                         icon=":material/edit:",
                         help="수정 / 삭제",
@@ -1868,18 +1883,17 @@ def render_accumulated_history_table(
             )
         return
 
-    # 4번 탭 팩트체크 외부 대응 리스트도 코멘트 탭 리스트와 동일한 10줄 표·아이콘 버튼 형태
+    # 4번 탭 팩트체크 외부 대응 리스트도 코멘트 탭 리스트와 동일한 10줄 표·제목 클릭 원문 열기 형태
     with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
-        _fc_col_spec = [0.62, 0.96, 1.02, 2.80, 0.50, 0.50, 0.50]
+        _fc_col_spec = [0.62, 0.96, 1.02, 3.30, 0.50, 0.50]
         with st.container(key=f"otr_ext_hdr_{state_prefix}"):
-            fh1, fh2, fh3, fh4, fh5, fh6, fh7 = st.columns(_fc_col_spec, vertical_alignment="center")
+            fh1, fh2, fh3, fh4, fh5, fh6 = st.columns(_fc_col_spec, vertical_alignment="center")
             fh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
             fh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
             fh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
             fh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
             fh5.markdown("", unsafe_allow_html=True)
             fh6.markdown("", unsafe_allow_html=True)
-            fh7.markdown("", unsafe_allow_html=True)
 
         _fc_last_off = len(page_items) - 1
         for offset, it in enumerate(page_items):
@@ -1896,7 +1910,7 @@ def render_accumulated_history_table(
             _fc_stripe = "even" if offset % 2 == 0 else "odd"
             _fc_last = "_last" if offset == _fc_last_off else ""
             with st.container(key=f"otr_ext_row_{_fc_stripe}{_fc_last}_{state_prefix}_{cur_page}_{offset}"):
-                fr1, fr2, fr3, fr4, fr5, fr6, fr7 = st.columns(_fc_col_spec, vertical_alignment="center")
+                fr1, fr2, fr3, fr4, fr5, fr6 = st.columns(_fc_col_spec, vertical_alignment="center")
                 fr1.markdown(
                     f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                     unsafe_allow_html=True,
@@ -1910,15 +1924,10 @@ def render_accumulated_history_table(
                     f"{_html_mod.escape(media_lbl)}</div>",
                     unsafe_allow_html=True,
                 )
-                fr4.markdown(
-                    f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
-                    f"{_html_mod.escape(raw_title or '(제목 없음)')}</div>",
-                    unsafe_allow_html=True,
-                )
-                if fr5.button(
-                    "",
-                    icon=":material/open_in_new:",
-                    help="팩트체크 상세 열기",
+                if fr4.button(
+                    _escape_btn_label(raw_title or "(제목 없음)"),
+                    type="tertiary",
+                    help="팩트체크 원문 보기",
                     key=f"{state_prefix}_open_{fid}_{cur_page}",
                     use_container_width=True,
                 ):
@@ -1933,7 +1942,7 @@ def render_accumulated_history_table(
                     f"[정정 및 사실 보완 요청 문안]\n{str(it.get('basic_comment') or '')}"
                 )
                 fc_dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", raw_title).strip() or f"factcheck_{fid}"
-                fr6.download_button(
+                fr5.download_button(
                     "",
                     data=("\ufeff" + fc_dl_body).encode("utf-8"),
                     file_name=f"{fc_dl_stem}.txt",
@@ -1943,7 +1952,7 @@ def render_accumulated_history_table(
                     key=f"{state_prefix}_dl_{fid}_{cur_page}",
                     use_container_width=True,
                 )
-                if fr7.button(
+                if fr6.button(
                     "",
                     icon=":material/edit:",
                     help="팩트체크 수정 / 삭제",
@@ -5344,15 +5353,15 @@ with tab_search:
         if not disclosures:
             st.info("조건에 일치하는 공시가 없습니다.")
         else:
-            with st.container(border=True):
-                _dart_col_spec = [0.64, 0.96, 0.84, 2.69, 0.54, 1.18]
-                dh1, dh2, dh3, dh4, dh5, dh6 = st.columns(_dart_col_spec, vertical_alignment="center")
-                dh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
-                dh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>접수일</div>", unsafe_allow_html=True)
-                dh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>유형</div>", unsafe_allow_html=True)
-                dh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>공시명</div>", unsafe_allow_html=True)
-                dh5.markdown("", unsafe_allow_html=True)
-                dh6.markdown("", unsafe_allow_html=True)
+            with st.container(border=True, key="otr_dart_tbl"):
+                _dart_col_spec = [0.64, 0.96, 0.84, 3.23, 1.18]
+                with st.container(key="otr_dart_hdr"):
+                    dh1, dh2, dh3, dh4, dh5 = st.columns(_dart_col_spec, vertical_alignment="center")
+                    dh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
+                    dh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>접수일</div>", unsafe_allow_html=True)
+                    dh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>유형</div>", unsafe_allow_html=True)
+                    dh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>공시명</div>", unsafe_allow_html=True)
+                    dh5.markdown("", unsafe_allow_html=True)
 
                 for idx_d, d in enumerate(disclosures):
                     rno = d["rcept_no"]
@@ -5374,69 +5383,70 @@ with tab_search:
                             "border-radius:4px;background:#ECFDF5;color:#047857;font-size:0.74rem;font-weight:700;'>"
                             "완료</span>"
                         )
-
-                    dr1, dr2, dr3, dr4, dr5, dr6 = st.columns(_dart_col_spec, vertical_alignment="center")
-                    dr1.markdown(
-                        f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_d}</div>",
-                        unsafe_allow_html=True,
+                    _dart_stripe = "even" if idx_d % 2 == 0 else "odd"
+                    _dart_href = _html_mod.escape(str(d.get("dart_url") or ""), quote=True)
+                    _dart_nm = _html_mod.escape(str(d.get("report_nm") or ""))
+                    _dart_title_html = (
+                        f"<a class='otr-tbl-title-link' href='{_dart_href}' target='_blank' rel='noopener noreferrer'>{_dart_nm}</a>"
+                        if _dart_href
+                        else _dart_nm
                     )
-                    dr2.markdown(
-                        f"<div style='text-align:center;font-size:0.85rem;'>{_html_mod.escape(dt_fmt)}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    dr3.markdown(
-                        f"<div style='text-align:center;font-size:0.84rem;font-weight:600;color:#1B4F72;'>"
-                        f"{_html_mod.escape(str(d.get('pblntf_ty') or '-'))}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    dr4.markdown(
-                        f"<div style='font-size:0.87rem;line-height:1.45;word-break:keep-all;'>"
-                        f"{badges_html}{_html_mod.escape(str(d.get('report_nm') or ''))}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    dr5.link_button(
-                        "",
-                        d["dart_url"],
-                        icon=":material/open_in_new:",
-                        help="DART 원문 보기",
-                        use_container_width=True,
-                    )
-                    if saved_brief:
-                        if dr6.button(
-                            "브리핑 보기",
-                            key=f"tab6_dart_view_{rno}_{dart_cur_page}",
-                            use_container_width=True,
-                        ):
-                            st.session_state["tab6_selected_dart_rno"] = rno
-                            st.session_state["tab6_selected_dart_meta"] = d
-                    else:
-                        if dr6.button(
-                            "Q&A 작성",
-                            key=f"tab6_dart_gen_{rno}_{dart_cur_page}",
-                            type="primary",
-                            use_container_width=True,
-                            disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
-                        ):
-                            try:
-                                with st.spinner("DART 공시 원문·주석 발췌 및 4대 매체 관점 브리핑·예상 Q&A 작성 중..."):
-                                    excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"], db=db)
-                                    _, br_meta = run_briefing_for_item(
-                                        item_key=rno,
-                                        report_nm=d["report_nm"],
-                                        rcept_dt=d["rcept_dt"],
-                                        pblntf_ty=d["pblntf_ty"],
-                                        watch_reason=d.get("watch_reason", ""),
-                                        dart_url=d["dart_url"],
-                                        excerpt_text=excerpt,
-                                    )
+                    with st.container(key=f"otr_dart_row_{_dart_stripe}_{dart_cur_page}_{idx_d}"):
+                        dr1, dr2, dr3, dr4, dr5 = st.columns(_dart_col_spec, vertical_alignment="center")
+                        dr1.markdown(
+                            f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_d}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        dr2.markdown(
+                            f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(dt_fmt)}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        dr3.markdown(
+                            f"<div style='text-align:center;font-size:0.84rem;font-weight:600;color:#1B4F72;white-space:nowrap;'>"
+                            f"{_html_mod.escape(str(d.get('pblntf_ty') or '-'))}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        dr4.markdown(
+                            f"<div style='font-size:0.87rem;line-height:1.45;word-break:keep-all;'>"
+                            f"{badges_html}{_dart_title_html}</div>",
+                            unsafe_allow_html=True,
+                        )
+                        if saved_brief:
+                            if dr5.button(
+                                "브리핑 보기",
+                                key=f"tab6_dart_view_{rno}_{dart_cur_page}",
+                                use_container_width=True,
+                            ):
                                 st.session_state["tab6_selected_dart_rno"] = rno
                                 st.session_state["tab6_selected_dart_meta"] = d
-                                st.success(f"브리핑 및 예상 Q&A 저장 완료 (${br_meta['cost_usd']:.4f})")
-                                st.rerun()
-                            except BudgetHardCapError as exc:
-                                st.error(str(exc))
-                            except Exception as exc:
-                                st.error(f"공시 브리핑 생성 오류: {exc}")
+                        else:
+                            if dr5.button(
+                                "Q&A 작성",
+                                key=f"tab6_dart_gen_{rno}_{dart_cur_page}",
+                                type="primary",
+                                use_container_width=True,
+                                disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
+                            ):
+                                try:
+                                    with st.spinner("DART 공시 원문·주석 발췌 및 4대 매체 관점 브리핑·예상 Q&A 작성 중..."):
+                                        excerpt = dart_client.fetch_disclosure_excerpt(rno, d["report_nm"], db=db)
+                                        _, br_meta = run_briefing_for_item(
+                                            item_key=rno,
+                                            report_nm=d["report_nm"],
+                                            rcept_dt=d["rcept_dt"],
+                                            pblntf_ty=d["pblntf_ty"],
+                                            watch_reason=d.get("watch_reason", ""),
+                                            dart_url=d["dart_url"],
+                                            excerpt_text=excerpt,
+                                        )
+                                    st.session_state["tab6_selected_dart_rno"] = rno
+                                    st.session_state["tab6_selected_dart_meta"] = d
+                                    st.success(f"브리핑 및 예상 Q&A 저장 완료 (${br_meta['cost_usd']:.4f})")
+                                    st.rerun()
+                                except BudgetHardCapError as exc:
+                                    st.error(str(exc))
+                                except Exception as exc:
+                                    st.error(f"공시 브리핑 생성 오류: {exc}")
 
             if disc_total > 0:
                 render_table_pagination(
@@ -5777,9 +5787,9 @@ with tab_search:
                 up_slice = docs_subset[up_start : up_start + up_page_size]
 
                 with st.container(border=True, key=f"otr_file_tbl_{scope_prefix}_{tab_slug}"):
-                    _up_col_spec = [0.50, 0.92, 0.78, 0.98, 2.92, 0.50, 0.50, 0.50]
+                    _up_col_spec = [0.50, 0.92, 0.78, 0.98, 3.42, 0.50, 0.50]
                     with st.container(key=f"otr_file_hdr_{scope_prefix}_{tab_slug}"):
-                        th1, th2, th3, th4, th5, th6, th7, th8 = st.columns(_up_col_spec, vertical_alignment="center")
+                        th1, th2, th3, th4, th5, th6, th7 = st.columns(_up_col_spec, vertical_alignment="center")
                         th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                         th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                         th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
@@ -5787,7 +5797,6 @@ with tab_search:
                         th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
                         th6.markdown("", unsafe_allow_html=True)
                         th7.markdown("", unsafe_allow_html=True)
-                        th8.markdown("", unsafe_allow_html=True)
                     for idx_u, rd in enumerate(up_slice):
                         row_no_u = up_total - (up_start + idx_u)
                         rd_rel = extract_document_release_date(
@@ -5801,7 +5810,7 @@ with tab_search:
                         rd_title_clean = str(rd.get("title") or "").strip()
                         _fl_stripe = "even" if idx_u % 2 == 0 else "odd"
                         with st.container(key=f"otr_file_row_{_fl_stripe}_{scope_prefix}_{tab_slug}_{up_cur_page}_{idx_u}"):
-                            r1, r2, r3, r4, r5, r6, r7, r8 = st.columns(_up_col_spec, vertical_alignment="center")
+                            r1, r2, r3, r4, r5, r6, r7 = st.columns(_up_col_spec, vertical_alignment="center")
                             r1.markdown(
                                 f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_u}</div>",
                                 unsafe_allow_html=True,
@@ -5821,21 +5830,17 @@ with tab_search:
                                 f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
                                 unsafe_allow_html=True,
                             )
-                            r5.markdown(
-                                f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>{_html_mod.escape(rd_title_clean)}</div>",
-                                unsafe_allow_html=True,
-                            )
-                            if r6.button(
-                                "",
-                                icon=":material/open_in_new:",
-                                help="원문 열기",
+                            if r5.button(
+                                _escape_btn_label(rd_title_clean or "(제목 없음)"),
+                                type="tertiary",
+                                help="원문 보기",
                                 key=f"tab5_open_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
                                 use_container_width=True,
                             ):
                                 open_ref_doc_dialog(rd, highlight_kw=ds_kw)
                             dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
                             dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-                            r7.download_button(
+                            r6.download_button(
                                 "",
                                 data=dl_bytes,
                                 file_name=f"{dl_stem}.txt",
@@ -5845,7 +5850,7 @@ with tab_search:
                                 key=f"tab5_dl_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
                                 use_container_width=True,
                             )
-                            if r8.button(
+                            if r7.button(
                                 "",
                                 icon=":material/edit:",
                                 help="제목·분류 수정 / 삭제",
@@ -7272,15 +7277,14 @@ with tab_memo:
         m_slice = filtered_memos[m_start : m_start + m_page_size]
 
         with st.container(border=True, key="otr_memo_tbl"):
-            _mm_col_spec = [0.60, 1.00, 3.80, 0.50, 0.50, 0.50]
+            _mm_col_spec = [0.60, 1.00, 4.30, 0.50, 0.50]
             with st.container(key="otr_memo_hdr"):
-                mh1, mh2, mh3, mh4, mh5, mh6 = st.columns(_mm_col_spec, vertical_alignment="center")
+                mh1, mh2, mh3, mh4, mh5 = st.columns(_mm_col_spec, vertical_alignment="center")
                 mh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                 mh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                 mh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
                 mh4.markdown("", unsafe_allow_html=True)
                 mh5.markdown("", unsafe_allow_html=True)
-                mh6.markdown("", unsafe_allow_html=True)
 
             for m_off, mm in enumerate(m_slice):
                 row_no = m_total - (m_start + m_off)
@@ -7288,22 +7292,14 @@ with tab_memo:
                 m_dt_short = str(mm.get("updated_at") or mm.get("created_at") or "")[:10]
                 m_title_clean = str(mm.get("title") or "(제목 없음)").strip()
                 m_atts = list(mm.get("attachments") or [])
-                pin_badge = (
-                    "<span style='display:inline-block;padding:0.05rem 0.34rem;margin-right:0.28rem;"
-                    "border-radius:4px;background:#FEF3C7;color:#92400E;font-size:0.72rem;font-weight:700;'>고정</span>"
-                    if mm.get("is_pinned")
-                    else ""
-                )
-                att_badge = (
-                    f"<span style='display:inline-block;padding:0.05rem 0.36rem;margin-left:0.35rem;"
-                    f"border-radius:4px;background:#EBF5FB;color:#1B4F72;font-size:0.72rem;font-weight:600;white-space:nowrap;'>"
-                    f"첨부 {len(m_atts)}</span>"
-                    if m_atts
-                    else ""
-                )
+                _mm_lbl = m_title_clean
+                if mm.get("is_pinned"):
+                    _mm_lbl = f"[고정] {_mm_lbl}"
+                if m_atts:
+                    _mm_lbl = f"{_mm_lbl} [첨부 {len(m_atts)}]"
                 _mm_stripe = "even" if m_off % 2 == 0 else "odd"
                 with st.container(key=f"otr_memo_row_{_mm_stripe}_{m_cur_page}_{m_off}"):
-                    mr1, mr2, mr3, mr4, mr5, mr6 = st.columns(_mm_col_spec, vertical_alignment="center")
+                    mr1, mr2, mr3, mr4, mr5 = st.columns(_mm_col_spec, vertical_alignment="center")
                     mr1.markdown(
                         f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                         unsafe_allow_html=True,
@@ -7312,14 +7308,9 @@ with tab_memo:
                         f"<div style='text-align:center;font-size:0.85rem;white-space:nowrap;'>{_html_mod.escape(m_dt_short or '-')}</div>",
                         unsafe_allow_html=True,
                     )
-                    mr3.markdown(
-                        f"<div style='font-size:0.88rem;line-height:1.45;word-break:keep-all;'>"
-                        f"{pin_badge}{_html_mod.escape(m_title_clean)}{att_badge}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    if mr4.button(
-                        "",
-                        icon=":material/open_in_new:",
+                    if mr3.button(
+                        _escape_btn_label(_mm_lbl),
+                        type="tertiary",
                         help="원문 보기",
                         key=f"tab9_memo_open_{mid}_{m_cur_page}",
                         use_container_width=True,
@@ -7332,7 +7323,7 @@ with tab_memo:
                     )
                     _m_dl_body = f"[제목] {m_title_clean}\n[날짜] {m_dt_short}{_att_names_line}\n\n{str(mm.get('content') or '')}"
                     _m_dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", m_title_clean).strip() or f"memo_{mid}"
-                    mr5.download_button(
+                    mr4.download_button(
                         "",
                         data=("\ufeff" + _m_dl_body).encode("utf-8"),
                         file_name=f"{_m_dl_stem}.txt",
@@ -7342,7 +7333,7 @@ with tab_memo:
                         key=f"tab9_memo_dl_{mid}_{m_cur_page}",
                         use_container_width=True,
                     )
-                    if mr6.button(
+                    if mr5.button(
                         "",
                         icon=":material/edit:",
                         help="수정 / 삭제",
@@ -8052,34 +8043,36 @@ with tab_stats:
                 st.info("선택한 필터 조건에 일치하는 기사가 없습니다.")
             else:
                 with st.container(border=True, key="otr_file_tbl_stats"):
-                    _st_col_spec = [0.50, 0.90, 0.88, 0.62, 0.95, 2.75, 0.45]
+                    _st_col_spec = [0.50, 0.90, 0.88, 0.62, 0.95, 3.20]
                     with st.container(key="otr_file_hdr_stats"):
-                        sh1, sh2, sh3, sh4, sh5, sh6, sh7 = st.columns(_st_col_spec, vertical_alignment="center")
+                        sh1, sh2, sh3, sh4, sh5, sh6 = st.columns(_st_col_spec, vertical_alignment="center")
                         sh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                         sh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                         sh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
                         sh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>논조</div>", unsafe_allow_html=True)
                         sh5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>주제</div>", unsafe_allow_html=True)
                         sh6.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-                        sh7.markdown("", unsafe_allow_html=True)
 
                     for idx_sa, sa in enumerate(sf_slice):
                         sa_no = sf_total - (sf_start + idx_sa)
                         sa_tone = str(sa.get("tone") or "중립")
                         sa_tone_color = {"긍정": "#0F766E", "부정": "#DC2626", "중립": "#475569"}.get(sa_tone, "#475569")
                         _sa_stripe = "even" if idx_sa % 2 == 0 else "odd"
+                        _sa_href = _html_mod.escape(str(sa.get("url") or ""), quote=True)
+                        _sa_title = _html_mod.escape(str(sa.get("title") or ""))
+                        _sa_title_html = (
+                            f"<a class='otr-tbl-title-link' href='{_sa_href}' target='_blank' rel='noopener noreferrer'>{_sa_title}</a>"
+                            if _sa_href
+                            else _sa_title
+                        )
                         with st.container(key=f"otr_file_row_{_sa_stripe}_stats_{sf_cur_page}_{idx_sa}"):
-                            sr1, sr2, sr3, sr4, sr5, sr6, sr7 = st.columns(_st_col_spec, vertical_alignment="center")
+                            sr1, sr2, sr3, sr4, sr5, sr6 = st.columns(_st_col_spec, vertical_alignment="center")
                             sr1.markdown(f"<div style='text-align:center;font-size:0.85rem;'>{sa_no}</div>", unsafe_allow_html=True)
                             sr2.markdown(f"<div style='text-align:center;font-size:0.84rem;white-space:nowrap;'>{_html_mod.escape(str(sa.get('published_at') or '-'))}</div>", unsafe_allow_html=True)
                             sr3.markdown(f"<div style='text-align:center;font-size:0.84rem;word-break:keep-all;'>{_html_mod.escape(str(sa.get('outlet') or '-'))}</div>", unsafe_allow_html=True)
                             sr4.markdown(f"<div style='text-align:center;font-size:0.83rem;font-weight:700;color:{sa_tone_color};white-space:nowrap;'>{_html_mod.escape(sa_tone)}</div>", unsafe_allow_html=True)
                             sr5.markdown(f"<div style='text-align:center;font-size:0.82rem;color:#1B4F72;word-break:keep-all;'>{_html_mod.escape(str(sa.get('category') or '기타'))}</div>", unsafe_allow_html=True)
-                            sr6.markdown(f"<div style='font-size:0.87rem;line-height:1.42;word-break:keep-all;'>{_html_mod.escape(str(sa.get('title') or ''))}</div>", unsafe_allow_html=True)
-                            if sa.get("url"):
-                                sr7.link_button("", sa["url"], icon=":material/open_in_new:", help="기사 원문 보기", use_container_width=True)
-                            else:
-                                sr7.markdown("", unsafe_allow_html=True)
+                            sr6.markdown(f"<div style='font-size:0.87rem;line-height:1.42;word-break:keep-all;'>{_sa_title_html}</div>", unsafe_allow_html=True)
 
                 if sf_total > 0:
                     render_table_pagination(

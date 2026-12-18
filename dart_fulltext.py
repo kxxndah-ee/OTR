@@ -22,6 +22,46 @@ def fulltext_path(rcept_no: str) -> Path:
     return FULLTEXT_DIR / f"{safe}.txt.gz"
 
 
+def _marker_path(rcept_no: str) -> Path:
+    safe = re.sub(r"[^0-9A-Za-z_-]", "", str(rcept_no or ""))
+    return FULLTEXT_DIR / f"{safe}.na"
+
+
+def has_unavailable_marker(rcept_no: str, retry_days: int = 14) -> bool:
+    """DART에서 원문을 내려받을 수 없던 공시(문서 없음)는 retry_days 동안 재시도하지 않습니다."""
+    mp = _marker_path(rcept_no)
+    try:
+        if not mp.exists():
+            return False
+        return (time.time() - mp.stat().st_mtime) < retry_days * 86400
+    except Exception:
+        return False
+
+
+def mark_unavailable(rcept_no: str) -> None:
+    try:
+        FULLTEXT_DIR.mkdir(parents=True, exist_ok=True)
+        _marker_path(rcept_no).write_text(time.strftime("%Y-%m-%d"), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def coverage_summary(disclosures: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """전문 보관 현황: 보관 건수·가장 최신/오래된 접수일·미보관 건수."""
+    items = [d for d in disclosures if d.get("rcept_no")]
+    have = [d for d in items if has_fulltext(str(d["rcept_no"]))]
+    na = [d for d in items if (not has_fulltext(str(d["rcept_no"]))) and has_unavailable_marker(str(d["rcept_no"]))]
+    dts = sorted(str(d.get("rcept_dt", "")) for d in have if d.get("rcept_dt"))
+    return {
+        "total": len(items),
+        "stored": len(have),
+        "unavailable": len(na),
+        "pending": max(0, len(items) - len(have) - len(na)),
+        "newest": dts[-1] if dts else "",
+        "oldest": dts[0] if dts else "",
+    }
+
+
 def has_fulltext(rcept_no: str) -> bool:
     try:
         return fulltext_path(rcept_no).exists()
@@ -97,7 +137,11 @@ def backfill(
         key=lambda d: (str(d.get("rcept_dt", "")), str(d.get("rcept_no", ""))),
         reverse=True,
     )
-    pending = [d for d in ordered if d.get("rcept_no") and not has_fulltext(str(d["rcept_no"]))]
+    pending = [
+        d
+        for d in ordered
+        if d.get("rcept_no") and not has_fulltext(str(d["rcept_no"])) and not has_unavailable_marker(str(d["rcept_no"]))
+    ]
     started = time.time()
     done = 0
     failed = 0
@@ -115,6 +159,7 @@ def backfill(
             done += 1
         else:
             failed += 1
+            mark_unavailable(str(d["rcept_no"]))
         if progress_cb:
             progress_cb(done + failed, min(max_docs, len(pending)), str(d.get("report_nm", "")))
         time.sleep(sleep_sec)

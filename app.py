@@ -2475,7 +2475,29 @@ if st.session_state.get("show_admin_panel", False):
 
             _fx_auto, _fx_src = get_usd_krw(db)
             st.caption(f"실시간 환율 자동 적용: 1달러 = {_fx_auto:,.2f}원 (출처: {_fx_src}) · 6시간마다 자동 갱신")
-            st.markdown("##### 월 API 예산 · 하드캡 설정")
+            st.markdown("##### 구글 크레딧 잔액으로 한 번에 맞추기 (권장)")
+            st.caption("구글 화면에 보이는 '사용 가능 크레딧' 합계(원)만 입력하면 월 예산·하드캡·잔여액이 함께 맞춰집니다.")
+            with st.form("admin_one_click_credit"):
+                oc_krw = st.number_input(
+                    "구글 사용 가능 크레딧 합계 (원) = AI Studio 크레딧 잔액 + GCP 사용 가능 크레딧",
+                    min_value=0,
+                    max_value=5000000,
+                    value=int(round(float(budget_status.remaining_usd) * float(_fx_auto) / 100.0) * 100),
+                    step=100,
+                )
+                oc_apply = st.form_submit_button("월 예산·하드캡·잔여액 한 번에 맞추기", type="primary", use_container_width=True)
+            if oc_apply:
+                _oc_rem_usd = float(oc_krw) / max(1.0, float(_fx_auto))
+                _oc_tracked = float(getattr(budget_status, "tracked_used_usd", budget_status.used_usd))
+                _oc_budget, _oc_cap = cost_tracker.set_budget_limits(max(1.0, _oc_tracked + _oc_rem_usd), actor_role="admin")
+                cost_tracker.reset_credit_offset(actor_role="admin")
+                sync_vault_after_mutation("one-click credit budget sync")
+                st.success(
+                    f"잔여 크레딧 {int(oc_krw):,}원(약 ${_oc_rem_usd:.2f}) 기준으로 월 예산 ${_oc_budget:.2f}, 하드캡 ${_oc_cap:.2f}로 맞췄습니다."
+                )
+                st.rerun()
+
+            st.markdown("##### 월 API 예산 · 하드캡 설정 (고급: 예산을 직접 지정)")
             with st.form("admin_budget_limits_form"):
                 bl1, bl2, bl3 = st.columns([1.2, 1.2, 1.0])
                 with bl1:
@@ -2501,12 +2523,18 @@ if st.session_state.get("show_admin_panel", False):
             st.markdown("##### DART 공시 원문 전문 구축")
             import dart_fulltext as _dft_mod
 
-            _all_disc_n = len(db.list_disclosures_since(stock_code, "19000101", limit=200000))
-            _ft_n = _dft_mod.count_fulltext()
+            _all_disc_rows = db.list_disclosures_since(stock_code, "19000101", limit=200000)
+            _cov = _dft_mod.coverage_summary(_all_disc_rows)
+
+            def _fmt_d8(v: str) -> str:
+                return f"{v[:4]}-{v[4:6]}-{v[6:8]}" if len(v) == 8 else (v or "-")
+
             st.caption(
-                f"공시 {_all_disc_n:,}건 중 원문 전문 보관 {_ft_n:,}건 "
-                f"({(_ft_n / _all_disc_n * 100.0) if _all_disc_n else 0.0:.1f}%) · "
-                "GitHub Actions가 매일 2회 최신 공시부터 자동으로 이어받습니다."
+                f"공시 {_cov['total']:,}건 중 원문 전문 보관 {_cov['stored']:,}건 "
+                f"({(_cov['stored'] / _cov['total'] * 100.0) if _cov['total'] else 0.0:.1f}%) · "
+                f"보관 범위 {_fmt_d8(_cov['oldest'])} ~ {_fmt_d8(_cov['newest'])} · "
+                f"미수집 {_cov['pending']:,}건 · DART 원문 없음 {_cov['unavailable']:,}건 · "
+                "GitHub Actions가 3시간마다 자동으로 이어받습니다."
             )
             if st.button("지금 30건 이어받기 (DART API)", key="admin_ft_backfill", use_container_width=True, disabled=not bool(secrets.dart_api_key)):
                 _ft_prog = st.progress(0.0)
@@ -2516,7 +2544,7 @@ if st.session_state.get("show_admin_panel", False):
 
                 _ft_res = _dft_mod.backfill(
                     dart_client,
-                    db.list_disclosures_since(stock_code, "19000101", limit=200000),
+                    _all_disc_rows,
                     max_docs=30,
                     time_budget_sec=240.0,
                     progress_cb=_ft_cb,

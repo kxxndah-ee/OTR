@@ -1,0 +1,55 @@
+name: DART Full-Text Backfill (all disclosures, resumable)
+
+on:
+  push:
+    paths:
+      - ".github/workflows/dart_fulltext_backfill.yml"
+  schedule:
+    - cron: "30 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dart-fulltext-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "google-genai>=3.5.0" "cryptography>=43.0.0" "python-dotenv>=1.0.1" "pandas>=2.2.0" "requests>=2.32.0" "pydantic>=2.9.0"
+
+      - name: Backfill full original text in batches (commit after every batch)
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in $(seq 1 14); do
+            python scripts/backfill_dart_fulltext.py --max 220 --seconds 1200 | tee backfill_out.txt
+            git add data/dart_full
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(dart): full-text backfill batch $i"
+              git pull --rebase origin main
+              git push
+            fi
+            if grep -q "남은 0건" backfill_out.txt; then
+              echo "All disclosures stored."
+              break
+            fi
+          done

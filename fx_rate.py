@@ -17,7 +17,60 @@ FX_DEFAULT_KRW = 1380.0
 _FX_MIN, _FX_MAX = 900.0, 2200.0
 
 
+import re
+
+
+def parse_naver_usdkrw(html_text: str) -> float:
+    """네이버 금융(환율) 페이지 HTML에서 USD/KRW 매매기준율을 추출합니다. 실패 시 0.0."""
+    text = html_text or ""
+    # (1) 환율 목록 페이지: 미국 USD 블록의 value
+    m = re.search(r'FX_USDKRW"[^>]*>.*?<span class="value">\s*([\d,]+(?:\.\d+)?)\s*</span>', text, re.S)
+    cands: list[str] = [m.group(1)] if m else []
+    # (2) 상세 페이지: 현재가 영역(no_today)의 숫자
+    m2 = re.search(r'<p class="no_today">(.*?)</p>', text, re.S)
+    if m2:
+        inner = re.sub(r"<[^>]+>", "", m2.group(1))
+        inner = re.sub(r"[^\d.,]", "", inner)
+        if inner:
+            cands.append(inner)
+    # (3) 검색 환율 카드 등 보조 패턴
+    m3 = re.search(r'"(?:closePrice|currentPrice|tradePrice)"\s*:\s*"?([\d,]+(?:\.\d+)?)"?', text)
+    if m3:
+        cands.append(m3.group(1))
+    for c in cands:
+        try:
+            val = float(c.replace(",", ""))
+        except ValueError:
+            continue
+        if _FX_MIN <= val <= _FX_MAX:
+            return val
+    return 0.0
+
+
+def _fetch_naver() -> float:
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"}
+    for url in (
+        "https://finance.naver.com/marketindex/exchangeDetail.naver?marketindexCd=FX_USDKRW",
+        "https://finance.naver.com/marketindex/",
+    ):
+        try:
+            resp = requests.get(url, headers=headers, timeout=6)
+            if resp.status_code != 200:
+                continue
+            resp.encoding = "euc-kr"
+            val = parse_naver_usdkrw(resp.text)
+            if val > 0:
+                return val
+        except Exception:
+            continue
+    return 0.0
+
+
 def _fetch_online() -> tuple[float, str]:
+    naver_val = _fetch_naver()
+    if naver_val > 0:
+        return naver_val, "네이버 금융"
+
     sources: list[tuple[str, str]] = [
         ("open.er-api.com", "https://open.er-api.com/v6/latest/USD"),
         ("frankfurter.app", "https://api.frankfurter.app/latest?from=USD&to=KRW"),

@@ -2244,7 +2244,7 @@ if st.session_state.get("show_admin_panel", False):
         key_prefix="header_admin_panel",
     ):
         # (A) 홍보 가이드라인 편집
-        with st.expander("홍보 가이드라인 편집 (금지 표현 · 핵심 메시지 · 대응 기조)", expanded=True):
+        with st.expander("홍보 가이드라인 편집 (금지 표현 · 핵심 메시지 · 대응 기조)", expanded=False):
             gl = db.get_guidelines(crypto)
             with st.form("admin_guidelines_form"):
                 gl_forbid = st.text_area("금지 표현 및 차단 프레임", value=gl.get("forbidden_expressions", ""), height="content")

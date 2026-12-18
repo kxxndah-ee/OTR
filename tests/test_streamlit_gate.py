@@ -73,6 +73,21 @@ def main() -> None:
         assert not at.exception, f"관리자 패널 전환 예외 발생: {at.exception}"
         assert len(at.tabs) == 0, "관리자 패널 표시 시 업무 탭이 숨겨져야 함"
 
+        # 5) 관리자 재인증 후 원클릭 크레딧 동기화(71440원) 및 전체 패널 렌더링 검증
+        at.text_input[0].input("admin-pass-999")
+        reauth_btns = [b for b in at.button if "관리자 권한 확인" in str(b.label)]
+        assert len(reauth_btns) == 1, f"관리자 권한 확인 버튼이 있어야 함: {[b.label for b in at.button]}"
+        reauth_btns[0].click().run()
+        assert not at.exception, f"관리자 패널 잠금 해제 후 예외 발생: {at.exception}"
+
+        oc_inputs = [n for n in at.number_input if "구글 사용 가능 크레딧 합계" in str(n.label)]
+        assert len(oc_inputs) == 1, "구글 크레딧 합계 입력칸이 있어야 함"
+        oc_inputs[0].set_value(71440)
+        oc_btns = [b for b in at.button if "월 예산·하드캡·잔여액 한 번에 맞추기" in str(b.label)]
+        assert len(oc_btns) == 1, "원클릭 크레딧 맞추기 버튼이 있어야 함"
+        oc_btns[0].click().run()
+        assert not at.exception, f"71440원 크레딧 동기화 후 예외 발생: {at.exception}"
+
     print("STREAMLIT APPTEST AUTH GATE, 6-TAB & HEADER PILL ADMIN SMOKE TEST PASSED!")
 
 

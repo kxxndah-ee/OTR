@@ -17,7 +17,9 @@ from concurrent.futures import ThreadPoolExecutor
 import html as _html_mod
 import importlib
 import io
+import os
 import re as _re_mod
+import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -67,96 +69,65 @@ if _fav_b64:
         width=0,
     )
 
-import article_fetcher as _article_fetcher_mod
-import ai_engine as _ai_engine_mod
-import ai_provider as _ai_provider_mod
-import auth as _auth_mod
-import config as _config_mod
+# Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
+_LOCAL_MODULE_ORDER = (
+    "config",
+    "security",
+    "fx_rate",
+    "dart_fulltext",
+    "doc_parser",
+    "article_fetcher",
+    "factcheck_report",
+    "media_study",
+    "database",
+    "dart_client",
+    "cost_tracker",
+    "ai_provider",
+    "retriever",
+    "ai_engine",
+    "auth",
+    "sync_manager",
+    "ui_components",
+)
+
+
+def _get_module_mtime(mod: Any) -> float | None:
+    """모듈 파일의 수정 시각(mtime)을 반환합니다."""
+    mod_file = getattr(mod, "__file__", None)
+    if not mod_file:
+        return None
+    try:
+        return os.path.getmtime(mod_file)
+    except OSError:
+        return None
+
+
+def _ensure_fresh_local_modules() -> None:
+    """로컬 모듈 파일이 갱신되었거나 의존 모듈이 리로드된 경우 위상 순서대로 새로고침합니다."""
+    any_reloaded = False
+    for mod_name in _LOCAL_MODULE_ORDER:
+        mod = sys.modules.get(mod_name)
+        if mod is None:
+            mod = importlib.import_module(mod_name)
+            cur_mtime = _get_module_mtime(mod)
+            if cur_mtime is not None:
+                mod._otr_loaded_mtime = cur_mtime
+            continue
+        cur_mtime = _get_module_mtime(mod)
+        prev_mtime = getattr(mod, "_otr_loaded_mtime", None)
+        if any_reloaded or prev_mtime is None or (cur_mtime is not None and cur_mtime != prev_mtime):
+            mod = importlib.reload(mod)
+            any_reloaded = True
+            cur_mtime = _get_module_mtime(mod)
+        if cur_mtime is not None:
+            mod._otr_loaded_mtime = cur_mtime
+
+
+_ensure_fresh_local_modules()
+
 import cost_tracker as _cost_tracker_mod
 import dart_client as _dart_client_mod
-import database as _database_mod
-import doc_parser as _doc_parser_mod
-import media_study as _media_study_mod
-import retriever as _retriever_mod
-import ui_components as _ui_components_mod
-
-# Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
-if not hasattr(_article_fetcher_mod, "_ARTICLE_FETCHER_CLEAN_V3"):
-    _article_fetcher_mod = importlib.reload(_article_fetcher_mod)
 from article_fetcher import fetch_article_from_url
-if (
-    not hasattr(_auth_mod, "_REAUTH_MINIMAL_UI")
-    or not hasattr(_auth_mod, "_AUTH_FACEID_AUTOFILL")
-    or not hasattr(_auth_mod, "_AUTH_LOGIN_MINIMAL_V2")
-):
-    _auth_mod = importlib.reload(_auth_mod)
-if (
-    not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd")
-    or not hasattr(_cost_tracker_mod.CostTracker, "set_budget_limits")
-):
-    _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
-if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon" or not hasattr(_config_mod, "DEFAULT_GUIDE_QA") or not hasattr(_config_mod, "DEFAULT_GUIDE_FEATURE_ARTICLE"):
-    _config_mod = importlib.reload(_config_mod)
-if (
-    not hasattr(_database_mod.OTRDatabase, "upgrade_system_default_guidelines")
-    or not hasattr(_database_mod.OTRDatabase, "update_reference_doc_type")
-    or not hasattr(_database_mod.OTRDatabase, "update_reference_doc_info")
-    or not hasattr(_database_mod.OTRDatabase, "list_memos")
-    or not hasattr(_database_mod.OTRDatabase, "get_memo")
-    or not hasattr(_database_mod.OTRDatabase, "upsert_disclosure_notes_bulk")
-    or "limit" not in _database_mod.OTRDatabase.list_reference_docs.__code__.co_varnames
-    or "media_outlet" not in _database_mod.OTRDatabase.update_reference_doc_info.__code__.co_varnames
-    or "attachments" not in _database_mod.OTRDatabase.add_memo.__code__.co_varnames
-    or "_dart_synonym_map" not in _database_mod.OTRDatabase.get_disclosures_for_retrieval.__code__.co_varnames
-    or not hasattr(_database_mod.OTRDatabase, "get_all_contract_notes")
-    or not hasattr(_database_mod.OTRDatabase, "get_latest_periodic_reports")
-    or not hasattr(_database_mod.OTRDatabase, "get_notes_for_scan")
-    or "doc_date" not in _database_mod.OTRDatabase.add_reference_doc.__code__.co_varnames
-):
-    _database_mod = importlib.reload(_database_mod)
-if (
-    not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes")
-    or not hasattr(_dart_client_mod.DartClient, "fetch_periodic_extra_sections")
-    or not hasattr(_dart_client_mod, "_extract_headcount_sections")
-):
-    _dart_client_mod = importlib.reload(_dart_client_mod)
-if (
-    not hasattr(_retriever_mod, "_parse_explicit_release_date_from_content")
-    or not hasattr(_retriever_mod, "extract_factcheck_keywords")
-    or not hasattr(_retriever_mod, "build_factcheck_contract_matches")
-    or not hasattr(_retriever_mod, "find_numeric_evidence")
-    or "search_scope" not in _retriever_mod.build_selective_context.__code__.co_varnames
-    or "fact_check_mode" not in _retriever_mod.build_selective_context.__code__.co_varnames
-):
-    _retriever_mod = importlib.reload(_retriever_mod)
-if not hasattr(_ai_provider_mod.GeminiProvider, "generate_text_with_file"):
-    _ai_provider_mod = importlib.reload(_ai_provider_mod)
-    _ai_engine_mod = importlib.reload(_ai_engine_mod)
-if (
-    not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE")
-    or not hasattr(_ai_engine_mod, "DEFAULT_GUIDE_QA")
-    or "naver_issue_analysis" not in _ai_engine_mod.DisclosureBriefingSchema.model_fields
-    or "verification_and_additions" not in _ai_engine_mod.PressReleaseSchema.model_fields
-    or "reporter_reporting_gaps" not in _ai_engine_mod.PressReleaseSchema.model_fields
-    or not hasattr(_ai_engine_mod.PREngine, "propose_pushback_items")
-    or "article_type" not in _ai_engine_mod.PREngine.generate_press_release.__code__.co_varnames
-    or "max_keywords" not in _ai_engine_mod.PREngine.analyze_query_with_flash.__code__.co_varnames
-    or not hasattr(_ai_engine_mod.PREngine, "transcribe_pdf_visuals")
-    or "claims" not in _ai_engine_mod.ArticleFactCheckSchema.model_fields
-    or "ceo_weekly_agenda" not in _ai_engine_mod.KGCAnalysisSchema.model_fields
-):
-    _ai_engine_mod = importlib.reload(_ai_engine_mod)
-if not hasattr(_media_study_mod, "fetch_naver_news_by_keywords"):
-    _media_study_mod = importlib.reload(_media_study_mod)
-if not hasattr(_doc_parser_mod, "_extract_hwp_text"):
-    _doc_parser_mod = importlib.reload(_doc_parser_mod)
-if (
-    not hasattr(_ui_components_mod, "format_body_paragraphs")
-    or not hasattr(_ui_components_mod, "_TOP_HEADER_BUDGET_ENABLED")
-    or not hasattr(_ui_components_mod, "render_sticky_rich_editor")
-    or getattr(_ui_components_mod, "_STICKY_RICH_EDITOR_VERSION", 0) < 4
-):
-    _ui_components_mod = importlib.reload(_ui_components_mod)
 
 from auth import logout_user, render_admin_reauth_gate, require_auth
 
@@ -2482,7 +2453,7 @@ if st.session_state.get("show_admin_panel", False):
                     "구글 사용 가능 크레딧 합계 (원) = AI Studio 크레딧 잔액 + GCP 사용 가능 크레딧",
                     min_value=0,
                     max_value=5000000,
-                    value=int(round(float(budget_status.remaining_usd) * float(_fx_auto) / 100.0) * 100),
+                    value=max(0, min(5000000, int(round(float(budget_status.remaining_usd) * float(_fx_auto) / 100.0) * 100))),
                     step=100,
                 )
                 oc_apply = st.form_submit_button("월 예산·하드캡·잔여액 한 번에 맞추기", type="primary", use_container_width=True)
@@ -2505,11 +2476,11 @@ if st.session_state.get("show_admin_panel", False):
                         "월 예산 (원)",
                         min_value=1000,
                         max_value=5000000,
-                        value=int(round(float(budget_status.budget_usd) * float(_fx_auto) / 100.0) * 100),
+                        value=max(1000, min(5000000, int(round(float(budget_status.budget_usd) * float(_fx_auto) / 100.0) * 100))),
                         step=1000,
                     )
                 with bl2:
-                    bl_fx = st.number_input("적용 환율 (원 / $1) · 자동 조회값", min_value=900.0, max_value=2200.0, value=float(round(_fx_auto, 2)), step=1.0, format="%.2f")
+                    bl_fx = st.number_input("적용 환율 (원 / $1) · 자동 조회값", min_value=900.0, max_value=2200.0, value=max(900.0, min(2200.0, float(round(_fx_auto, 2)))), step=1.0, format="%.2f")
                 with bl3:
                     st.caption(f"현재 예산 ${budget_status.budget_usd:.2f}\n하드캡 ${budget_status.hard_cap_usd:.2f}")
                 bl_apply = st.form_submit_button("월 예산 적용 (하드캡은 예산의 95%)", use_container_width=True)
@@ -2577,11 +2548,13 @@ if st.session_state.get("show_admin_panel", False):
             )
             with st.form("admin_credit_calibration_form"):
                 if cal_unit == "USD ($)":
+                    _cal_max_usd = max(1.0, round(float(budget_status.budget_usd) + 0.01, 2))
+                    _cal_val_usd = max(0.0, min(_cal_max_usd, round(float(budget_status.remaining_usd), 2)))
                     cal_usd_val = st.number_input(
                         "Google AI Studio 실제 잔여 크레딧 (USD)",
                         min_value=0.0,
-                        max_value=float(budget_status.budget_usd),
-                        value=round(float(budget_status.remaining_usd), 2),
+                        max_value=_cal_max_usd,
+                        value=_cal_val_usd,
                         step=0.10,
                         format="%.2f",
                     )
@@ -2593,8 +2566,8 @@ if st.session_state.get("show_admin_panel", False):
                         cal_krw_val = st.number_input(
                             "Google AI Studio 실제 잔여 크레딧 (원)",
                             min_value=0,
-                            max_value=500000,
-                            value=int(round(float(budget_status.remaining_usd) * float(_fx_auto))),
+                            max_value=5000000,
+                            value=max(0, min(5000000, int(round(float(budget_status.remaining_usd) * float(_fx_auto))))),
                             step=100,
                         )
                     with cc2:
@@ -2602,7 +2575,7 @@ if st.session_state.get("show_admin_panel", False):
                             "적용 환율 (원 / $1)",
                             min_value=900.0,
                             max_value=2200.0,
-                            value=float(round(_fx_auto, 2)),
+                            value=max(900.0, min(2200.0, float(round(_fx_auto, 2)))),
                             step=1.0,
                             format="%.2f",
                         )

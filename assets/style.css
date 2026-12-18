@@ -691,7 +691,7 @@ a.otr-top-billing-btn:hover {
     background: #F8FAFC !important;
 }
 
-:is(.st-key-tab1_ov_run_wrap, .st-key-tab2_fc_run_wrap, .st-key-tab3_pb_run_wrap) .otr-busy-btn {
+:is(.st-key-tab1_ov_run_wrap, .st-key-tab2_fc_run_wrap, .st-key-tab3_pb_run_wrap) :is(.otr-busy-btn, .otr-busy-btn-secondary) {
     height: 120px !important;
     min-height: 120px !important;
     border-radius: 10px !important;
@@ -775,9 +775,22 @@ a.otr-top-billing-btn:hover {
 }
 
 /* 모든 실행·작성 버튼 진행률 표시 (실행중...(0%) / 작성중...(0%)) */
+[data-testid="stElementContainer"]:has(.otr-busy-btn),
+[data-testid="stElementContainer"]:has(.otr-busy-btn-secondary),
+[data-testid="stMarkdown"]:has(.otr-busy-btn),
+[data-testid="stMarkdown"]:has(.otr-busy-btn-secondary),
+[data-testid="stMarkdownContainer"]:has(.otr-busy-btn),
+[data-testid="stMarkdownContainer"]:has(.otr-busy-btn-secondary) {
+    margin: 0 !important;
+    padding: 0 !important;
+    line-height: 1 !important;
+}
+
 .otr-busy-btn {
     width: 100%;
-    height: 38.4px;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    margin: 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -794,7 +807,9 @@ a.otr-top-billing-btn:hover {
 
 .otr-busy-btn-secondary {
     width: 100%;
-    height: 38.4px;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    margin: 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1900,11 +1915,14 @@ a.otr-tbl-title-link:hover {
     /* 모바일 팩트체크 본문 추출 · 원보이스/밀어내기 실행·초기화 버튼: URL 입력칸과 동일한 높이·너비로 정렬 */
     .st-key-tab1_ov_run_wrap [data-testid="stButton"] button,
     .st-key-tab1_ov_run_wrap .otr-busy-btn,
+    .st-key-tab1_ov_run_wrap .otr-busy-btn-secondary,
     .st-key-tab1_ov_rst_wrap [data-testid="stButton"] button,
     .st-key-tab2_fc_run_wrap [data-testid="stButton"] button,
     .st-key-tab2_fc_run_wrap .otr-busy-btn,
+    .st-key-tab2_fc_run_wrap .otr-busy-btn-secondary,
     .st-key-tab3_pb_run_wrap [data-testid="stButton"] button,
     .st-key-tab3_pb_run_wrap .otr-busy-btn,
+    .st-key-tab3_pb_run_wrap .otr-busy-btn-secondary,
     .st-key-tab3_pb_rst_wrap [data-testid="stButton"] button {
         width: 100% !important;
         height: 40px !important;
@@ -2539,6 +2557,12 @@ a.otr-tbl-title-link:hover {
     .stLinkButton > a {
         min-height: 2.65rem;
         font-weight: 600;
+    }
+
+    .otr-busy-btn,
+    .otr-busy-btn-secondary {
+        height: 2.65rem;
+        min-height: 2.65rem;
     }
 }
 

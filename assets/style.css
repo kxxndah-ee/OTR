@@ -1144,19 +1144,20 @@ div[data-testid="stTextArea"] textarea {
 
 @media (min-width: 1180px) {
     [data-testid="stDialog"] {
-        justify-content: center !important;
+        display: flex !important;
+        justify-content: flex-end !important;
         align-items: flex-start !important;
-        padding: 4.5rem 2.4rem 1.5rem 2.4rem !important;
+        padding: 4.4rem 0.9rem 3.1rem 0.9rem !important;
         overflow: hidden !important;
         box-sizing: border-box !important;
     }
 
     [data-testid="stDialog"] > div {
-        width: min(1120px, calc(100vw - 4.8rem)) !important;
-        max-width: min(1120px, calc(100vw - 4.8rem)) !important;
-        height: calc(100vh - 6.0rem) !important;
-        max-height: calc(100vh - 6.0rem) !important;
-        margin: 0 !important;
+        width: clamp(380px, 30.5vw, 580px) !important;
+        max-width: clamp(380px, 30.5vw, 580px) !important;
+        height: calc(100vh - 7.5rem) !important;
+        max-height: calc(100vh - 7.5rem) !important;
+        margin: 0 0 0 auto !important;
     }
 
     [data-testid="stDialog"] [role="dialog"] {
@@ -1168,15 +1169,18 @@ div[data-testid="stTextArea"] textarea {
         display: flex !important;
         flex-direction: column !important;
         overflow: hidden !important;
+        border-radius: 14px !important;
+        border: 1px solid #CBD5E1 !important;
+        box-shadow: 0 12px 36px rgba(15, 23, 42, 0.16) !important;
     }
 }
 
-/* 메모 원문 보기 하단 첨부파일명 클릭 열기 스타일 (PC · 모바일 공통) */
-[class*="st-key-otr_memo_view_atts_"] [data-testid="stVerticalBlock"] {
+/* 메모·자료 원문 보기 하단 첨부파일명 클릭 열기 스타일 (PC · 모바일 공통) */
+:is([class*="st-key-otr_memo_view_atts_"], [class*="st-key-otr_ref_view_atts_"]) [data-testid="stVerticalBlock"] {
     gap: 0.2rem !important;
 }
 
-[class*="st-key-otr_memo_view_atts_"] [data-testid="stDownloadButton"] button {
+:is([class*="st-key-otr_memo_view_atts_"], [class*="st-key-otr_ref_view_atts_"]) [data-testid="stDownloadButton"] button {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -1188,13 +1192,13 @@ div[data-testid="stTextArea"] textarea {
     text-align: left !important;
 }
 
-[class*="st-key-otr_memo_view_atts_"] [data-testid="stDownloadButton"] button:hover {
+:is([class*="st-key-otr_memo_view_atts_"], [class*="st-key-otr_ref_view_atts_"]) [data-testid="stDownloadButton"] button:hover {
     background: #F1F5F9 !important;
     border-radius: 6px !important;
     color: #0D9488 !important;
 }
 
-[class*="st-key-otr_memo_view_atts_"] [data-testid="stDownloadButton"] button p {
+:is([class*="st-key-otr_memo_view_atts_"], [class*="st-key-otr_ref_view_atts_"]) [data-testid="stDownloadButton"] button p {
     font-size: 0.88rem !important;
     font-weight: 500 !important;
     color: inherit !important;
@@ -2487,7 +2491,7 @@ a.otr-tbl-title-link:hover {
     overflow-wrap: anywhere;
     overflow-x: hidden;
     font-size: 0.9rem;
-    line-height: 1.65;
+    line-height: 1.55;
     color: #0F172A;
     background: #F8FAFC;
     border: 1px solid #E2E8F0;
@@ -2524,22 +2528,29 @@ a.otr-tbl-title-link:hover {
     padding: 4px 0;
 }
 
-/* 파일 리스트: 제목 왼쪽 정렬 (PC) */
-[class*="st-key-otr_file_tbl_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"],
-[class*="st-key-otr_file_tbl_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stElementContainer"] {
+/* 파일 리스트: 제목 헤더는 가운데 정렬, 게시글 제목 버튼은 왼쪽 정렬 (PC) */
+[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5),
+[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stVerticalBlock"],
+[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stElementContainer"],
+[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"],
+[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stTooltipHoverTarget"] {
     width: 100% !important;
     align-items: flex-start !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
 }
 
-[class*="st-key-otr_file_tbl_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button {
+[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button,
+[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button > div {
     display: flex !important;
     justify-content: flex-start !important;
+    align-items: center !important;
     text-align: left !important;
     width: 100% !important;
 }
 
-[class*="st-key-otr_file_tbl_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button [data-testid="stMarkdownContainer"],
-[class*="st-key-otr_file_tbl_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button p {
+[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button [data-testid="stMarkdownContainer"],
+[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button p {
     width: 100% !important;
     text-align: left !important;
     justify-content: flex-start !important;

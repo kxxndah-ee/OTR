@@ -935,6 +935,39 @@ def run_all_tests() -> None:
         assert (ng_d, ng_u) == (10, 50.0)
         assert w_tracker.get_wallet_config() == (10, 50.0)
 
+        # 9-7. 참고자료 원본 첨부파일 암호화 저장·조회·볼트 백업/복원 검증
+        import base64 as _b64
+
+        att_sample = [
+            {
+                "name": "sample.pdf",
+                "mime": "application/pdf",
+                "size": 9,
+                "data_b64": _b64.b64encode(b"%PDF-1.4\n").decode("ascii"),
+            }
+        ]
+        att_doc_id = db.add_reference_doc(
+            crypto,
+            title="원본 PDF 테스트",
+            doc_type="보도자료",
+            filename="sample.pdf",
+            content="본문 테스트",
+            uploaded_by="admin",
+            attachments=att_sample,
+        )
+        fetched_att_doc = db.get_reference_doc(crypto, att_doc_id)
+        assert fetched_att_doc is not None
+        assert len(fetched_att_doc["attachments"]) == 1
+        assert fetched_att_doc["attachments"][0]["name"] == "sample.pdf"
+
+        v_payload = db.export_vault_payload(crypto)
+        v_db2 = OTRDatabase(Path(tmpdir) / "vault_att_check.db")
+        v_db2.import_vault_payload(v_payload, crypto, replace_existing=True)
+        restored_docs = [d for d in v_db2.list_reference_docs(crypto) if d["title"] == "원본 PDF 테스트"]
+        assert len(restored_docs) == 1
+        restored_full = v_db2.get_reference_doc(crypto, restored_docs[0]["id"])
+        assert restored_full is not None and len(restored_full["attachments"]) == 1
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

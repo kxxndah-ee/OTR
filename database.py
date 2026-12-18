@@ -205,7 +205,8 @@ class OTRDatabase:
                     uploaded_by TEXT NOT NULL DEFAULT 'member',
                     media_outlet TEXT NOT NULL DEFAULT '',
                     doc_date TEXT NOT NULL DEFAULT '',
-                    reporter TEXT NOT NULL DEFAULT ''
+                    reporter TEXT NOT NULL DEFAULT '',
+                    attachments_enc TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE TABLE IF NOT EXISTS api_usage_logs (
@@ -277,6 +278,8 @@ class OTRDatabase:
                 conn.execute("ALTER TABLE reference_docs ADD COLUMN doc_date TEXT NOT NULL DEFAULT ''")
             if "reporter" not in ref_cols:
                 conn.execute("ALTER TABLE reference_docs ADD COLUMN reporter TEXT NOT NULL DEFAULT ''")
+            if "attachments_enc" not in ref_cols:
+                conn.execute("ALTER TABLE reference_docs ADD COLUMN attachments_enc TEXT NOT NULL DEFAULT ''")
             memo_cols = {
                 str(r["name"])
                 for r in conn.execute("PRAGMA table_info(memos)").fetchall()
@@ -1452,6 +1455,18 @@ class OTRDatabase:
                     (key, crypto.encrypt_str(text), now, updated_by),
                 )
 
+    @staticmethod
+    def _decrypt_attachments_json(raw_enc: str, crypto: CryptoManager) -> list[dict[str, Any]]:
+        if not raw_enc:
+            return []
+        try:
+            parsed = json.loads(crypto.decrypt_str(raw_enc))
+            if isinstance(parsed, list):
+                return [x for x in parsed if isinstance(x, dict)]
+        except Exception:
+            pass
+        return []
+
     def add_reference_doc(
         self,
         crypto: CryptoManager,
@@ -1464,14 +1479,21 @@ class OTRDatabase:
         media_outlet: str = "",
         doc_date: str = "",
         reporter: str = "",
+        attachments: Optional[list[dict[str, Any]]] = None,
     ) -> int:
         now = now_kst_str()
+        att_enc = (
+            crypto.encrypt_str(json.dumps(attachments, ensure_ascii=False))
+            if attachments
+            else ""
+        )
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO reference_docs (
-                    title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet, doc_date, reporter
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by,
+                    media_outlet, doc_date, reporter, attachments_enc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     title.strip(),
@@ -1484,9 +1506,39 @@ class OTRDatabase:
                     str(media_outlet or "").strip(),
                     str(doc_date or "").strip()[:10],
                     str(reporter or "").strip(),
+                    att_enc,
                 ),
             )
             return int(cur.lastrowid)
+
+    def get_reference_doc(self, crypto: CryptoManager, doc_id: int) -> Optional[dict[str, Any]]:
+        """단일 참고자료의 복호화된 본문과 원본 첨부파일 목록을 함께 조회합니다."""
+        with self._connect() as conn:
+            r = conn.execute(
+                """
+                SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by,
+                       media_outlet, doc_date, reporter, attachments_enc
+                FROM reference_docs
+                WHERE id = ?
+                """,
+                (int(doc_id),),
+            ).fetchone()
+        if r is None:
+            return None
+        return {
+            "id": int(r["id"]),
+            "title": str(r["title"]),
+            "doc_type": str(r["doc_type"]),
+            "filename": str(r["filename"]),
+            "content": crypto.decrypt_str(r["content_enc"]),
+            "char_count": int(r["char_count"]),
+            "uploaded_at": str(r["uploaded_at"]),
+            "uploaded_by": str(r["uploaded_by"]),
+            "media_outlet": str(r["media_outlet"] or ""),
+            "doc_date": str(r["doc_date"] or ""),
+            "reporter": str(r["reporter"] or ""),
+            "attachments": self._decrypt_attachments_json(str(r["attachments_enc"] or ""), crypto),
+        }
 
     def list_reference_docs(
         self,
@@ -1556,8 +1608,9 @@ class OTRDatabase:
         media_outlet: Optional[str] = None,
         doc_date: Optional[str] = None,
         reporter: Optional[str] = None,
+        attachments: Optional[list[dict[str, Any]]] = None,
     ) -> bool:
-        """업로드된 참고자료의 제목·분류(유형)·날짜·매체·기자·파일명·본문 내용을 수정합니다."""
+        """업로드된 참고자료의 제목·분류(유형)·날짜·매체·기자·파일명·본문 내용·첨부파일을 수정합니다."""
         clean_title = str(title or "").strip()
         clean_type = str(doc_type or "").strip()
         if not clean_title or not clean_type:
@@ -1576,6 +1629,13 @@ class OTRDatabase:
         if reporter is not None:
             sets.append("reporter = ?")
             params.append(str(reporter).strip())
+        if attachments is not None:
+            sets.append("attachments_enc = ?")
+            params.append(
+                crypto.encrypt_str(json.dumps(attachments, ensure_ascii=False))
+                if attachments
+                else ""
+            )
         if content is not None:
             sets.append("content_enc = ?")
             sets.append("char_count = ?")
@@ -2209,6 +2269,10 @@ class OTRDatabase:
                     "media_outlet": str(r["media_outlet"] or ""),
                     "doc_date": str(r["doc_date"] or "") if "doc_date" in r.keys() else "",
                     "reporter": str(r["reporter"] or "") if "reporter" in r.keys() else "",
+                    "attachments": self._decrypt_attachments_json(
+                        str(r["attachments_enc"] or "") if "attachments_enc" in r.keys() else "",
+                        crypto,
+                    ),
                 }
                 for r in doc_rows
             ],
@@ -2300,11 +2364,18 @@ class OTRDatabase:
 
             for doc in payload.get("reference_docs", []):
                 content = str(doc.get("content", ""))
+                d_atts = doc.get("attachments") or []
+                d_att_enc = (
+                    crypto.encrypt_str(json.dumps(d_atts, ensure_ascii=False))
+                    if d_atts
+                    else ""
+                )
                 conn.execute(
                     """
                     INSERT INTO reference_docs (
-                        title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet, doc_date, reporter
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by,
+                        media_outlet, doc_date, reporter, attachments_enc
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(doc.get("title", "참고자료")),
@@ -2317,6 +2388,7 @@ class OTRDatabase:
                         str(doc.get("media_outlet", "")),
                         str(doc.get("doc_date", "")),
                         str(doc.get("reporter", "")),
+                        d_att_enc,
                     ),
                 )
                 counts["reference_docs"] += 1

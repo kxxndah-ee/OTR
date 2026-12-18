@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import html as _html_mod
 import importlib
 import io
+import mimetypes
 import os
 import re as _re_mod
 import sys
@@ -962,83 +963,94 @@ def _ref_doc_display_date(rd: dict[str, Any]) -> str:
 
 @st.dialog("자료 원문 보기", width="large")
 def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
-    """업로드 자료 [열기] 버튼 클릭 시 본문 전체를 팝업으로 표시합니다."""
+    """업로드 자료 [열기] 버튼 클릭 시 본문 전체와 하단 원본 첨부파일 링크를 팝업으로 표시합니다."""
     st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
-    rd_id = rd["id"]
-    rd_rel = _ref_doc_display_date(rd)
-    rd_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
-        rd.get("title", ""), rd.get("filename", "")
-    )
-    rd_reporter = str(rd.get("reporter") or "").strip()
-    cur_doc_type = str(rd.get("doc_type") or "기타")
+    rd_id = int(rd["id"])
+    live_rd = db.get_reference_doc(crypto, rd_id) or rd
+    rd_rel = _ref_doc_display_date(live_rd)
 
-    st.markdown(f"### {rd.get('title', '')}")
-    meta_parts = [f"분류: {cur_doc_type}"]
+    st.markdown(f"### {live_rd.get('title', '')}")
     if rd_rel:
-        meta_parts.append(f"날짜: {rd_rel}")
-    if rd_outlet:
-        meta_parts.append(f"매체: {rd_outlet}")
-    if rd_reporter:
-        meta_parts.append(f"기자: {rd_reporter}")
-    meta_parts.append(f"업로드: {str(rd.get('uploaded_at', ''))[:10]}")
-    meta_parts.append(f"파일명: {rd.get('filename', '-')}")
-    meta_parts.append(f"{int(rd.get('char_count', 0)):,}자")
-    st.caption(" · ".join(meta_parts))
+        st.caption(rd_rel)
     if highlight_kw.strip():
-        st.info(_extract_keyword_snippet(str(rd.get("content", "")), highlight_kw, radius=240))
-    st.markdown(
-        "<div class=\"otr-doc-wrap\">" + _html_mod.escape(str(rd.get("content", "") or "")) + "</div>",
-        unsafe_allow_html=True,
-    )
-    dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
-    dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
-    st.download_button(
-        "파일 다운로드",
-        data=dl_bytes,
-        file_name=f"{dl_stem}.txt",
-        mime="text/plain",
-        icon=":material/download:",
-        key=f"dlg_dl_ref_{rd_id}",
-        use_container_width=True,
-    )
+        st.info(_extract_keyword_snippet(str(live_rd.get("content", "")), highlight_kw, radius=240))
+    _body_raw = str(live_rd.get("content", "") or "").replace("\r\n", "\n").replace("\r", "\n")
+    _body_html = _html_mod.escape(_body_raw).replace("\n", "<br>")
+    st.markdown(f'<div class="otr-doc-wrap">{_body_html}</div>', unsafe_allow_html=True)
+
+    ref_atts = list(live_rd.get("attachments") or [])
+    if ref_atts:
+        st.divider()
+        st.markdown(f"**첨부파일 ({len(ref_atts)}건)**")
+        with st.container(key=f"otr_ref_view_atts_{rd_id}"):
+            for a_idx, att in enumerate(ref_atts):
+                att_name = str(att.get("name") or f"attachment_{a_idx + 1}")
+                att_mime = str(att.get("mime") or "") or (mimetypes.guess_type(att_name)[0] or "application/octet-stream")
+                att_bytes = _decode_memo_attachment_bytes(att)
+                att_sz = _format_file_size_label(int(att.get("size") or len(att_bytes)))
+                st.download_button(
+                    _escape_btn_label(f"{att_name} ({att_sz})"),
+                    data=att_bytes,
+                    file_name=att_name,
+                    mime=att_mime,
+                    icon=":material/attach_file:",
+                    type="tertiary",
+                    help="클릭하여 원본 파일 열기 / 다운로드",
+                    key=f"dlg_ref_att_dl_{rd_id}_{a_idx}",
+                    disabled=(len(att_bytes) == 0),
+                )
+    else:
+        dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(live_rd.get("title") or live_rd.get("filename") or "document")).strip() or "document"
+        dl_bytes = ("\ufeff" + str(live_rd.get("content", ""))).encode("utf-8")
+        st.download_button(
+            "파일 다운로드",
+            data=dl_bytes,
+            file_name=f"{dl_stem}.txt",
+            mime="text/plain",
+            icon=":material/download:",
+            key=f"dlg_dl_ref_{rd_id}",
+            use_container_width=True,
+        )
 
 
 @st.dialog("업로드 자료 수정", width="large")
 def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
     """업로드 자료 [수정] 아이콘 클릭 시 제목·분류·매체·파일명·본문 수정, 브리핑 및 삭제를 팝업으로 제공합니다."""
-    rd_id = rd["id"]
+    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
+    rd_id = int(rd["id"])
+    live_rd = db.get_reference_doc(crypto, rd_id) or rd
     rd_key = f"upload:{rd_id}"
     rd_brief = db.get_disclosure_briefing(crypto, rd_key)
-    cur_doc_type = _normalize_doc_type(rd.get("doc_type") or "기타") or "기타"
+    cur_doc_type = _normalize_doc_type(live_rd.get("doc_type") or "기타") or "기타"
     type_choices = UPLOAD_DOC_TYPES if cur_doc_type in UPLOAD_DOC_TYPES else [cur_doc_type] + UPLOAD_DOC_TYPES
     cur_type_idx = type_choices.index(cur_doc_type)
-    cur_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
-        rd.get("title", ""), rd.get("filename", "")
+    cur_outlet = str(live_rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
+        live_rd.get("title", ""), live_rd.get("filename", "")
     )
 
     st.caption(
-        f"파일명: {rd['filename']} · 글자 수: {rd['char_count']:,}자 · 업로드: {rd['uploaded_at']}"
+        f"파일명: {live_rd['filename']} · 글자 수: {live_rd['char_count']:,}자 · 업로드: {live_rd['uploaded_at']}"
         + (" · 브리핑 완료" if rd_brief else "")
     )
     dc1, dc2 = st.columns([2.0, 1.0])
     with dc1:
-        d_title = st.text_input("제목", value=str(rd.get("title") or ""), key=f"dlg_edit_title_{rd_id}")
+        d_title = st.text_input("제목", value=str(live_rd.get("title") or ""), key=f"dlg_edit_title_{rd_id}")
     with dc2:
         d_type = st.selectbox("분류", type_choices, index=cur_type_idx, key=f"dlg_edit_type_{rd_id}")
     dm1, dm2, dm3 = st.columns([1.0, 1.0, 1.0])
     with dm1:
         try:
-            _cur_doc_date = datetime.strptime(_ref_doc_display_date(rd), "%Y-%m-%d").date()
+            _cur_doc_date = datetime.strptime(_ref_doc_display_date(live_rd), "%Y-%m-%d").date()
         except ValueError:
             _cur_doc_date = datetime.now(KST).date()
         d_date = st.date_input("날짜", value=_cur_doc_date, key=f"dlg_edit_date_{rd_id}")
     with dm2:
         d_outlet = st.text_input("매체명", value=cur_outlet, placeholder="매체명", key=f"dlg_edit_outlet_{rd_id}")
     with dm3:
-        d_reporter = st.text_input("기자명", value=str(rd.get("reporter") or ""), placeholder="기자명", key=f"dlg_edit_reporter_{rd_id}")
+        d_reporter = st.text_input("기자명", value=str(live_rd.get("reporter") or ""), placeholder="기자명", key=f"dlg_edit_reporter_{rd_id}")
     d_fname = st.text_input(
         "파일명 (날짜 자동 인식에 활용)",
-        value=str(rd.get("filename") or ""),
+        value=str(live_rd.get("filename") or ""),
         key=f"dlg_edit_fname_{rd_id}",
     )
     d_replace_file = st.file_uploader(
@@ -1048,12 +1060,14 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
     )
     d_replace_text: str | None = None
     d_replace_name: str = ""
+    d_replace_atts: list[dict[str, Any]] | None = None
     if d_replace_file is not None:
         try:
             _rep_notes: list[str] = []
             _rep_extracted = _extract_upload_text(d_replace_file.name, d_replace_file.getvalue(), d_type, notice=_rep_notes).strip()
             for _rn in _rep_notes:
                 st.caption(_rn)
+            d_replace_atts, _ = _build_memo_attachments([d_replace_file])
             if _rep_extracted:
                 d_replace_text = _rep_extracted
                 d_replace_name = d_replace_file.name
@@ -1062,17 +1076,14 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
                 st.warning("선택한 파일에서 추출할 텍스트가 없습니다.")
         except Exception as _rep_exc:
             st.error(f"교체 파일 텍스트 추출 실패: {_rep_exc}")
-    d_body_on = st.checkbox("본문 내용도 함께 수정", value=True, key=f"dlg_edit_body_on_{rd_id}")
-    d_body: str | None = None
-    if d_body_on:
-        _body_default = d_replace_text if d_replace_text is not None else str(rd.get("content") or "")
-        d_body = st.text_area("본문 내용", value=_body_default, height="content", key=f"dlg_edit_body_{rd_id}")
+    _body_default = d_replace_text if d_replace_text is not None else str(live_rd.get("content") or "")
+    d_body = st.text_area("본문 내용", value=_body_default, height="content", key=f"dlg_edit_body_{rd_id}")
 
     db1, db2, db3 = st.columns([1.3, 1.3, 0.8])
     with db1:
         if st.button("변경 저장", type="primary", key=f"dlg_save_ref_{rd_id}", use_container_width=True):
-            _final_content = d_body if d_body_on else d_replace_text
-            _final_fname = d_replace_name or d_fname.strip() or rd["filename"]
+            _final_content = d_body
+            _final_fname = d_replace_name or d_fname.strip() or live_rd["filename"]
             if not d_title.strip():
                 st.error("제목을 입력하세요.")
             elif db.update_reference_doc_info(
@@ -1085,12 +1096,13 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
                 media_outlet=d_outlet.strip(),
                 doc_date=d_date.strftime("%Y-%m-%d"),
                 reporter=d_reporter.strip(),
+                attachments=d_replace_atts,
             ):
                 db.log_audit(
                     event_type="REF_DOC_UPDATED",
                     actor_role=current_role,
                     success=True,
-                    detail=f"참고자료 #{rd_id} 수정: [{cur_doc_type}] {rd['title']} -> [{d_type}] {d_title.strip()} (매체: {d_outlet.strip() or '-'})",
+                    detail=f"참고자료 #{rd_id} 수정: [{cur_doc_type}] {live_rd['title']} -> [{d_type}] {d_title.strip()} (매체: {d_outlet.strip() or '-'})",
                 )
                 sync_vault_after_mutation(f"update ref_doc #{rd_id} info")
                 st.rerun()
@@ -3953,13 +3965,16 @@ with tab_press:
             )
             if _fn_incoming is not None:
                 try:
-                    _fn_txt = extract_text_from_bytes(_fn_incoming.name, _fn_incoming.getvalue()).strip()
+                    _fn_raw_b = _fn_incoming.getvalue()
+                    _fn_txt = extract_text_from_bytes(_fn_incoming.name, _fn_raw_b).strip()
                     if not _fn_txt:
                         st.warning(f"파일({_fn_incoming.name})에서 추출할 텍스트가 없습니다.")
                     else:
                         st.session_state[f"{prefix}_final_staged"] = {
                             "name": _fn_incoming.name,
                             "text": _fn_txt,
+                            "data": _fn_raw_b,
+                            "mime": mimetypes.guess_type(_fn_incoming.name)[0] or "application/octet-stream",
                         }
                         if fn_replaced is not None:
                             st.session_state[f"{prefix}_final_rep_nonce"] = _fn_rep_nonce + 1
@@ -3979,6 +3994,16 @@ with tab_press:
                 if isinstance(_fn_staged, dict) and str(_fn_staged.get("text") or "").strip():
                     _save_title = fn_title.strip() or Path(str(_fn_staged["name"])).stem
                     _save_outlet = fn_media.strip() or extract_document_media_outlet(_save_title, str(_fn_staged["name"]))
+                    _fn_atts = []
+                    if isinstance(_fn_staged.get("data"), (bytes, bytearray)) and len(_fn_staged["data"]) <= _MEMO_ATT_MAX_FILE_BYTES:
+                        _fn_atts = [
+                            {
+                                "name": str(_fn_staged["name"]),
+                                "mime": str(_fn_staged.get("mime") or "application/octet-stream"),
+                                "size": len(_fn_staged["data"]),
+                                "data_b64": base64.b64encode(bytes(_fn_staged["data"])).decode("ascii"),
+                            }
+                        ]
                     _new_rd_id = db.add_reference_doc(
                         crypto,
                         title=_save_title,
@@ -3987,6 +4012,7 @@ with tab_press:
                         content=str(_fn_staged["text"]),
                         uploaded_by=current_role,
                         media_outlet=_save_outlet,
+                        attachments=_fn_atts or None,
                     )
                     db.log_audit(
                         event_type="FINAL_ARTICLE_UPLOADED",
@@ -6294,7 +6320,7 @@ with tab_search:
                         th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                         th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
                         th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
-                        th5.markdown("<div style='text-align:left;font-weight:700;white-space:nowrap;padding-left:2px;'>제목</div>", unsafe_allow_html=True)
+                        th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
                         th6.markdown("", unsafe_allow_html=True)
                         th7.markdown("", unsafe_allow_html=True)
                     for idx_u, rd in enumerate(up_slice):
@@ -6330,7 +6356,6 @@ with tab_search:
                             if r5.button(
                                 _escape_btn_label(rd_title_clean or "(제목 없음)"),
                                 type="tertiary",
-                                help="원문 보기",
                                 key=f"tab5_open_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
                                 use_container_width=True,
                             ):
@@ -6896,6 +6921,7 @@ with tab_db:
             class _StagedFileAdapter:
                 def __init__(self, name: str, raw: bytes) -> None:
                     self.name = name
+                    self.type = mimetypes.guess_type(name)[0] or "application/octet-stream"
                     self._raw = raw
 
                 def getvalue(self) -> bytes:
@@ -6926,8 +6952,8 @@ with tab_db:
                         (str(r.get("filename", "")), int(r.get("char_count", 0))) for r in existing_refs
                     }
 
-                    # 다중 파일 일괄 업로드 처리 (비용 $0 · 한 번에 암호화 DB 및 비공개 볼트 동기화)
-                    if len(uploaded_list) > 1:
+                    # 다중 파일 일괄 업로드: 제목이 비어 있으면 파일별 개별 저장, 제목이 있으면 1건으로 통합 저장(첨부파일 모두 포함)
+                    if len(uploaded_list) > 1 and not du_title.strip():
                         saved_cnt = 0
                         skipped_cnt = 0
                         failed_msgs: list[str] = []
@@ -6939,7 +6965,8 @@ with tab_db:
                                     skipped_cnt += 1
                                 else:
                                     clean_stem = Path(uf.name).stem
-                                    title_i = f"{du_title.strip()} - {clean_stem}" if du_title.strip() else clean_stem
+                                    title_i = clean_stem
+                                    atts_i, _ = _build_memo_attachments([uf])
                                     if du_type == "코멘트":
                                         new_cid = db.add_qa_archive(
                                             crypto,
@@ -6966,6 +6993,7 @@ with tab_db:
                                             media_outlet=du_media.strip(),
                                             doc_date=du_date.strftime("%Y-%m-%d"),
                                             reporter=du_reporter.strip(),
+                                            attachments=atts_i or None,
                                         )
                                     else:
                                         db.add_reference_doc(
@@ -6978,6 +7006,7 @@ with tab_db:
                                             media_outlet=du_media.strip(),
                                             doc_date=du_date.strftime("%Y-%m-%d"),
                                             reporter=du_reporter.strip(),
+                                            attachments=atts_i or None,
                                         )
                                     existing_sigs.add((uf.name, len(extracted_i)))
                                     saved_cnt += 1
@@ -7007,15 +7036,24 @@ with tab_db:
                         st.rerun()
                     else:
                         _set_upload_progress(20)
-                        if len(uploaded_list) == 1:
-                            uf0 = uploaded_list[0]
-                            extracted = _extract_upload_text(uf0.name, uf0.getvalue(), du_type, notice=_vision_notes)
-                            fname = uf0.name
-                            default_title = Path(uf0.name).stem
+                        if uploaded_list:
+                            _parts: list[str] = []
+                            for uf_k in uploaded_list:
+                                _txt_k = _extract_upload_text(uf_k.name, uf_k.getvalue(), du_type, notice=_vision_notes).strip()
+                                if _txt_k:
+                                    _parts.append(f"[{uf_k.name}]\n{_txt_k}" if len(uploaded_list) > 1 else _txt_k)
+                            if du_pasted.strip():
+                                _parts.append(du_pasted.strip())
+                            extracted = "\n\n".join(_parts).strip()
+                            fname = uploaded_list[0].name if len(uploaded_list) == 1 else ", ".join(u.name for u in uploaded_list)
+                            default_title = Path(uploaded_list[0].name).stem
+                            doc_atts, _att_warns = _build_memo_attachments(uploaded_list)
+                            _vision_notes.extend(_att_warns)
                         else:
                             extracted = du_pasted.strip()
                             fname = "direct_input.txt"
                             default_title = fname
+                            doc_atts = []
 
                         final_title = du_title.strip() or default_title
                         _set_upload_progress(45)
@@ -7045,6 +7083,7 @@ with tab_db:
                                 media_outlet=du_media.strip(),
                                 doc_date=du_date.strftime("%Y-%m-%d"),
                                 reporter=du_reporter.strip(),
+                                attachments=doc_atts or None,
                             )
                         else:
                             doc_id = db.add_reference_doc(
@@ -7057,6 +7096,7 @@ with tab_db:
                                 media_outlet=du_media.strip(),
                                 doc_date=du_date.strftime("%Y-%m-%d"),
                                 reporter=du_reporter.strip(),
+                                attachments=doc_atts or None,
                             )
                         _set_upload_progress(60)
                         sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
@@ -8490,12 +8530,34 @@ with tab_stats:
                     copy_label="종합 리포트 복사",
                     copy_key="tab9_stats_report_copy",
                 )
+                def _short_issue_date(dt_raw: str) -> str:
+                    s = _re_mod.sub(r"\s+", "", dt_raw)
+                    m_rng = _re_mod.match(r"^(?:\d{2})?(\d{2}-\d{2}-\d{2})~(?:(?:\d{2})?(\d{2})-)?(\d{2}-\d{2})$", s)
+                    if m_rng:
+                        d1, y2, md2 = m_rng.group(1), m_rng.group(2), m_rng.group(3)
+                        if y2 and y2 != d1[:2]:
+                            return f"{d1}~{y2}-{md2}"
+                        return f"{d1}~{md2}"
+                    m_one = _re_mod.match(r"^(?:\d{2})?(\d{2}-\d{2}-\d{2})$", s)
+                    if m_one:
+                        return m_one.group(1)
+                    return s
+
                 def _fmt_issue_line(raw_issue: Any) -> str:
-                    """'YYYY-MM-DD | 내용' 형식의 이슈를 '**발생일** 내용'으로 표기합니다."""
+                    """이슈 발생일을 '내용 (YY-MM-DD)' 형식으로 문장 끝에 표기합니다."""
                     txt = str(raw_issue or "").strip()
-                    mi = _re_mod.match(r"^\[?(\d{4}-\d{2}-\d{2}(?:\s*~\s*(?:\d{4}-)?\d{2}-\d{2})?)\]?\s*[|\-:·]?\s*(.+)$", txt)
-                    if mi:
-                        return f"- **{mi.group(1)}** {mi.group(2)}"
+                    m_lead = _re_mod.match(
+                        r"^\[?(\d{2,4}-\d{2}-\d{2}(?:\s*~\s*(?:\d{2,4}-)?\d{2}-\d{2})?)\]?\s*[|\-:·]?\s*(.+)$",
+                        txt,
+                    )
+                    if m_lead:
+                        return f"- {m_lead.group(2).strip()} ({_short_issue_date(m_lead.group(1))})"
+                    m_trail = _re_mod.match(
+                        r"^(.+?)\s*[\[(]?(\d{2,4}-\d{2}-\d{2}(?:\s*~\s*(?:\d{2,4}-)?\d{2}-\d{2})?)[\])]?$",
+                        txt,
+                    )
+                    if m_trail:
+                        return f"- {m_trail.group(1).strip()} ({_short_issue_date(m_trail.group(2))})"
                     return f"- {txt}"
 
                 r_c1, r_c2 = st.columns(2)

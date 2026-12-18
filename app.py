@@ -16,6 +16,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 import html as _html_mod
 import importlib
+import io
 import re as _re_mod
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -68,6 +69,7 @@ if _fav_b64:
 
 import article_fetcher as _article_fetcher_mod
 import ai_engine as _ai_engine_mod
+import ai_provider as _ai_provider_mod
 import auth as _auth_mod
 import config as _config_mod
 import cost_tracker as _cost_tracker_mod
@@ -127,6 +129,9 @@ if (
     or "fact_check_mode" not in _retriever_mod.build_selective_context.__code__.co_varnames
 ):
     _retriever_mod = importlib.reload(_retriever_mod)
+if not hasattr(_ai_provider_mod.GeminiProvider, "generate_text_with_file"):
+    _ai_provider_mod = importlib.reload(_ai_provider_mod)
+    _ai_engine_mod = importlib.reload(_ai_engine_mod)
 if (
     not hasattr(_ai_engine_mod, "NUMERIC_EQUIVALENCE_RULE")
     or not hasattr(_ai_engine_mod, "DEFAULT_GUIDE_QA")
@@ -136,6 +141,8 @@ if (
     or not hasattr(_ai_engine_mod.PREngine, "propose_pushback_items")
     or "article_type" not in _ai_engine_mod.PREngine.generate_press_release.__code__.co_varnames
     or "max_keywords" not in _ai_engine_mod.PREngine.analyze_query_with_flash.__code__.co_varnames
+    or not hasattr(_ai_engine_mod.PREngine, "transcribe_pdf_visuals")
+    or "claims" not in _ai_engine_mod.ArticleFactCheckSchema.model_fields
     or "ceo_weekly_agenda" not in _ai_engine_mod.KGCAnalysisSchema.model_fields
 ):
     _ai_engine_mod = importlib.reload(_ai_engine_mod)
@@ -186,6 +193,8 @@ from cost_tracker import BudgetHardCapError, CostTracker
 from dart_client import DartClient, PBLNTF_TYPE_LABELS
 from database import KST, OTRDatabase
 from doc_parser import extract_text_from_bytes
+from fx_rate import get_usd_krw
+from factcheck_report import build_factcheck_report_html, count_verdicts
 from media_study import (
     TOP20_CONSTRUCTORS_2026,
     build_media_study_context,
@@ -635,6 +644,62 @@ def _normalize_doc_type(raw_type: Any) -> str:
     return cleaned
 
 
+def _extract_upload_text(
+    filename: str,
+    raw: bytes,
+    doc_type: str = "",
+    *,
+    notice: list[str] | None = None,
+) -> str:
+    """
+    업로드 파일 텍스트 추출. PDF는 글자 추출(pypdf) 후, IR 자료이거나 글자가 부족한 이미지형 PDF이면
+    Gemini 멀티모달로 슬라이드·차트·표 이미지를 판독해 전사본을 함께 저장합니다. (동일 파일 재판독 방지 캐시)
+    """
+    base = extract_text_from_bytes(filename, raw)
+    if not str(filename).lower().endswith(".pdf"):
+        return base
+    try:
+        from pypdf import PdfReader as _PdfReaderV
+
+        n_pages = max(1, len(_PdfReaderV(io.BytesIO(raw)).pages))
+    except Exception:
+        n_pages = 1
+    density = len(base.strip()) / n_pages
+    need_vision = (str(doc_type) == "IR 자료") or density < 350
+    if not need_vision:
+        return base
+    cache: dict[Any, Any] = st.session_state.setdefault("_pdf_vision_cache", {})
+    ck = (filename, len(raw), str(doc_type) == "IR 자료")
+    if ck in cache:
+        cached_text, cached_note = cache[ck]
+        if notice is not None and cached_note:
+            notice.append(cached_note)
+        return cached_text
+    if not secrets.gemini_api_key or cost_tracker.is_hard_capped() or len(raw) > 18 * 1024 * 1024:
+        if notice is not None:
+            notice.append(f"{filename}: 이미지 판독을 건너뛰었습니다 (API 키 없음·예산 잠금·18MB 초과).")
+        return base
+    note = ""
+    result_text = base
+    try:
+        with st.spinner(f"{Path(filename).name} 이미지·차트를 AI로 판독하는 중... (페이지 수에 따라 수십 초 소요)"):
+            vis, meta = pr_engine.transcribe_pdf_visuals(
+                pdf_bytes=raw, filename=Path(filename).name, actor_role=current_role
+            )
+        sync_usage_to_vault_silently("record pdf vision ocr api usage")
+        if vis.strip():
+            result_text = (
+                (base.strip() + "\n\n[이미지·차트 판독 결과 (AI 전사)]\n" + vis) if base.strip() else vis
+            )
+            note = f"{filename}: 이미지·차트 판독 완료 ({meta['pages']}쪽 · 추가 비용 ${meta['cost_usd']:.4f})"
+    except Exception as vis_exc:
+        note = f"{filename}: 이미지 판독 실패 ({vis_exc}) — 기존 글자 추출 결과만 저장합니다."
+    cache[ck] = (result_text, note)
+    if notice is not None and note:
+        notice.append(note)
+    return result_text
+
+
 def _render_busy_progress(slot: Any, verb: str, pct: int, *, secondary: bool = False) -> None:
     """실행·작성 버튼 슬롯에 '실행중...(0%)' 또는 '작성중...(0%)' 진행 상태를 표시합니다."""
     clamped = max(0, min(100, int(pct)))
@@ -1014,7 +1079,10 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
     d_replace_name: str = ""
     if d_replace_file is not None:
         try:
-            _rep_extracted = extract_text_from_bytes(d_replace_file.name, d_replace_file.getvalue()).strip()
+            _rep_notes: list[str] = []
+            _rep_extracted = _extract_upload_text(d_replace_file.name, d_replace_file.getvalue(), d_type, notice=_rep_notes).strip()
+            for _rn in _rep_notes:
+                st.caption(_rn)
             if _rep_extracted:
                 d_replace_text = _rep_extracted
                 d_replace_name = d_replace_file.name
@@ -2405,6 +2473,8 @@ if st.session_state.get("show_admin_panel", False):
                     st.success("모델 및 단가 설정이 저장되었습니다.")
                 st.rerun()
 
+            _fx_auto, _fx_src = get_usd_krw(db)
+            st.caption(f"실시간 환율 자동 적용: 1달러 = {_fx_auto:,.2f}원 (출처: {_fx_src}) · 6시간마다 자동 갱신")
             st.markdown("##### 월 API 예산 · 하드캡 설정")
             with st.form("admin_budget_limits_form"):
                 bl1, bl2, bl3 = st.columns([1.2, 1.2, 1.0])
@@ -2413,11 +2483,11 @@ if st.session_state.get("show_admin_panel", False):
                         "월 예산 (원)",
                         min_value=1000,
                         max_value=5000000,
-                        value=int(round(float(budget_status.budget_usd) * 1340.0 / 100.0) * 100),
+                        value=int(round(float(budget_status.budget_usd) * float(_fx_auto) / 100.0) * 100),
                         step=1000,
                     )
                 with bl2:
-                    bl_fx = st.number_input("적용 환율 (원 / $1)", min_value=900.0, max_value=2000.0, value=1340.0, step=10.0, format="%.0f")
+                    bl_fx = st.number_input("적용 환율 (원 / $1) · 자동 조회값", min_value=900.0, max_value=2200.0, value=float(round(_fx_auto, 2)), step=1.0, format="%.2f")
                 with bl3:
                     st.caption(f"현재 예산 ${budget_status.budget_usd:.2f}\n하드캡 ${budget_status.hard_cap_usd:.2f}")
                 bl_apply = st.form_submit_button("월 예산 적용 (하드캡은 예산의 95%)", use_container_width=True)
@@ -2427,6 +2497,34 @@ if st.session_state.get("show_admin_panel", False):
                 sync_vault_after_mutation("update monthly budget limits")
                 st.success(f"월 API 예산을 ${nb:.2f}, 하드캡을 ${nc:.2f}로 변경했습니다.")
                 st.rerun()
+
+            st.markdown("##### DART 공시 원문 전문 구축")
+            import dart_fulltext as _dft_mod
+
+            _all_disc_n = len(db.list_disclosures_since(stock_code, "19000101", limit=200000))
+            _ft_n = _dft_mod.count_fulltext()
+            st.caption(
+                f"공시 {_all_disc_n:,}건 중 원문 전문 보관 {_ft_n:,}건 "
+                f"({(_ft_n / _all_disc_n * 100.0) if _all_disc_n else 0.0:.1f}%) · "
+                "GitHub Actions가 매일 2회 최신 공시부터 자동으로 이어받습니다."
+            )
+            if st.button("지금 30건 이어받기 (DART API)", key="admin_ft_backfill", use_container_width=True, disabled=not bool(secrets.dart_api_key)):
+                _ft_prog = st.progress(0.0)
+
+                def _ft_cb(i: int, total: int, nm: str) -> None:
+                    _ft_prog.progress(min(1.0, i / max(1, total)), text=f"{i}/{total} {nm[:30]}")
+
+                _ft_res = _dft_mod.backfill(
+                    dart_client,
+                    db.list_disclosures_since(stock_code, "19000101", limit=200000),
+                    max_docs=30,
+                    time_budget_sec=240.0,
+                    progress_cb=_ft_cb,
+                )
+                st.success(
+                    f"신규 {_ft_res['saved']}건 저장 · 실패 {_ft_res['failed']}건 · 남은 공시 {_ft_res['remaining']:,}건 "
+                    "(앱 서버 저장분은 재시작 시 사라질 수 있으며, 영구 보관은 GitHub Actions 수집분이 담당합니다.)"
+                )
 
             st.markdown("##### Google AI Studio 크레딧 잔액 동기화(보정)")
             tracked_used_val = float(getattr(budget_status, "tracked_used_usd", budget_status.used_usd))
@@ -2460,7 +2558,7 @@ if st.session_state.get("show_admin_panel", False):
                         format="%.2f",
                     )
                     cal_krw_val = None
-                    cal_fx = 1340.0
+                    cal_fx = float(_fx_auto)
                 else:
                     cc1, cc2 = st.columns(2)
                     with cc1:
@@ -2468,17 +2566,17 @@ if st.session_state.get("show_admin_panel", False):
                             "Google AI Studio 실제 잔여 크레딧 (원)",
                             min_value=0,
                             max_value=500000,
-                            value=int(round(float(budget_status.remaining_usd) * 1340.0)),
+                            value=int(round(float(budget_status.remaining_usd) * float(_fx_auto))),
                             step=100,
                         )
                     with cc2:
                         cal_fx = st.number_input(
                             "적용 환율 (원 / $1)",
                             min_value=900.0,
-                            max_value=2000.0,
-                            value=1340.0,
-                            step=10.0,
-                            format="%.0f",
+                            max_value=2200.0,
+                            value=float(round(_fx_auto, 2)),
+                            step=1.0,
+                            format="%.2f",
                         )
                     cal_usd_val = None
                 cb1, cb2 = st.columns([2, 1])
@@ -4972,10 +5070,11 @@ with tab_factcheck:
                 if not extracted_fc:
                     raise ValueError("이미지에서 기사 본문 텍스트를 찾지 못했습니다. 해상도가 선명한 이미지를 올려주세요.")
             else:
-                extracted_fc = extract_text_from_bytes(_fc_incoming.name, _fc_raw_bytes).strip()
+                extracted_fc = _extract_upload_text(_fc_incoming.name, _fc_raw_bytes, "").strip()
                 inferred_title = Path(_fc_incoming.name).stem
                 inferred_media = ""
             st.session_state["fc_attached_file"] = {"name": _fc_incoming.name, "text": extracted_fc}
+            st.session_state["fc_article_date"] = ""
             st.session_state["fc_article_title"] = inferred_title
             st.session_state["fc_article_media"] = inferred_media
             st.session_state["fc_article_body"] = extracted_fc
@@ -5020,6 +5119,7 @@ with tab_factcheck:
                 st.session_state["fc_body_edit"] = fetched_art.body
                 st.session_state["fc_body_extracted"] = True
                 st.session_state["_fc_fetch_feedback"] = ("success", fetched_art.message)
+                st.session_state["fc_article_date"] = str(getattr(fetched_art, "published", "") or "")
                 st.session_state.pop("last_factcheck_result", None)
                 st.rerun()
             else:
@@ -5031,6 +5131,7 @@ with tab_factcheck:
                 st.session_state["fc_body_edit"] = fetched_art.body or ""
                 st.session_state["fc_body_extracted"] = True
                 st.session_state["_fc_fetch_feedback"] = ("warning", fetched_art.message)
+                st.session_state["fc_article_date"] = str(getattr(fetched_art, "published", "") or "")
                 st.rerun()
         elif _fc_att:
             inferred_title = Path(str(_fc_att.get("name") or "")).stem
@@ -5099,6 +5200,7 @@ with tab_factcheck:
     def _reset_tab2_factcheck() -> None:
         st.session_state["fc_url_input"] = ""
         st.session_state["_fc_last_fetched_url"] = ""
+        st.session_state["fc_article_date"] = ""
         st.session_state.pop("_fc_fetch_feedback", None)
         st.session_state["fc_request_edit"] = ""
         st.session_state["fc_article_title"] = ""
@@ -5215,7 +5317,14 @@ with tab_factcheck:
                 )
                 sync_vault_after_mutation(f"auto-save article factcheck #{saved_fc_aid}")
                 _render_busy_progress(fc_btn_slot, "실행", 100)
+                _fc_claims_out = list(fc_res.get("claims") or [])
+                _fc_rnos_out = sorted(
+                    {str(r) for cl in _fc_claims_out for r in (cl.get("source_rcept_nos") or []) if str(r).strip()}
+                )
+                _fc_src_labels = db.get_disclosure_labels(_fc_rnos_out)
                 st.session_state["last_factcheck_result"] = {
+                    "published": str(st.session_state.get("fc_article_date", "") or ""),
+                    "source_labels": _fc_src_labels,
                     "saved_archive_id": saved_fc_aid,
                     "url": fc_url.strip(),
                     "title": fc_title.strip(),
@@ -5259,6 +5368,7 @@ with tab_factcheck:
                         for r in (ctx.reference_snippets or [])
                     ],
                     "matched_fin_count": len(ctx.financials or []),
+                    "claims": _fc_claims_out,
                 }
                 st.session_state["tab2_fc_ext_hist_page"] = 1
                 st.rerun()
@@ -5332,33 +5442,62 @@ with tab_factcheck:
         if last_fc.get("title"):
             st.markdown(f"**기사 제목:** {last_fc['title']}" + (f" ({last_fc['media']})" if last_fc.get("media") else ""))
 
-        unmatched_items = render_fact_check_redline(last_fc["body"], fc_items)
+        _fc_claims_show = list(fc_res.get("claims") or [])
+        if _fc_claims_show:
+            _fc_vc = count_verdicts(_fc_claims_show)
+            st.markdown(
+                f"**주장 {len(_fc_claims_show)}건** · 불일치 {_fc_vc['불일치']} · 일치 {_fc_vc['일치']} · "
+                f"일부 확인 {_fc_vc['일부 확인']} · 공시에서 확인 안 됨 {_fc_vc['공시에서 확인 안 됨']}"
+            )
+            _fc_report_html = build_factcheck_report_html(
+                title=str(last_fc.get("title") or ""),
+                media=str(last_fc.get("media") or ""),
+                url=str(last_fc.get("url") or ""),
+                published=str(last_fc.get("published") or ""),
+                article_body=str(last_fc.get("body") or ""),
+                claims=_fc_claims_show,
+                source_labels=last_fc.get("source_labels") or {},
+                summary=str(fc_res.get("overall_summary") or ""),
+                correction=str(fc_res.get("correction_request_draft") or ""),
+            )
+            st.download_button(
+                "팩트체크 결과 HTML 다운로드",
+                data=_fc_report_html.encode("utf-8"),
+                file_name=_re_mod.sub(r'[\\/:*?"<>|]+', "_", f"팩트체크결과_{last_fc.get('title') or '기사'}")[:80] + ".html",
+                mime="text/html",
+                icon=":material/download:",
+                key="fc_result_html_download",
+                use_container_width=True,
+            )
+            components.html(_fc_report_html, height=1100, scrolling=True)
+        else:
+            unmatched_items = render_fact_check_redline(last_fc["body"], fc_items)
 
-        if unmatched_items:
-            st.warning("본문 내 정확히 일치하지 않아 별도 표시된 항목:")
-            for um in unmatched_items:
-                st.markdown(
-                    f"- ~~{um.get('original_phrase', '')}~~ "
-                    f"<span style='color:#DC2626;font-weight:700;'>[{um.get('corrected_fact', '')}]</span>",
-                    unsafe_allow_html=True,
-                )
+            if unmatched_items:
+                st.warning("본문 내 정확히 일치하지 않아 별도 표시된 항목:")
+                for um in unmatched_items:
+                    st.markdown(
+                        f"- ~~{um.get('original_phrase', '')}~~ "
+                        f"<span style='color:#DC2626;font-weight:700;'>[{um.get('corrected_fact', '')}]</span>",
+                        unsafe_allow_html=True,
+                    )
 
-        st.markdown("#### 1. 팩트체크 총평")
-        st.info(fc_res.get("overall_summary", "특이 불일치 사항 없음"))
+            st.markdown("#### 1. 팩트체크 총평")
+            st.info(fc_res.get("overall_summary", "특이 불일치 사항 없음"))
 
-        if fc_items:
-            st.markdown("#### 2. 항목별 대조 상세표")
-            fc_table = [
-                {
-                    "유형": it.get("severity", ""),
-                    "기사 원문": it.get("original_phrase", ""),
-                    "DB 확인 팩트": it.get("corrected_fact", ""),
-                    "근거 출처": it.get("source", ""),
-                    "설명": it.get("explanation", ""),
-                }
-                for it in fc_items
-            ]
-            st.dataframe(pd.DataFrame(fc_table), use_container_width=True, hide_index=True)
+            if fc_items:
+                st.markdown("#### 2. 항목별 대조 상세표")
+                fc_table = [
+                    {
+                        "유형": it.get("severity", ""),
+                        "기사 원문": it.get("original_phrase", ""),
+                        "DB 확인 팩트": it.get("corrected_fact", ""),
+                        "근거 출처": it.get("source", ""),
+                        "설명": it.get("explanation", ""),
+                    }
+                    for it in fc_items
+                ]
+                st.dataframe(pd.DataFrame(fc_table), use_container_width=True, hide_index=True)
 
         corr_draft = fc_res.get("correction_request_draft", "")
         if corr_draft:
@@ -6739,6 +6878,7 @@ with tab_db:
 
                 try:
                     _set_upload_progress(0)
+                    _vision_notes: list[str] = []
                     existing_refs = db.list_reference_docs(crypto, include_content=False)
                     existing_sigs = {
                         (str(r.get("filename", "")), int(r.get("char_count", 0))) for r in existing_refs
@@ -6752,7 +6892,7 @@ with tab_db:
                         total_files = len(uploaded_list)
                         for idx_uf, uf in enumerate(uploaded_list, start=1):
                             try:
-                                extracted_i = extract_text_from_bytes(uf.name, uf.getvalue())
+                                extracted_i = _extract_upload_text(uf.name, uf.getvalue(), du_type, notice=_vision_notes)
                                 if (uf.name, len(extracted_i)) in existing_sigs:
                                     skipped_cnt += 1
                                 else:
@@ -6814,6 +6954,7 @@ with tab_db:
                             msg_parts.append(f"실패 {len(failed_msgs)}건")
                         st.session_state["last_bulk_upload_notice"] = (
                             " · ".join(msg_parts) + " (다중 일괄 업로드 시 API 비용 절감을 위해 DB 저장만 수행했습니다.)"
+                            + ((" / " + " / ".join(_vision_notes)) if _vision_notes else "")
                         )
                         if failed_msgs:
                             st.session_state["last_bulk_upload_errors"] = failed_msgs
@@ -6826,7 +6967,7 @@ with tab_db:
                         _set_upload_progress(20)
                         if len(uploaded_list) == 1:
                             uf0 = uploaded_list[0]
-                            extracted = extract_text_from_bytes(uf0.name, uf0.getvalue())
+                            extracted = _extract_upload_text(uf0.name, uf0.getvalue(), du_type, notice=_vision_notes)
                             fname = uf0.name
                             default_title = Path(uf0.name).stem
                         else:
@@ -6879,6 +7020,8 @@ with tab_db:
                         sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
 
                         notice_msg = f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료."
+                        if _vision_notes:
+                            notice_msg += " " + " / ".join(_vision_notes)
                         if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
                             _set_upload_progress(75)
                             _, br_meta = run_briefing_for_item(

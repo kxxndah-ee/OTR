@@ -23,6 +23,7 @@ class FetchedArticle:
     media: str = ""
     body: str = ""
     message: str = ""
+    published: str = ""
 
 
 _BODY_SELECTORS = [
@@ -234,6 +235,42 @@ def _normalize_input_url(raw_url: str) -> str:
     return s
 
 
+def _extract_published(soup: BeautifulSoup) -> str:
+    """기사 발행일(YYYY-MM-DD)을 메타태그·JSON-LD·time 태그에서 추출합니다."""
+    cands: list[str] = []
+    for sel in (
+        "meta[property='article:published_time']",
+        "meta[name='article:published_time']",
+        "meta[property='og:article:published_time']",
+        "meta[name='pubdate']",
+        "meta[name='publishdate']",
+        "meta[name='date']",
+        "meta[itemprop='datePublished']",
+        "meta[name='parsely-pub-date']",
+        "meta[property='og:regDate']",
+    ):
+        el = soup.select_one(sel)
+        if el is not None and el.get("content"):
+            cands.append(str(el.get("content")))
+    for sc in soup.find_all("script", attrs={"type": re.compile(r"ld\+json", re.I)}):
+        raw = sc.string or sc.get_text() or ""
+        m = re.search(r'"datePublished"\s*:\s*"([^"]+)"', raw)
+        if m:
+            cands.append(m.group(1))
+    for t in soup.select("time[datetime]")[:3]:
+        cands.append(str(t.get("datetime")))
+    for t in soup.select("[itemprop='datePublished']")[:2]:
+        cands.append(str(t.get("content") or t.get_text(" ", strip=True)))
+    for c in cands:
+        m = re.search(r"(20\d{2})[-./년\s]*(\d{1,2})[-./월\s]*(\d{1,2})", c)
+        if m:
+            return f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+        m2 = re.search(r"(20\d{2})(\d{2})(\d{2})", c)
+        if m2:
+            return f"{m2.group(1)}-{m2.group(2)}-{m2.group(3)}"
+    return ""
+
+
 def fetch_article_from_url(url: str) -> FetchedArticle:
     """기사 URL에서 제목·매체명·본문 텍스트를 안전하게 추출합니다."""
     clean_url = _normalize_input_url(url)
@@ -302,6 +339,8 @@ def fetch_article_from_url(url: str) -> FetchedArticle:
     if not media:
         media = urlparse(clean_url).netloc
 
+    published = _extract_published(soup)
+
     # 불필요 요소 제거
     for tag in soup.select(_NOISE_SELECTORS):
         tag.decompose()
@@ -340,6 +379,7 @@ def fetch_article_from_url(url: str) -> FetchedArticle:
             title=title,
             media=media,
             body=body,
+            published=published,
             message="기사 본문을 자동으로 충분히 추출하지 못했습니다(유료·로그인 기사 또는 동적 렌더링 페이지). 아래 본문 입력란에 기사 내용을 직접 붙여넣고 팩트체크를 실행하세요.",
         )
 
@@ -349,5 +389,6 @@ def fetch_article_from_url(url: str) -> FetchedArticle:
         title=title,
         media=media,
         body=body,
+        published=published,
         message=f"기사 본문 추출 완료 ({len(body):,}자)",
     )

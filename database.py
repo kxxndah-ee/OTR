@@ -930,6 +930,41 @@ class OTRDatabase:
                 break
         return out
 
+    def get_disclosure_labels(self, rcept_nos: list[str]) -> dict[str, dict[str, str]]:
+        """접수번호 목록의 공시명·접수일·DART URL을 조회합니다. (팩트체크 출처 링크 표기용)"""
+        nos = [str(n).strip() for n in rcept_nos if str(n).strip()]
+        if not nos:
+            return {}
+        placeholders = ",".join("?" for _ in nos)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT rcept_no, report_nm, rcept_dt, dart_url FROM disclosures WHERE rcept_no IN ({placeholders})",
+                tuple(nos),
+            ).fetchall()
+        return {
+            str(r["rcept_no"]): {
+                "report_nm": str(r["report_nm"] or ""),
+                "rcept_dt": str(r["rcept_dt"] or ""),
+                "dart_url": str(r["dart_url"] or ""),
+            }
+            for r in rows
+        }
+
+    def list_disclosures_since(self, stock_code: str, since_dt: str, limit: int = 400) -> list[dict[str, Any]]:
+        """지정 접수일(YYYYMMDD) 이후 공시 목록(접수번호·공시명·접수일)을 최신순으로 조회합니다."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT rcept_no, report_nm, rcept_dt
+                FROM disclosures
+                WHERE stock_code = ? AND rcept_dt >= ?
+                ORDER BY rcept_dt DESC, rcept_no DESC
+                LIMIT ?
+                """,
+                (stock_code, str(since_dt), int(limit)),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def get_notes_for_scan(self, stock_code: str) -> list[dict[str, Any]]:
         """수치 직접 대조(전수 검색)용 공시 주석·원문 전체를 조회합니다."""
         with self._connect() as conn:

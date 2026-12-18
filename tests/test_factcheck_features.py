@@ -1,0 +1,149 @@
+"""팩트체크 고도화 기능 검증: 계산 추론 · 환율 · 공시 원문 전문 · 리포트 HTML · PDF 이미지 판독 · claims 스키마."""
+
+from __future__ import annotations
+
+import io
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from cryptography.fernet import Fernet  # noqa: E402
+from pypdf import PdfWriter  # noqa: E402
+
+import dart_fulltext  # noqa: E402
+import fx_rate  # noqa: E402
+from ai_engine import PREngine  # noqa: E402
+from ai_provider import AIResponse, BaseAIProvider  # noqa: E402
+from database import OTRDatabase  # noqa: E402
+from factcheck_report import build_factcheck_report_html, count_verdicts  # noqa: E402
+from retriever import extract_numeric_claims, find_numeric_evidence  # noqa: E402
+from test_otr_core import _make_secrets  # noqa: E402
+
+
+class _VisionMock(BaseAIProvider):
+    provider_name = "mock-vision"
+
+    def __init__(self) -> None:
+        self.file_calls = 0
+
+    def generate_text(self, *, model, system_instruction, user_prompt):  # type: ignore[override]
+        return AIResponse(text="ok", input_tokens=10, output_tokens=5, model_id=model, provider=self.provider_name)
+
+    def generate_json(self, *, model, system_instruction, user_prompt, json_schema):  # type: ignore[override]
+        resp = AIResponse(text="{}", input_tokens=10, output_tokens=5, model_id=model, provider=self.provider_name)
+        resp.parsed_json = {
+            "overall_summary": "총평",
+            "correction_request_draft": "정정 요청",
+            "claims": [
+                {
+                    "item_label": "하이테크사업본부 직원 수",
+                    "sentence": "직원은 547명이다.",
+                    "article_phrase": "547명",
+                    "verdict": "불일치",
+                    "article_value": "547명",
+                    "db_value": "543명",
+                    "source_rcept_nos": ["20261117000120"],
+                    "source_notes": "",
+                    "reasoning": "",
+                },
+                {
+                    "item_label": "수주 비중",
+                    "sentence": "비중은 54.3%였다.",
+                    "article_phrase": "54.3%",
+                    "verdict": "일치",
+                    "article_value": "54.3%",
+                    "db_value": "54.3%",
+                    "source_rcept_nos": [],
+                    "source_notes": "IR 자료",
+                    "reasoning": "",
+                },
+            ],
+        }
+        return resp
+
+    def generate_text_with_file(self, *, model, system_instruction, user_prompt, file_bytes, mime_type):
+        self.file_calls += 1
+        return AIResponse(
+            text="[IR p.x] 비주택 비중 (%) 51.2 52.0 54.3 51.0",
+            input_tokens=900,
+            output_tokens=300,
+            model_id=model,
+            provider=self.provider_name,
+        )
+
+
+def main() -> None:
+    # 1) 계산 추론
+    claims = extract_numeric_claims("환경·플랜트 부문 매출은 전년 동기 대비 21% 증가했다. 수주잔고는 2배 늘었다.")
+    ir = "환경·플랜트 부문 실적\n구분 3Q25 3Q26\n환경·플랜트 매출액 1,000 1,210\n" + "기타 " * 120 + "\n수주잔고 추이 2025 2.0 2026 4.0 수주잔고"
+    res = find_numeric_evidence(claims, [{"label": "IR", "text": ir}])
+    assert any(r["raw"] == "21%" and r["derived"] for r in res)
+    assert any(r["raw"] == "2배" and r["derived"] for r in res)
+
+    # 2) 공시 원문 전문
+    class _Fake:
+        api_key = "k"
+
+        def _fetch_raw_xml_docs(self, rno: str):
+            return [f"<BODY><P>원문 {rno} 계약금액 111,000,000,000</P></BODY>"]
+
+    with tempfile.TemporaryDirectory() as td:
+        dart_fulltext.FULLTEXT_DIR = Path(td) / "full"
+        out = dart_fulltext.backfill(
+            _Fake(), [{"rcept_no": "20261207800379", "report_nm": "x", "rcept_dt": "20261207"}], max_docs=5, time_budget_sec=20, sleep_sec=0
+        )
+        assert out["saved"] == 1 and dart_fulltext.has_fulltext("20261207800379")
+
+    # 3) 환율 폴백
+    db_stub = type("S", (), {"d": {}, "get_setting": lambda self, k, d="": self.d.get(k, d), "set_setting": lambda self, k, v: self.d.__setitem__(k, v)})()
+    val, _ = fx_rate.get_usd_krw(db_stub)
+    assert 900 <= val <= 2200
+
+    # 4) PDF 이미지 판독 + claims 스키마
+    with tempfile.TemporaryDirectory() as td:
+        db = OTRDatabase(db_path=Path(td) / "t.db")
+        key = Fernet.generate_key().decode()
+        mock = _VisionMock()
+        engine = PREngine(db=db, secrets=_make_secrets(key), provider=mock)
+        w = PdfWriter()
+        for _ in range(17):
+            w.add_blank_page(width=200, height=200)
+        buf = io.BytesIO()
+        w.write(buf)
+        text, meta = engine.transcribe_pdf_visuals(pdf_bytes=buf.getvalue(), filename="ir.pdf", pages_per_call=8)
+        assert meta["calls"] == 3 and meta["pages"] == 17 and "54.3" in text and meta["cost_usd"] > 0
+        assert mock.file_calls == 3
+
+        from retriever import RetrievedContextBundle, QueryAnalysis
+
+        bundle = RetrievedContextBundle(
+            analysis=QueryAnalysis(keywords=[], years=[], quarters=[], disclosure_types=[], risk_sensitivity="낮음", intent_summary="", source="local"),
+            formatted_context="ctx",
+        )
+        fc, _ = engine.fact_check_article(
+            article_title="t", article_body="직원은 547명이다. 비중은 54.3%였다.", context_bundle=bundle, guidelines={}, actor_role="admin"
+        )
+        assert len(fc["claims"]) == 2 and len(fc["items"]) == 1 and fc["items"][0]["severity"] == "수치·사실 오류"
+        assert count_verdicts(fc["claims"])["불일치"] == 1
+
+    # 5) 리포트 HTML
+    html = build_factcheck_report_html(
+        title="t",
+        media="m",
+        url="",
+        published="2026-12-15",
+        article_body="직원은 547명이다. 비중은 54.3%였다.",
+        claims=[
+            {"item_label": "직원", "sentence": "직원은 547명이다.", "article_phrase": "547명", "verdict": "불일치", "article_value": "547명", "db_value": "543명", "source_rcept_nos": ["20261117000120"], "source_notes": "", "reasoning": ""}
+        ],
+        source_labels={"20261117000120": {"report_nm": "[기재정정]분기보고서 (2026.09)", "rcept_dt": "20261117", "dart_url": ""}},
+    )
+    assert "<del>547명</del>" in html and "rcpNo=20261117000120" in html and "11월17일" in html
+    print("FACTCHECK FEATURE TESTS PASSED!")
+
+
+if __name__ == "__main__":
+    main()

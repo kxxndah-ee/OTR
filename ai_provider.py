@@ -95,6 +95,15 @@ def _extract_usage_tokens(interaction: Any, fallback_input: str, fallback_output
                 out_tok = int(val)
                 break
 
+    # 출력 단가에는 사고(thinking)·도구 사용 토큰이 포함되므로 별도 집계된 토큰을 출력에 합산
+    if usage is not None and out_tok > 0:
+        extra = 0
+        for attr in ("total_thought_tokens", "thoughts_token_count", "thought_tokens", "total_tool_use_tokens", "tool_use_prompt_token_count"):
+            val = getattr(usage, attr, None)
+            if isinstance(val, (int, float)) and val > 0:
+                extra += int(val)
+        out_tok += extra
+
     if in_tok <= 0:
         in_tok = estimate_tokens(fallback_input)
     if out_tok <= 0:
@@ -247,6 +256,47 @@ class GeminiProvider(BaseAIProvider):
         )
         resp.parsed_json = _extract_json_safely(resp.text)
         return resp
+
+    def generate_text_with_file(
+        self,
+        *,
+        model: str,
+        system_instruction: str,
+        user_prompt: str,
+        file_bytes: bytes,
+        mime_type: str,
+    ) -> AIResponse:
+        """PDF·이미지 파일을 멀티모달로 직접 읽어 텍스트(전사 결과)를 생성합니다. (차트·표·슬라이드 이미지 판독용)"""
+        from google.genai import types
+
+        client = self._get_client()
+        try:
+            gc_resp = client.models.generate_content(
+                model=model,
+                contents=[
+                    types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
+                    user_prompt,
+                ],
+                config=types.GenerateContentConfig(system_instruction=system_instruction),
+            )
+        except Exception as exc:
+            translated = translate_provider_error(exc)
+            if translated is not None:
+                raise translated from exc
+            raise
+        text = (getattr(gc_resp, "text", None) or "").strip()
+        in_tok, out_tok = _extract_usage_tokens(
+            gc_resp,
+            fallback_input=f"{system_instruction}\n{user_prompt}",
+            fallback_output=text,
+        )
+        return AIResponse(
+            text=text,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            model_id=model,
+            provider=self.provider_name,
+        )
 
     def generate_json_with_image(
         self,

@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Iterable
 
 from config import MAX_INPUT_TOKEN_WARNING
 from cost_tracker import estimate_tokens
@@ -1641,35 +1641,61 @@ def deduplicate_notes_prefer_latest(
 
 
 _NUM_CLAIM_RE = re.compile(
-    r"(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(%p|%|퍼센트|명|억원|억|조원|조|백만원|만원)"
+    r"(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(%p|%|퍼센트|명|억원|억|조원|조|백만원|만원|배)"
 )
+_RATIO_WORD_RE = re.compile(r"(두|세|네|다섯)\s*배")
+_RATIO_WORD_VAL = {"두": 2.0, "세": 3.0, "네": 4.0, "다섯": 5.0}
+_GROW_UP = ("증가", "늘", "상승", "확대", "성장", "급증", "증액", "뛰", "커졌", "높아", "올랐", "올라", "불어")
+_GROW_DOWN = ("감소", "줄", "하락", "축소", "급감", "감액", "낮아", "떨어", "내렸", "내려")
 
 
-def extract_numeric_claims(article_text: str, max_claims: int = 24) -> list[dict[str, Any]]:
-    """기사에서 비율(%), 인원(명), 금액(억·조) 수치 주장을 문장 문맥과 함께 추출합니다."""
+def extract_numeric_claims(article_text: str, max_claims: int = 28) -> list[dict[str, Any]]:
+    """기사에서 비율(%), 인원(명), 금액(억·조), 배수(배) 수치 주장을 문장 문맥·증감 방향과 함께 추출합니다."""
     text = article_text or ""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?다])\s+|\n+", text) if s.strip()]
     claims: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     prev_sent = ""
+
+    def _direction(sent: str) -> str:
+        if any(w in sent for w in _GROW_UP):
+            return "up"
+        if any(w in sent for w in _GROW_DOWN):
+            return "down"
+        return ""
+
     for sent in sentences:
+        found: list[tuple[str, str, str]] = []  # (num, unit, raw)
         for m in _NUM_CLAIM_RE.finditer(sent):
             num = (m.group(1) or "") + (m.group(2) or "")
             unit = m.group(3) or ""
             if unit == "퍼센트":
                 unit = "%"
-            raw = f"{num}{unit}"
+            found.append((num, unit, f"{num}{unit}"))
+        for m in _RATIO_WORD_RE.finditer(sent):
+            val = _RATIO_WORD_VAL.get(m.group(1), 0.0)
+            if val:
+                found.append((f"{val:g}", "배", f"{m.group(1)} 배"))
+        for num, unit, raw in found:
             key = (num.replace(",", ""), unit)
             if key in seen:
                 continue
             seen.add(key)
-            # 직전 문장의 핵심어도 함께 문맥으로 사용 (예: '비주택 신규 수주 비중 ... 54.3%. 올해도 ... 51%')
             ctx_text = f"{prev_sent} {sent}"
             sent_kws = [
                 k for k in tokenize_korean_query(ctx_text)
                 if k not in _FACTCHECK_NOISE_WORDS and k not in _STOPWORDS and not re.fullmatch(r"[\d,.]+\S{0,3}", k)
             ]
-            claims.append({"raw": raw, "num": num, "unit": unit, "sentence": sent[:160], "kws": list(dict.fromkeys(sent_kws))[:18]})
+            claims.append(
+                {
+                    "raw": raw,
+                    "num": num,
+                    "unit": unit,
+                    "sentence": sent[:170],
+                    "kws": list(dict.fromkeys(sent_kws))[:18],
+                    "direction": _direction(sent),
+                }
+            )
             if len(claims) >= max_claims:
                 return claims
         prev_sent = sent
@@ -1691,13 +1717,15 @@ def _claim_patterns(claim: dict[str, Any]) -> list[tuple["re.Pattern[str]", bool
         if "." in num:
             pats.append((re.compile(rf"(?<![\d.,]){core}(?!\d)"), False))
         else:
-            # 정수 퍼센트는 '51.0%' 형태 및 표 안의 단위 없는 '51.0'/'51' 표기도 문맥 검증 후 허용
             pats.append((re.compile(rf"(?<![\d.,]){core}\.0+\s*[%％]"), True))
             pats.append((re.compile(rf"(?<![\d.,]){core}(?:\.\d+)?(?![\d])"), False))
     elif unit == "명":
         grp = _fmt_commas(int(float(num))) if float(num) >= 1000 else num
         pats.append((re.compile(rf"(?<![\d.,]){re.escape(grp)}\s*명"), True))
         pats.append((re.compile(rf"(?<![\d.,]){re.escape(grp)}(?![\d,]|\.\d)"), False))
+    elif unit == "배":
+        core = re.escape(num.rstrip("0").rstrip(".") if "." in num else num)
+        pats.append((re.compile(rf"(?<![\d.,]){core}(?:\.0+)?\s*배"), True))
     elif unit in ("억원", "억", "조원", "조", "백만원", "만원"):
         try:
             v = float(num)
@@ -1714,63 +1742,170 @@ def _claim_patterns(claim: dict[str, Any]) -> list[tuple["re.Pattern[str]", bool
     return pats
 
 
+_PLAIN_NUM_RE = re.compile(r"(?<![\d.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?")
+
+
+def _extract_series_numbers(window: str, limit: int = 16) -> list[float]:
+    nums: list[float] = []
+    for m in _PLAIN_NUM_RE.finditer(window):
+        raw = (m.group(1) or "").replace(",", "")
+        frac = m.group(2) or ""
+        try:
+            val = float(raw + frac)
+        except ValueError:
+            continue
+        if val <= 0:
+            continue
+        if not frac and "," not in (m.group(1) or "") and 1990 <= val <= 2100:
+            continue  # 연도 표기 제외
+        nums.append(val)
+        if len(nums) >= limit:
+            break
+    return nums
+
+
+def _derive_ratio_matches(
+    text: str,
+    claim: dict[str, Any],
+    kws: list[str],
+) -> list[tuple[int, str, str]]:
+    """
+    자료에 '2배'·'21% 증가' 같은 표현이 없어도 표·문장 속 이전/이후 수치(예: 2 -> 4, 1,000 -> 1,210)에서
+    증감률·배수를 직접 계산해 기사 주장과 일치하는지 추론합니다. [(키워드적중수, 발췌문, 계산식)] 반환.
+    """
+    unit = str(claim.get("unit", ""))
+    direction = str(claim.get("direction", ""))
+    try:
+        target = float(str(claim.get("num", "0")).replace(",", ""))
+    except ValueError:
+        return []
+    if unit not in ("%", "배") or target <= 0:
+        return []
+    if unit == "%" and not direction:
+        return []
+    eff = [k.lower() for k in kws if k]
+    if not eff:
+        return []
+    low = text.lower()
+    cands: list[tuple[int, int]] = []
+    win, step = 720, 280
+    for start in range(0, max(1, len(text) - 120), step):
+        w = low[start : start + win]
+        hit = sum(1 for k in eff if k in w)
+        if hit >= (2 if len(eff) >= 3 else 1):
+            cands.append((hit, start))
+    cands.sort(reverse=True)
+    out: list[tuple[int, str, str]] = []
+    for hit, start in cands[:14]:
+        window = text[start : start + win]
+        nums = _extract_series_numbers(window)
+        calc = ""
+        for i in range(len(nums)):
+            for j in range(len(nums)):
+                if i == j:
+                    continue
+                old, new = nums[i], nums[j]
+                if old <= 0 or new <= 0 or old == new:
+                    continue
+                if unit == "배":
+                    ratio = new / old
+                    if ratio > 1 and abs(ratio - target) <= max(0.05, target * 0.03):
+                        calc = f"{old:,.4g} -> {new:,.4g} = {ratio:.2f}배"
+                elif direction == "up" and new > old:
+                    g = (new - old) / old * 100.0
+                    if abs(g - target) <= max(0.6, target * 0.03):
+                        calc = f"{old:,.4g} -> {new:,.4g} = +{g:.1f}%"
+                elif direction == "down" and new < old:
+                    g = (old - new) / old * 100.0
+                    if abs(g - target) <= max(0.6, target * 0.03):
+                        calc = f"{old:,.4g} -> {new:,.4g} = -{g:.1f}%"
+                if calc:
+                    break
+            if calc:
+                break
+        if calc:
+            snippet = re.sub(r"\s+", " ", window).strip()[:300]
+            out.append((hit, snippet, calc))
+        if len(out) >= 2:
+            break
+    return out
+
+
 def find_numeric_evidence(
     claims: list[dict[str, Any]],
-    sources: list[dict[str, str]],
+    sources: Iterable[dict[str, str]],
     *,
     per_claim: int = 3,
     window_before: int = 170,
     window_after: int = 230,
 ) -> list[dict[str, Any]]:
     """
-    기사 수치 주장을 업로드 자료(IR·보도자료)와 공시 주석 전문에서 전수 검색해 실제 근거 문장을 반환합니다.
-    sources: [{label, text, kind}] 형태.
+    기사 수치 주장을 업로드 자료(IR·보도자료)와 공시 주석·원문 전문에서 전수 검색해 실제 근거 문장과
+    (직접 표기가 없을 때) 증감률·배수 계산 추론 근거를 반환합니다. sources는 지연 로딩(generator)도 허용합니다.
     """
-    results: list[dict[str, Any]] = []
+    prepared: list[dict[str, Any]] = []
     for claim in claims:
-        pats = _claim_patterns(claim)
-        kws = [k.lower() for k in claim.get("kws", [])]
-        found: list[tuple[float, str, str]] = []
-        if pats:
-            for src in sources:
-                text = src.get("text", "")
-                if not text:
-                    continue
-                low = text.lower()
-                best_here: list[tuple[float, int]] = []
-                for pat, strong in pats:
-                    for m in pat.finditer(text):
-                        a = max(0, m.start() - window_before)
-                        b = min(len(text), m.end() + window_after)
-                        win_low = low[a:b]
-                        ctx = sum(1 for k in kws if k in win_low)
-                        if not strong and ctx < 2:
-                            continue
-                        if strong and ctx < 1 and len(kws) >= 3:
-                            continue
-                        score = ctx * 2.0 + (3.0 if strong else 0.0)
-                        best_here.append((score, m.start()))
-                        if len(best_here) > 40:
-                            break
-                best_here.sort(reverse=True)
-                used: list[int] = []
-                for score, pos in best_here:
-                    if any(abs(pos - u) < 250 for u in used):
+        prepared.append(
+            {
+                "claim": claim,
+                "pats": _claim_patterns(claim),
+                "kws": [k.lower() for k in claim.get("kws", [])],
+                "found": [],
+                "derived": [],
+            }
+        )
+    searched = 0
+    for src in sources:
+        text = src.get("text", "") or ""
+        if not text:
+            continue
+        searched += 1
+        label = src.get("label", "")
+        low = text.lower()
+        for pc in prepared:
+            claim = pc["claim"]
+            kws = pc["kws"]
+            best_here: list[tuple[float, int]] = []
+            for pat, strong in pc["pats"]:
+                for m in pat.finditer(text):
+                    a0 = max(0, m.start() - window_before)
+                    b0 = min(len(text), m.end() + window_after)
+                    win_low = low[a0:b0]
+                    ctx = sum(1 for k in kws if k in win_low)
+                    if not strong and ctx < 2:
                         continue
-                    used.append(pos)
-                    a = max(0, pos - window_before)
-                    b = min(len(text), pos + window_after)
-                    snippet = re.sub(r"\s+", " ", text[a:b]).strip()
-                    found.append((score, src.get("label", ""), snippet))
-                    if len(used) >= 2:
+                    if strong and ctx < 1 and len(kws) >= 3:
+                        continue
+                    best_here.append((ctx * 2.0 + (3.0 if strong else 0.0), m.start()))
+                    if len(best_here) > 40:
                         break
-        found.sort(key=lambda t: t[0], reverse=True)
+            best_here.sort(reverse=True)
+            used: list[int] = []
+            for score, pos in best_here:
+                if any(abs(pos - u) < 250 for u in used):
+                    continue
+                used.append(pos)
+                a0 = max(0, pos - window_before)
+                b0 = min(len(text), pos + window_after)
+                snippet = re.sub(r"\s+", " ", text[a0:b0]).strip()
+                pc["found"].append((score, label, snippet))
+                if len(used) >= 2:
+                    break
+            # 직접 표기가 없는 증감률·배수 주장: 자료 속 이전/이후 수치로 계산 추론
+            if not best_here and len(pc["derived"]) < 3 and claim.get("unit") in ("%", "배"):
+                for hit, snippet, calc in _derive_ratio_matches(text, claim, kws):
+                    pc["derived"].append((hit, label, snippet, calc))
+    results: list[dict[str, Any]] = []
+    for pc in prepared:
+        found = sorted(pc["found"], key=lambda t: t[0], reverse=True)[:per_claim]
+        derived = sorted(pc["derived"], key=lambda t: t[0], reverse=True)[:2]
         results.append(
             {
-                "raw": claim["raw"],
-                "sentence": claim["sentence"],
-                "evidence": [{"source": lbl, "snippet": snip} for _, lbl, snip in found[:per_claim]],
-                "searched": len(sources),
+                "raw": pc["claim"]["raw"],
+                "sentence": pc["claim"]["sentence"],
+                "evidence": [{"source": lbl, "snippet": snip} for _, lbl, snip in found],
+                "derived": [{"source": lbl, "snippet": snip, "calc": calc} for _, lbl, snip, calc in derived],
+                "searched": searched,
             }
         )
     return results
@@ -1780,16 +1915,21 @@ def format_numeric_evidence_block(results: list[dict[str, Any]]) -> list[str]:
     if not results:
         return []
     lines: list[str] = [
-        "### [기사 수치 직접 대조 근거 (업로드 IR·보도자료 + 공시 주석·원문 전수 검색 결과)]",
-        "(아래 '근거 있음' 수치는 DB에서 동일 수치가 실제 확인된 것이므로 `DB 근거 미확인`으로 분류하지 말고, 문맥(기간·항목)이 기사와 일치하는지만 판단하세요.)",
+        "### [기사 수치 직접 대조 근거 (업로드 IR·보도자료 + 공시 주석·원문 전문 전수 검색 결과)]",
+        "(아래 '근거 있음' 수치는 DB에서 동일 수치가 실제 확인된 것이므로 `DB 근거 미확인`으로 분류하지 말고, 문맥(기간·항목)이 기사와 일치하는지만 판단하세요. "
+        "'계산 추론'은 자료에 해당 표현이 없어도 이전·이후 수치로 계산해 기사 주장과 일치함을 확인한 것입니다.)",
     ]
     for r in results:
         if r["evidence"]:
             lines.append(f"- 기사 수치 '{r['raw']}' (문장: {r['sentence']}) -> 근거 있음:")
             for ev in r["evidence"]:
                 lines.append(f"    · [{ev['source']}] ...{ev['snippet']}...")
+        elif r.get("derived"):
+            lines.append(f"- 기사 수치 '{r['raw']}' (문장: {r['sentence']}) -> 직접 표기는 없으나 계산 추론 가능:")
+            for dv in r["derived"]:
+                lines.append(f"    · [계산 추론: {dv['calc']}] [{dv['source']}] ...{dv['snippet']}...")
         else:
-            lines.append(f"- 기사 수치 '{r['raw']}' (문장: {r['sentence']}) -> 전수 검색 {r['searched']}건에서 동일 수치 확인 안 됨")
+            lines.append(f"- 기사 수치 '{r['raw']}' (문장: {r['sentence']}) -> 전수 검색 {r['searched']}건에서 동일 수치·계산 추론 근거 확인 안 됨")
     lines.append("")
     return lines
 
@@ -2225,38 +2365,79 @@ def build_selective_context(
                 }
             )
 
-    # 4-B) 팩트체크 모드: 기사 수치(%·명·억원)를 업로드 IR·보도자료·공시 주석 전문에서 전수 검색한 직접 근거
+    # 4-B) 팩트체크 모드: 기사 수치(%·명·억원·배)를 업로드 IR·보도자료·공시 주석·공시 원문 전문에서 전수 검색한 직접 근거
     numeric_evidence: list[dict[str, Any]] = []
     if fact_check_mode:
         try:
             claims = extract_numeric_claims(query)
             if claims:
-                scan_sources: list[dict[str, str]] = []
                 ref_docs_for_scan = locals().get("docs") or (
                     db.list_reference_docs(crypto, include_content=True) if include_refs else []
                 )
-                for rd in ref_docs_for_scan:
-                    rd_dt = extract_document_release_date(
-                        str(rd.get("title", "")), str(rd.get("filename", "")), str(rd.get("content", ""))
-                    ) or str(rd.get("uploaded_at", ""))[:10]
-                    scan_sources.append(
-                        {
+
+                def _gen_sources() -> Iterable[dict[str, str]]:
+                    for rd in ref_docs_for_scan:
+                        rd_dt = str(rd.get("doc_date") or "") or extract_document_release_date(
+                            str(rd.get("title", "")), str(rd.get("filename", "")), str(rd.get("content", ""))
+                        ) or str(rd.get("uploaded_at", ""))[:10]
+                        yield {
                             "label": f"{rd.get('doc_type', '')} | {rd.get('title', '')} ({rd_dt})",
                             "text": str(rd.get("content", "")),
-                            "kind": "ref",
                         }
-                    )
-                if include_disclosures:
+                    if not include_disclosures:
+                        return
                     for nn in db.get_notes_for_scan(stock_code):
                         ndt0 = str(nn.get("rcept_dt", ""))
-                        scan_sources.append(
-                            {
-                                "label": f"{nn.get('report_nm', '')} | {nn.get('section_title', '')} ({ndt0[:4]}-{ndt0[4:6]}-{ndt0[6:8]})",
-                                "text": str(nn.get("content", "")),
-                                "kind": "note",
+                        yield {
+                            "label": f"{nn.get('report_nm', '')} | {nn.get('section_title', '')} (접수번호 {nn.get('rcept_no', '')}, {ndt0[:4]}-{ndt0[4:6]}-{ndt0[6:8]})",
+                            "text": str(nn.get("content", "")),
+                        }
+                    # 공시 원문 전문(전체 공시 원문 보관 자료): 우선순위 대상 + 최근 2년 공시
+                    try:
+                        import dart_fulltext as _dft
+
+                        prio: list[dict[str, Any]] = []
+                        for c in contract_matches:
+                            prio.append({"rcept_no": c.get("rcept_no", ""), "report_nm": c.get("report_nm", ""), "rcept_dt": c.get("rcept_dt", "")})
+                        prio.extend(disclosures)
+                        prio.extend(db.get_latest_periodic_reports(stock_code, limit=4))
+                        since = (datetime.now(KST) - timedelta(days=730)).strftime("%Y%m%d")
+                        rest = db.list_disclosures_since(stock_code, since, limit=300)
+                        ordered_ft: list[dict[str, Any]] = []
+                        seen_ft: set[str] = set()
+                        for d0 in prio + rest:
+                            rno0 = str(d0.get("rcept_no", ""))
+                            if rno0 and rno0 not in seen_ft:
+                                seen_ft.add(rno0)
+                                ordered_ft.append(d0)
+                        live_budget = 4
+                        can_live = dart_client is not None and bool(getattr(dart_client, "api_key", ""))
+                        for d0 in ordered_ft[:260]:
+                            rno0 = str(d0.get("rcept_no", ""))
+                            if not _dft.has_fulltext(rno0):
+                                if can_live and live_budget > 0 and d0 in prio:
+                                    live_budget -= 1
+                                    try:
+                                        _dft.fetch_and_store(
+                                            dart_client, rno0, str(d0.get("report_nm", "")), str(d0.get("rcept_dt", "")), stock_code
+                                        )
+                                    except Exception:
+                                        pass
+                                if not _dft.has_fulltext(rno0):
+                                    continue
+                            loaded = _dft.load_fulltext(rno0)
+                            if loaded is None:
+                                continue
+                            meta0, body0 = loaded
+                            dt0 = str(meta0.get("rcept_dt", ""))
+                            yield {
+                                "label": f"{meta0.get('report_nm', '')} 원문 전문 (접수번호 {rno0}, {dt0[:4]}-{dt0[4:6]}-{dt0[6:8]})",
+                                "text": body0,
                             }
-                        )
-                numeric_evidence = find_numeric_evidence(claims, scan_sources)
+                    except Exception:
+                        return
+
+                numeric_evidence = find_numeric_evidence(claims, _gen_sources())
         except Exception:
             numeric_evidence = []
 

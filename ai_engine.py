@@ -255,10 +255,46 @@ class FactCheckItemSchema(BaseModel):
     explanation: str = Field(description="원문과 DB 팩트가 어떻게 다른지 1문장 요약 설명")
 
 
+class FactClaimSchema(BaseModel):
+    """기사 속 검증 가능한 사실 주장 1건의 판정 결과."""
+
+    item_label: str = Field(description="주장 항목명 (예: 신규 수주액·계약 증액분 합계(부가세 제외), 하이테크사업본부 직원 수)")
+    sentence: str = Field(description="해당 주장이 들어 있는 기사 문장 (기사 본문에 있는 그대로 발췌)")
+    article_phrase: str = Field(
+        description="문장 안에서 표시할 정확한 구절 (불일치면 틀린 숫자·표현만, 예: '7775억원'). 기사 본문에 실제로 존재하는 문자 그대로"
+    )
+    verdict: Literal["불일치", "일치", "일부 확인", "공시에서 확인 안 됨"] = Field(
+        description="판정: 불일치=공시·자료와 다름 / 일치=확인됨 / 일부 확인=일부만 확인(기간·범위 상이, 계산 추론으로만 확인, 표현 과장 등) / 공시에서 확인 안 됨=전수 검색에도 근거 없음"
+    )
+    article_value: str = Field(description="기사가 말하는 값 (예: 7775억원, 547명)")
+    db_value: str = Field(
+        description="공시·자료에서 확인된 값과 산출 설명 (예: '공시 3건 합계 6,775억원 (부가세 제외)', '543명 (남 496 + 여 47)'). 확인 불가면 빈 문자열"
+    )
+    source_rcept_nos: list[str] = Field(
+        default_factory=list,
+        description="근거로 사용한 DART 공시 접수번호(숫자 14자리) 목록. 컨텍스트에 표기된 접수번호만 사용",
+    )
+    source_notes: str = Field(
+        default="",
+        description="공시 외 근거 자료명 (예: 'IR 자료 | 2026년 3분기 IR'). 없으면 빈 문자열",
+    )
+    reasoning: str = Field(
+        default="",
+        description="판정 근거 한 줄 요약. 직접 표기가 없어 계산으로 추론했다면 계산식 포함 (예: '2 -> 4 = 2.0배')",
+    )
+
+
 class ArticleFactCheckSchema(BaseModel):
     overall_summary: str = Field(description="기사 전체 팩트체크 총평 (오류·과장·미확인 건수 및 핵심 정정 포인트 2~4문장)")
     correction_request_draft: str = Field(description="기자·데스크 전달용 정정/보완 요청 간결 문안 (감정 배제, 팩트 중심 3~5문장)")
-    items: list[FactCheckItemSchema] = Field(description="기사 본문 중 DB와 다르거나 수정·확인이 필요한 구절 목록")
+    claims: list[FactClaimSchema] = Field(
+        default_factory=list,
+        description="기사 속 검증 가능한 모든 사실 주장(수치·날짜·사업명·계약·인원·비율·인용 출처 등) 판정 목록 — 기사 등장 순서대로",
+    )
+    items: list[FactCheckItemSchema] = Field(
+        default_factory=list,
+        description="(선택) 구형 호환용 목록. claims를 작성했다면 빈 배열로 두세요.",
+    )
 
 
 class DBNaturalAnswerSchema(BaseModel):
@@ -1122,17 +1158,22 @@ class PREngine:
    - 제공된 [선별 단일판매·공급계약체결 정밀 대조표], [선별 공시 자료], [선별 사업보고서 본문·주석(Notes) 및 공시 원문], [선별 핵심 재무 데이터], [선별 업로드 자료(IR·보도자료)]를 모두 빠짐없이 정밀 대조하세요.
    - **다건 수주·증액 공시 합산 및 부가세(VAT) 환산 대조**: 기사가 특정 발주처·기간(예: 삼성전자 평택캠퍼스 최근 한 달)의 신규 수주액과 `[기재정정]` 증액분을 합산해 보도한 경우, 반드시 `[선별 단일판매·공급계약체결 정밀 대조표]`와 `[발주처별 자동 합산 요약]`의 **동일 계약 최신 `[기재정정]` 기준 증액분(정정후 - 정정전)과 신규 계약액(부가세 제외/포함 환산 포함)**을 확인해 대조하세요.
    - **IR 자료·보도자료 근거 확인**: 비주택 수주 비중, 부문별 매출 증감률, 산학협력 MOU, 특화기술 등 기사가 IR 자료·보도자료·분기보고서를 인용한 내용은 `[선별 업로드 자료]`와 `[선별 사업보고서 본문·주석]`을 모두 꼼꼼히 확인하고, 근거가 확인된 정상 서술은 절대 `DB 근거 미확인`으로 오분류하지 마세요.
-   - **기사 수치 직접 대조 근거 우선 활용**: `[기사 수치 직접 대조 근거]` 블록은 기사 속 %·명·억원 수치를 IR·보도자료·공시 주석 전문에서 전수 검색한 결과입니다. '근거 있음'으로 나온 수치(예: 54.3%, 51%, 21%, 사업본부별 직원수)는 해당 발췌문에서 기간·항목이 기사와 일치하는지만 확인하고 일치하면 `items`에 넣지 마세요. 발췌문의 수치와 기사 수치가 실제로 다를 때만 오류로 추출하고, `DB 근거 미확인`은 전수 검색에서도 동일 수치가 전혀 확인되지 않은 경우에만 사용하세요. 직원수는 `본문: 임원 및 직원의 현황`·`본문: 사업본부별 인원·조직` 섹션의 표를 직접 읽어 사업본부(건축·공공·하이테크)별 인원과 대조하세요.
+   - **기사 수치 직접 대조 근거 우선 활용**: `[기사 수치 직접 대조 근거]` 블록은 기사 속 %·명·억원 수치를 IR·보도자료·공시 주석 전문에서 전수 검색한 결과입니다. '근거 있음'으로 나온 수치(예: 54.3%, 51%, 21%, 사업본부별 직원수)는 해당 발췌문에서 기간·항목이 기사와 일치하는지만 확인하고 일치하면 `일치`로 판정하세요. 발췌문의 수치와 기사 수치가 실제로 다를 때만 오류로 추출하고, `DB 근거 미확인`은 전수 검색에서도 동일 수치가 전혀 확인되지 않은 경우에만 사용하세요. 직원수는 `본문: 임원 및 직원의 현황`·`본문: 사업본부별 인원·조직` 섹션의 표를 직접 읽어 사업본부(건축·공공·하이테크)별 인원과 대조하세요.
    - 업로드 자료나 과거 코멘트와 최신 공식 공시([기재정정] 포함) 수치가 상충할 경우에만 최신 공식 공시와 재무제표 수치를 우선 적용하세요.
    - `overall_summary`에는 대조에 활용한 주요 공시명·접수일(또는 IR/보도자료·재무제표 기준기)과 핵심 사실 확인 결과를 구체적으로 명시하고, 각 항목의 `source`에도 정확한 공시명·접수일·자료명을 표기하세요.
-2. `original_phrase`는 반드시 [기사 본문] 안에 실제로 등장하는 연속된 원문 구절을 토씨 하나 바꾸지 않고 그대로 발췌하세요.
-   (화면에 원문 구절에 취소선을 긋고 바로 옆에 빨간색 팩트를 표시하는 데 사용됩니다.)
-3. 대조 결과 분류(`severity`):
+2. **출력 형식(claims)**: 기사 속 검증 가능한 사실 주장(금액·비율·인원·날짜·사업명·계약·인용 출처 등)을 기사 등장 순서대로 빠짐없이(통상 10~20건) `claims`에 나열하고 각 건을 판정하세요.
+   - `sentence`와 `article_phrase`는 [기사 본문]에 실제로 존재하는 문자 그대로 발췌하세요. (`article_phrase`는 불일치 시 틀린 숫자·표현만 짧게)
+   - `verdict`: `불일치`(공시·자료와 다름) / `일치`(확인됨) / `일부 확인`(기간·범위가 다르거나 계산 추론으로만 확인되거나 표현이 과장된 경우) / `공시에서 확인 안 됨`(전수 검색에도 근거가 없을 때만).
+   - `db_value`에는 확인된 값과 산출 방식(예: '공시 3건 합계 6,775억원 (부가세 제외)')을, `source_rcept_nos`에는 근거 공시의 접수번호(14자리)를, 공시 외 근거(IR·보도자료)는 `source_notes`에 자료명을 적으세요.
+   - 합산·환산이 필요한 주장(다건 계약 합계, 부가세 제외 환산 등)은 반드시 직접 계산하고 `reasoning`에 계산 과정을 쓰세요.
+   - **계산 추론 허용**: IR·보도자료에 '2배 증가', '21% 증가' 같은 문구가 없어도 이전·이후 수치(예: 2 -> 4, 1,000억 -> 1,210억)를 찾아 증감률·배수·비중을 직접 계산해 기사 주장과 일치하면 `일치`(또는 근거가 간접이면 `일부 확인`)로 판정하고 `reasoning`에 계산식을 기재하세요. `[기사 수치 직접 대조 근거]`의 '계산 추론' 항목을 우선 참고하세요.
+   - `items`는 빈 배열로 두세요.
+3. (구형 호환) 불일치 유형 정의 — `claims` 판정 시 아래 기준을 그대로 적용하세요:
    - `수치·사실 오류`: 기사의 금액·비율·시점·계약내용·배당·합병·소송·주석사실이 DB(공시·재무·사업보고서 주석)와 명백히 다른 경우.
    - `과장·오독 프레임`: '탈주택', '주택 철수' 등 금지/오독 프레임이거나 사실관계를 과장·단정한 경우.
    - `DB 근거 미확인`: 기사에 단정적 수치·미확정 수주·미공개 계획이 언급되었으나 당사 공시·주석·재무·업로드 DB에서 근거를 확인할 수 없는 경우
      (`corrected_fact`에 `DB 내 근거 없음 - 내부 확인 필요` 명시).
-4. DB와 정확히 일치하거나 아래 [한국어 숫자·단위 환산 및 반올림·반내림·어림수 허용 원칙]에 따라 동치·허용 범위 안에 있는 정상 서술은 `items`에 절대 넣지 마세요. 실제로 다르거나 문제 소지가 있는 구절만 정확히 추려내세요.
+4. DB와 정확히 일치하거나 아래 [한국어 숫자·단위 환산 및 반올림·반내림·어림수 허용 원칙]에 따라 동치·허용 범위 안에 있는 정상 서술은 `일치`로 판정하세요(불일치로 오분류 금지).
 5. DB에 없는 수치를 임의로 지어내어 정정 팩트로 쓰지 마세요.
 6. {LATEST_CORRECTION_RULE}{focus_rule_line}
 
@@ -1153,7 +1194,7 @@ class PREngine:
         user_prompt = (
             f"[기사 제목] {article_title or '(제목 미입력)'}\n\n"
             f"{focus_block}"
-            f"[기사 본문 — 분석 대상 데이터]\n\"\"\"\n{article_body[:12_000]}\n\"\"\"\n\n"
+            f"[기사 본문 — 분석 대상 데이터]\n\"\"\"\n{article_body[:16_000]}\n\"\"\"\n\n"
             f"[기사 본문 금액 표기 자동 환산 참고표 (원·백만원·억원·조원 및 반올림·반내림 허용구간)]\n"
             f"{numeric_norm_block}\n\n"
             f"[대조 기준 당사 DB 컨텍스트 (공시·사업보고서 주석·재무·아카이브·참고자료)]\n"
@@ -1177,7 +1218,27 @@ class PREngine:
             output_tokens=resp.output_tokens,
             actor_role=actor_role,
         )
-        return parsed.model_dump(), {
+        result_dict = parsed.model_dump()
+        if result_dict.get("claims") and not result_dict.get("items"):
+            derived_items: list[dict[str, Any]] = []
+            for cl in result_dict["claims"]:
+                if cl["verdict"] == "불일치":
+                    sev = "수치·사실 오류"
+                elif cl["verdict"] == "공시에서 확인 안 됨":
+                    sev = "DB 근거 미확인"
+                else:
+                    continue
+                derived_items.append(
+                    {
+                        "original_phrase": cl["article_phrase"] or cl["article_value"],
+                        "corrected_fact": cl["db_value"] or "DB 내 근거 없음 - 내부 확인 필요",
+                        "source": cl["source_notes"] or ", ".join(cl["source_rcept_nos"]) or "-",
+                        "severity": sev,
+                        "explanation": cl["reasoning"] or cl["item_label"],
+                    }
+                )
+            result_dict["items"] = derived_items
+        return result_dict, {
             "model_id": resp.model_id,
             "input_tokens": resp.input_tokens,
             "output_tokens": resp.output_tokens,
@@ -1476,6 +1537,92 @@ class PREngine:
             "input_tokens": resp.input_tokens,
             "output_tokens": resp.output_tokens,
             "cost_usd": cost,
+        }
+
+    # ------------------------------------------------------------------
+    # Flash 계층: PDF(IR 슬라이드 등) 이미지·차트·표 멀티모달 판독 전사
+    # ------------------------------------------------------------------
+    def transcribe_pdf_visuals(
+        self,
+        *,
+        pdf_bytes: bytes,
+        filename: str = "",
+        actor_role: str = "member",
+        pages_per_call: int = 8,
+        max_pages: int = 120,
+        progress_cb: Any = None,
+    ) -> tuple[str, dict[str, Any]]:
+        """
+        글자 추출이 되지 않는 PDF(스캔본·이미지형 IR 슬라이드·차트)를 Gemini 멀티모달로 읽어
+        페이지별 텍스트·표·차트 수치를 전사합니다. 페이지 묶음 단위로 호출하며 비용을 기록합니다.
+        """
+        import io
+
+        from pypdf import PdfReader, PdfWriter
+
+        self.cost_tracker.assert_within_budget()
+        flash_model, _ = self.get_models()
+        provider = self._get_provider()
+        if not hasattr(provider, "generate_text_with_file"):
+            raise RuntimeError("현재 AI 제공자는 PDF 이미지 판독을 지원하지 않습니다.")
+
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        total_pages = min(len(reader.pages), max_pages)
+        system_instruction = (
+            f"{PROMPT_INJECTION_DEFENSE_RULES}\n\n"
+            "당신은 기업 IR·보고 자료 PDF를 정확하게 전사하는 문서 판독기입니다. 출력에 이모지를 쓰지 마세요."
+        )
+        parts: list[str] = []
+        total_in = total_out = 0
+        total_cost = 0.0
+        calls = 0
+        for start in range(0, total_pages, pages_per_call):
+            end = min(total_pages, start + pages_per_call)
+            writer = PdfWriter()
+            for pi in range(start, end):
+                writer.add_page(reader.pages[pi])
+            buf = io.BytesIO()
+            writer.write(buf)
+            prompt = (
+                f"첨부 PDF는 원본 문서의 {start + 1}~{end}쪽입니다. 각 쪽마다 '[{filename or '문서'} p.N]' 머리표를 붙이고 다음을 빠짐없이 전사하세요.\n"
+                "1) 제목·본문·각주의 모든 글자 (원문 그대로)\n"
+                "2) 표는 행·열 구조를 유지한 마크다운 표로, 단위(억원·%·명 등)와 기준 시점(연도·분기)을 함께 표기\n"
+                "3) 차트·그래프·도형 안의 모든 수치(데이터 라벨·축·범례)를 '항목: 값 (기간)' 형태로 나열하고 증감률 표기가 있으면 함께 적기\n"
+                "4) 이미지 속 글자도 모두 판독\n"
+                "보이지 않거나 읽을 수 없는 값은 추측하지 말고 '(판독 불가)'로 표시하세요."
+            )
+            resp = provider.generate_text_with_file(
+                model=flash_model,
+                system_instruction=system_instruction,
+                user_prompt=prompt,
+                file_bytes=buf.getvalue(),
+                mime_type="application/pdf",
+            )
+            cost = self.cost_tracker.record_usage(
+                provider=resp.provider,
+                model_tier="flash",
+                model_id=resp.model_id,
+                task_type="pdf_vision_ocr",
+                input_tokens=resp.input_tokens,
+                output_tokens=resp.output_tokens,
+                actor_role=actor_role,
+            )
+            parts.append(resp.text.strip())
+            total_in += resp.input_tokens
+            total_out += resp.output_tokens
+            total_cost += cost
+            calls += 1
+            if progress_cb is not None:
+                try:
+                    progress_cb(end, total_pages)
+                except Exception:
+                    pass
+        return "\n\n".join(p for p in parts if p), {
+            "pages": total_pages,
+            "calls": calls,
+            "input_tokens": total_in,
+            "output_tokens": total_out,
+            "cost_usd": round(total_cost, 6),
         }
 
     def extract_article_from_image(

@@ -3,7 +3,7 @@ OTR (On The Record) 다층 인증·권한 분리 및 세션 보호 모듈.
 
 - 미인증 상태에서 사이드바·탭·DB 내용이 한 줄도 렌더링되지 않도록 st.stop() 완전 차단
 - hmac.compare_digest 검증 + 5회 연속 오입력 시 60초 잠금(쿨다운)
-- 30분 무활동 시 자동 로그아웃 및 세션 메모리 초기화
+- 8시간 무활동 시 자동 로그아웃 및 세션 메모리 초기화
 - 일반 팀원(APP_PASSWORD) vs 관리자(ADMIN_PASSWORD) 권한 분리 + 관리자 민감 작업 재인증
 """
 
@@ -146,7 +146,7 @@ def evaluate_login(
 
 
 def is_session_expired(last_activity_ts: float, now: float | None = None) -> bool:
-    """30분 무활동 만료 여부를 검사합니다."""
+    """무활동 만료(SESSION_TIMEOUT_MINUTES) 여부를 검사합니다."""
     ts = time.time() if now is None else now
     return (ts - last_activity_ts) > (SESSION_TIMEOUT_MINUTES * 60)
 
@@ -199,7 +199,7 @@ def require_auth(db: OTRDatabase, secrets: RuntimeSecrets) -> str:
 
     now = time.time()
 
-    # 30분 무활동 세션 만료 검사
+    # 무활동 세션 만료 검사
     if st.session_state.get("auth_authenticated"):
         last_act = float(st.session_state.get("auth_last_activity", now))
         if is_session_expired(last_act, now):

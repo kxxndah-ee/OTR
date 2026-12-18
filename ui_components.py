@@ -401,7 +401,7 @@ def render_budget_gauge(status: BudgetStatus, compact: bool = True) -> None:
     pct = min(100.0, max(0.0, status.usage_pct))
     if status.is_hard_capped:
         color = "#DC2626"
-        state_text = "[잠금] $9.50 하드캡 도달"
+        state_text = "[잠금] 월 하드캡 도달"
     elif status.used_usd >= 7.5:
         color = "#D97706"
         state_text = "[주의] 예산 주의 구간"

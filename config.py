@@ -45,13 +45,13 @@ DEFAULT_PRICING: dict[str, dict[str, float]] = {
 }
 
 # 예산 및 보안 정책 상수
-MONTHLY_BUDGET_USD = 10.00
-HARD_CAP_USD = 9.50
+MONTHLY_BUDGET_USD = 16.00  # 구글 크레딧(GCP 프로그램 혜택 + 선불 충전분) 기준 월 예산 기본값 (관리자 화면에서 변경 가능)
+HARD_CAP_USD = 15.20  # 월 예산의 95% 자동 차단 기본값
 MAX_INPUT_TOKEN_WARNING = 30_000
 MAX_PAGE_SIZE = 30
 MAX_LOGIN_ATTEMPTS = 5
 LOGIN_LOCKOUT_SECONDS = 60
-SESSION_TIMEOUT_MINUTES = 30
+SESSION_TIMEOUT_MINUTES = 480
 
 # 분류 선택지 (코멘트·아카이브 공통 동기화)
 TONE_OPTIONS = ["부정", "중립", "긍정"]

@@ -1,9 +1,9 @@
 """
-OTR (On The Record) 토큰 비용 추적 및 월 $9.50 하드캡 차단 모듈.
+OTR (On The Record) 토큰 비용 추적 및 월 월 하드캡 하드캡 차단 모듈.
 
 - 매 API 호출의 실제 입력·출력 토큰을 모델(Flash/Pro)별로 기록
 - 월 $10.00 크레딧 한도 대비 사용률 실시간 계산
-- 월 누적 추정 사용액이 $9.50에 도달하면 API 호출을 자동 차단(하드캡)
+- 월 누적 추정 사용액이 월 하드캡에 도달하면 API 호출을 자동 차단(하드캡)
 - 관리자 비밀번호 재인증 후에만 한시적 잠금 해제 허용
 """
 
@@ -18,7 +18,7 @@ from database import KST, OTRDatabase, current_month_key, now_kst_str
 
 
 class BudgetHardCapError(RuntimeError):
-    """월 누적 추정 비용이 $9.50 하드캡에 도달했을 때 발생하는 예외."""
+    """월 누적 추정 비용이 월 하드캡 하드캡에 도달했을 때 발생하는 예외."""
 
 
 @dataclass
@@ -56,7 +56,7 @@ def estimate_tokens(text: str) -> int:
 
 
 class CostTracker:
-    """모델별 단가 적용, 월간 예산 추적 및 $9.50 하드캡 관리자."""
+    """모델별 단가 적용, 월간 예산 추적 및 월 하드캡 하드캡 관리자."""
 
     def __init__(self, db: OTRDatabase):
         self.db = db
@@ -110,22 +110,51 @@ class CostTracker:
         last_cal = self.db.get_setting("credit_last_calibrated_at", "")
         return round(offset, 6), last_cal
 
+    def get_budget_limits(self) -> tuple[float, float]:
+        """관리자 설정(app_settings)의 월 예산·하드캡(USD)을 우선 적용하고, 없으면 config 기본값을 사용합니다."""
+        try:
+            budget = float(self.db.get_setting("budget_monthly_usd", "") or MONTHLY_BUDGET_USD)
+        except ValueError:
+            budget = float(MONTHLY_BUDGET_USD)
+        try:
+            cap = float(self.db.get_setting("budget_hardcap_usd", "") or HARD_CAP_USD)
+        except ValueError:
+            cap = float(HARD_CAP_USD)
+        budget = max(1.0, budget)
+        cap = max(0.5, min(cap, budget))
+        return budget, cap
+
+    def set_budget_limits(self, monthly_usd: float, hardcap_usd: float | None = None, *, actor_role: str = "admin") -> tuple[float, float]:
+        """월 예산(USD)과 하드캡(기본: 예산의 95%)을 저장합니다."""
+        budget = max(1.0, float(monthly_usd))
+        cap = round(budget * 0.95, 2) if hardcap_usd is None else max(0.5, min(float(hardcap_usd), budget))
+        self.db.set_setting("budget_monthly_usd", f"{budget:.2f}")
+        self.db.set_setting("budget_hardcap_usd", f"{cap:.2f}")
+        self.db.log_audit(
+            event_type="BUDGET_LIMITS_UPDATED",
+            actor_role=actor_role,
+            success=True,
+            detail=f"월 API 예산 ${budget:.2f} / 하드캡 ${cap:.2f}로 변경",
+        )
+        return budget, cap
+
     def get_budget_status(self, month_key: str | None = None) -> BudgetStatus:
         mk = month_key or current_month_key()
+        budget_limit, hard_cap_limit = self.get_budget_limits()
         summary = self.db.get_monthly_usage_summary(mk)
         tracked_used = float(summary["total_cost_usd"])
         ext_offset, last_cal = self.get_external_offset_usd(mk)
         used = round(max(0.0, tracked_used + ext_offset), 6)
         override_active, override_until = self.is_override_active(mk)
-        hard_capped = (used >= HARD_CAP_USD) and (not override_active)
-        remaining = max(0.0, MONTHLY_BUDGET_USD - used)
-        pct = min(100.0, (used / MONTHLY_BUDGET_USD) * 100.0) if MONTHLY_BUDGET_USD > 0 else 100.0
+        hard_capped = (used >= hard_cap_limit) and (not override_active)
+        remaining = max(0.0, budget_limit - used)
+        pct = min(100.0, (used / budget_limit) * 100.0) if budget_limit > 0 else 100.0
 
         return BudgetStatus(
             month_key=mk,
             used_usd=used,
-            budget_usd=MONTHLY_BUDGET_USD,
-            hard_cap_usd=HARD_CAP_USD,
+            budget_usd=budget_limit,
+            hard_cap_usd=hard_cap_limit,
             remaining_usd=remaining,
             usage_pct=pct,
             is_hard_capped=hard_capped,
@@ -149,13 +178,14 @@ class CostTracker:
     ) -> dict[str, float]:
         """
         Google AI Studio에서 확인한 실제 월 무료 크레딧 잔액(USD)에 맞춰
-        OTR의 당월 사용량·잔액·$9.50 하드캡 기준을 동기화(보정)합니다.
+        OTR의 당월 사용량·잔액·월 하드캡 하드캡 기준을 동기화(보정)합니다.
         """
         mk = current_month_key()
-        clamped_rem = max(0.0, min(MONTHLY_BUDGET_USD, float(actual_remaining_usd)))
+        budget_limit, _ = self.get_budget_limits()
+        clamped_rem = max(0.0, min(budget_limit, float(actual_remaining_usd)))
         summary = self.db.get_monthly_usage_summary(mk)
         tracked_used = float(summary["total_cost_usd"])
-        target_used = round(max(0.0, MONTHLY_BUDGET_USD - clamped_rem), 6)
+        target_used = round(max(0.0, budget_limit - clamped_rem), 6)
         offset = round(target_used - tracked_used, 6)
         cal_time = now_kst_str()
 
@@ -195,7 +225,7 @@ class CostTracker:
         return self.get_budget_status().is_hard_capped
 
     def assert_within_budget(self) -> BudgetStatus:
-        """월 누적액이 $9.50 이상이고 관리자 한시 해제가 없으면 즉시 호출을 차단합니다."""
+        """월 누적액이 월 하드캡 이상이고 관리자 한시 해제가 없으면 즉시 호출을 차단합니다."""
         status = self.get_budget_status()
         if status.is_hard_capped:
             raise BudgetHardCapError(
@@ -240,7 +270,7 @@ class CostTracker:
             event_type="HARDCAP_OVERRIDE_ENABLED",
             actor_role=actor_role,
             success=True,
-            detail=f"{mk} 월 $9.50 하드캡 한시 해제 ({until_str} KST까지)",
+            detail=f"{mk} 월 월 하드캡 하드캡 한시 해제 ({until_str} KST까지)",
         )
         return until_str
 
@@ -251,5 +281,5 @@ class CostTracker:
             event_type="HARDCAP_OVERRIDE_REVOKED",
             actor_role=actor_role,
             success=True,
-            detail="월 $9.50 하드캡 잠금 재활성화",
+            detail="월 월 하드캡 하드캡 잠금 재활성화",
         )

@@ -203,7 +203,9 @@ class OTRDatabase:
                     char_count INTEGER NOT NULL DEFAULT 0,
                     uploaded_at TEXT NOT NULL,
                     uploaded_by TEXT NOT NULL DEFAULT 'member',
-                    media_outlet TEXT NOT NULL DEFAULT ''
+                    media_outlet TEXT NOT NULL DEFAULT '',
+                    doc_date TEXT NOT NULL DEFAULT '',
+                    reporter TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE TABLE IF NOT EXISTS api_usage_logs (
@@ -271,6 +273,10 @@ class OTRDatabase:
             }
             if "media_outlet" not in ref_cols:
                 conn.execute("ALTER TABLE reference_docs ADD COLUMN media_outlet TEXT NOT NULL DEFAULT ''")
+            if "doc_date" not in ref_cols:
+                conn.execute("ALTER TABLE reference_docs ADD COLUMN doc_date TEXT NOT NULL DEFAULT ''")
+            if "reporter" not in ref_cols:
+                conn.execute("ALTER TABLE reference_docs ADD COLUMN reporter TEXT NOT NULL DEFAULT ''")
             memo_cols = {
                 str(r["name"])
                 for r in conn.execute("PRAGMA table_info(memos)").fetchall()
@@ -896,6 +902,48 @@ class OTRDatabase:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def get_latest_periodic_reports(self, stock_code: str, limit: int = 3) -> list[dict[str, Any]]:
+        """최신 정기보고서(분기·반기·사업보고서)를 접수일 최신순으로 조회합니다. 동일 결산기 기재정정은 최신 1건만 유지합니다."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT rcept_no, report_nm, rcept_dt
+                FROM disclosures
+                WHERE stock_code = ?
+                  AND (report_nm LIKE '%분기보고서%' OR report_nm LIKE '%반기보고서%' OR report_nm LIKE '%사업보고서%')
+                ORDER BY rcept_dt DESC, rcept_no DESC
+                LIMIT 20
+                """,
+                (stock_code,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for r in rows:
+            nm = str(r["report_nm"] or "")
+            key = re.sub(r"\[[^\]]*(?:정정|첨부)[^\]]*\]", "", nm)
+            key = re.sub(r"\s+", "", key)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(dict(r))
+            if len(out) >= max(1, int(limit)):
+                break
+        return out
+
+    def get_notes_for_scan(self, stock_code: str) -> list[dict[str, Any]]:
+        """수치 직접 대조(전수 검색)용 공시 주석·원문 전체를 조회합니다."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT rcept_no, report_nm, rcept_dt, section_title, content
+                FROM disclosure_notes
+                WHERE stock_code = ?
+                ORDER BY rcept_dt DESC, id ASC
+                """,
+                (stock_code,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def get_all_contract_notes(self, stock_code: str) -> list[dict[str, Any]]:
         """단일판매·공급계약체결 및 해지 공시 원문 전체를 최신순으로 조회합니다 (팩트체크 계약 합산·대조 전용)."""
         with self._connect() as conn:
@@ -1379,14 +1427,16 @@ class OTRDatabase:
         content: str,
         uploaded_by: str = "member",
         media_outlet: str = "",
+        doc_date: str = "",
+        reporter: str = "",
     ) -> int:
         now = now_kst_str()
         with self._connect() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO reference_docs (
-                    title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet, doc_date, reporter
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     title.strip(),
@@ -1397,6 +1447,8 @@ class OTRDatabase:
                     now,
                     uploaded_by,
                     str(media_outlet or "").strip(),
+                    str(doc_date or "").strip()[:10],
+                    str(reporter or "").strip(),
                 ),
             )
             return int(cur.lastrowid)
@@ -1411,7 +1463,7 @@ class OTRDatabase:
             if limit is not None and int(limit) > 0:
                 rows = conn.execute(
                     """
-                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet
+                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet, doc_date, reporter
                     FROM reference_docs
                     ORDER BY uploaded_at DESC, id DESC
                     LIMIT ?
@@ -1421,7 +1473,7 @@ class OTRDatabase:
             else:
                 rows = conn.execute(
                     """
-                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet
+                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet, doc_date, reporter
                     FROM reference_docs
                     ORDER BY uploaded_at DESC, id DESC
                     """
@@ -1437,6 +1489,8 @@ class OTRDatabase:
                 "uploaded_at": str(r["uploaded_at"]),
                 "uploaded_by": str(r["uploaded_by"]),
                 "media_outlet": str(r["media_outlet"] or ""),
+                "doc_date": str(r["doc_date"] or ""),
+                "reporter": str(r["reporter"] or ""),
             }
             if include_content:
                 item["content"] = crypto.decrypt_str(r["content_enc"])
@@ -1465,8 +1519,10 @@ class OTRDatabase:
         filename: Optional[str] = None,
         content: Optional[str] = None,
         media_outlet: Optional[str] = None,
+        doc_date: Optional[str] = None,
+        reporter: Optional[str] = None,
     ) -> bool:
-        """업로드된 참고자료의 제목·분류(유형)·매체·파일명·본문 내용을 수정합니다."""
+        """업로드된 참고자료의 제목·분류(유형)·날짜·매체·기자·파일명·본문 내용을 수정합니다."""
         clean_title = str(title or "").strip()
         clean_type = str(doc_type or "").strip()
         if not clean_title or not clean_type:
@@ -1479,6 +1535,12 @@ class OTRDatabase:
         if media_outlet is not None:
             sets.append("media_outlet = ?")
             params.append(str(media_outlet).strip())
+        if doc_date is not None:
+            sets.append("doc_date = ?")
+            params.append(str(doc_date).strip()[:10])
+        if reporter is not None:
+            sets.append("reporter = ?")
+            params.append(str(reporter).strip())
         if content is not None:
             sets.append("content_enc = ?")
             sets.append("char_count = ?")
@@ -2072,6 +2134,8 @@ class OTRDatabase:
                     "uploaded_at": str(r["uploaded_at"]),
                     "uploaded_by": str(r["uploaded_by"]),
                     "media_outlet": str(r["media_outlet"] or ""),
+                    "doc_date": str(r["doc_date"] or "") if "doc_date" in r.keys() else "",
+                    "reporter": str(r["reporter"] or "") if "reporter" in r.keys() else "",
                 }
                 for r in doc_rows
             ],
@@ -2166,8 +2230,8 @@ class OTRDatabase:
                 conn.execute(
                     """
                     INSERT INTO reference_docs (
-                        title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet, doc_date, reporter
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(doc.get("title", "참고자료")),
@@ -2178,6 +2242,8 @@ class OTRDatabase:
                         str(doc.get("uploaded_at", now_kst_str())),
                         str(doc.get("uploaded_by", "restore")),
                         str(doc.get("media_outlet", "")),
+                        str(doc.get("doc_date", "")),
+                        str(doc.get("reporter", "")),
                     ),
                 )
                 counts["reference_docs"] += 1

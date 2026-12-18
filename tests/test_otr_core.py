@@ -235,8 +235,9 @@ def run_all_tests() -> None:
         dec_admin = evaluate_login(secrets.admin_password, secrets, throttle, db=db, now=t0 + 67)
         assert dec_admin.authenticated and dec_admin.role == "admin"
 
-        assert is_session_expired(t0, now=t0 + 29 * 60) is False
-        assert is_session_expired(t0, now=t0 + 31 * 60) is True
+        from config import SESSION_TIMEOUT_MINUTES as _TO
+        assert is_session_expired(t0, now=t0 + (_TO - 1) * 60) is False
+        assert is_session_expired(t0, now=t0 + (_TO + 1) * 60) is True
 
         # 3. DB 저장 암호화 검증 (SQLite 원시 파일에서 평문 미노출 확인)
         secret_q = "단독 취재: PF 우발채무 및 주택사업 축소 여부 질의"
@@ -366,8 +367,8 @@ def run_all_tests() -> None:
             model_tier="pro",
             model_id="gemini-4-hydrogen",
             task_type="budget_test",
-            input_tokens=4_000_000,
-            output_tokens=1_000_000,
+            input_tokens=8_000_000,
+            output_tokens=2_000_000,
             actor_role="member",
         )
         assert tracker.is_hard_capped() is True

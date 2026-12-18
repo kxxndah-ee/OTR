@@ -178,6 +178,7 @@ class RetrievedContextBundle:
     disclosures: list[dict[str, Any]] = field(default_factory=list)
     disclosure_notes: list[dict[str, Any]] = field(default_factory=list)
     contract_matches: list[dict[str, Any]] = field(default_factory=list)
+    numeric_evidence: list[dict[str, Any]] = field(default_factory=list)
     financials: list[dict[str, Any]] = field(default_factory=list)
     archive_snippets: list[dict[str, Any]] = field(default_factory=list)
     reference_snippets: list[dict[str, Any]] = field(default_factory=list)
@@ -1639,6 +1640,160 @@ def deduplicate_notes_prefer_latest(
     return [n for _, n in kept_pairs[:limit]]
 
 
+_NUM_CLAIM_RE = re.compile(
+    r"(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(%p|%|퍼센트|명|억원|억|조원|조|백만원|만원)"
+)
+
+
+def extract_numeric_claims(article_text: str, max_claims: int = 24) -> list[dict[str, Any]]:
+    """기사에서 비율(%), 인원(명), 금액(억·조) 수치 주장을 문장 문맥과 함께 추출합니다."""
+    text = article_text or ""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?다])\s+|\n+", text) if s.strip()]
+    claims: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    prev_sent = ""
+    for sent in sentences:
+        for m in _NUM_CLAIM_RE.finditer(sent):
+            num = (m.group(1) or "") + (m.group(2) or "")
+            unit = m.group(3) or ""
+            if unit == "퍼센트":
+                unit = "%"
+            raw = f"{num}{unit}"
+            key = (num.replace(",", ""), unit)
+            if key in seen:
+                continue
+            seen.add(key)
+            # 직전 문장의 핵심어도 함께 문맥으로 사용 (예: '비주택 신규 수주 비중 ... 54.3%. 올해도 ... 51%')
+            ctx_text = f"{prev_sent} {sent}"
+            sent_kws = [
+                k for k in tokenize_korean_query(ctx_text)
+                if k not in _FACTCHECK_NOISE_WORDS and k not in _STOPWORDS and not re.fullmatch(r"[\d,.]+\S{0,3}", k)
+            ]
+            claims.append({"raw": raw, "num": num, "unit": unit, "sentence": sent[:160], "kws": list(dict.fromkeys(sent_kws))[:18]})
+            if len(claims) >= max_claims:
+                return claims
+        prev_sent = sent
+    return claims
+
+
+def _claim_patterns(claim: dict[str, Any]) -> list[tuple["re.Pattern[str]", bool]]:
+    """수치 주장별 검색 정규식 목록: (패턴, 강한매칭 여부). 강한매칭=단위가 붙어 있거나 길이가 긴 숫자."""
+    num = str(claim["num"]).replace(",", "")
+    unit = str(claim["unit"])
+    pats: list[tuple[re.Pattern[str], bool]] = []
+
+    def _fmt_commas(n: int) -> str:
+        return f"{n:,}"
+
+    if unit in ("%", "%p"):
+        core = re.escape(num)
+        pats.append((re.compile(rf"(?<![\d.,]){core}\s*[%％]"), True))
+        if "." in num:
+            pats.append((re.compile(rf"(?<![\d.,]){core}(?!\d)"), False))
+        else:
+            # 정수 퍼센트는 '51.0%' 형태 및 표 안의 단위 없는 '51.0'/'51' 표기도 문맥 검증 후 허용
+            pats.append((re.compile(rf"(?<![\d.,]){core}\.0+\s*[%％]"), True))
+            pats.append((re.compile(rf"(?<![\d.,]){core}(?:\.\d+)?(?![\d])"), False))
+    elif unit == "명":
+        grp = _fmt_commas(int(float(num))) if float(num) >= 1000 else num
+        pats.append((re.compile(rf"(?<![\d.,]){re.escape(grp)}\s*명"), True))
+        pats.append((re.compile(rf"(?<![\d.,]){re.escape(grp)}(?![\d,]|\.\d)"), False))
+    elif unit in ("억원", "억", "조원", "조", "백만원", "만원"):
+        try:
+            v = float(num)
+        except ValueError:
+            return pats
+        mult = {"억원": 1e8, "억": 1e8, "조원": 1e12, "조": 1e12, "백만원": 1e6, "만원": 1e4}[unit]
+        won = int(round(v * mult))
+        pats.append((re.compile(rf"(?<![\d.,]){re.escape(num)}\s*{unit}"), True))
+        if won >= 10**8:
+            pats.append((re.compile(rf"(?<![\d,]){re.escape(_fmt_commas(won))}(?![\d,])"), True))
+            pats.append((re.compile(rf"(?<![\d,]){re.escape(_fmt_commas(won // 10**6))}(?![\d,])"), False))
+            if won % 10**8 == 0:
+                pats.append((re.compile(rf"(?<![\d,]){re.escape(_fmt_commas(won // 10**8))}\s*억"), True))
+    return pats
+
+
+def find_numeric_evidence(
+    claims: list[dict[str, Any]],
+    sources: list[dict[str, str]],
+    *,
+    per_claim: int = 3,
+    window_before: int = 170,
+    window_after: int = 230,
+) -> list[dict[str, Any]]:
+    """
+    기사 수치 주장을 업로드 자료(IR·보도자료)와 공시 주석 전문에서 전수 검색해 실제 근거 문장을 반환합니다.
+    sources: [{label, text, kind}] 형태.
+    """
+    results: list[dict[str, Any]] = []
+    for claim in claims:
+        pats = _claim_patterns(claim)
+        kws = [k.lower() for k in claim.get("kws", [])]
+        found: list[tuple[float, str, str]] = []
+        if pats:
+            for src in sources:
+                text = src.get("text", "")
+                if not text:
+                    continue
+                low = text.lower()
+                best_here: list[tuple[float, int]] = []
+                for pat, strong in pats:
+                    for m in pat.finditer(text):
+                        a = max(0, m.start() - window_before)
+                        b = min(len(text), m.end() + window_after)
+                        win_low = low[a:b]
+                        ctx = sum(1 for k in kws if k in win_low)
+                        if not strong and ctx < 2:
+                            continue
+                        if strong and ctx < 1 and len(kws) >= 3:
+                            continue
+                        score = ctx * 2.0 + (3.0 if strong else 0.0)
+                        best_here.append((score, m.start()))
+                        if len(best_here) > 40:
+                            break
+                best_here.sort(reverse=True)
+                used: list[int] = []
+                for score, pos in best_here:
+                    if any(abs(pos - u) < 250 for u in used):
+                        continue
+                    used.append(pos)
+                    a = max(0, pos - window_before)
+                    b = min(len(text), pos + window_after)
+                    snippet = re.sub(r"\s+", " ", text[a:b]).strip()
+                    found.append((score, src.get("label", ""), snippet))
+                    if len(used) >= 2:
+                        break
+        found.sort(key=lambda t: t[0], reverse=True)
+        results.append(
+            {
+                "raw": claim["raw"],
+                "sentence": claim["sentence"],
+                "evidence": [{"source": lbl, "snippet": snip} for _, lbl, snip in found[:per_claim]],
+                "searched": len(sources),
+            }
+        )
+    return results
+
+
+def format_numeric_evidence_block(results: list[dict[str, Any]]) -> list[str]:
+    if not results:
+        return []
+    lines: list[str] = [
+        "### [기사 수치 직접 대조 근거 (업로드 IR·보도자료 + 공시 주석·원문 전수 검색 결과)]",
+        "(아래 '근거 있음' 수치는 DB에서 동일 수치가 실제 확인된 것이므로 `DB 근거 미확인`으로 분류하지 말고, 문맥(기간·항목)이 기사와 일치하는지만 판단하세요.)",
+    ]
+    for r in results:
+        if r["evidence"]:
+            lines.append(f"- 기사 수치 '{r['raw']}' (문장: {r['sentence']}) -> 근거 있음:")
+            for ev in r["evidence"]:
+                lines.append(f"    · [{ev['source']}] ...{ev['snippet']}...")
+        else:
+            lines.append(f"- 기사 수치 '{r['raw']}' (문장: {r['sentence']}) -> 전수 검색 {r['searched']}건에서 동일 수치 확인 안 됨")
+    lines.append("")
+    return lines
+
+
 def build_selective_context(
     db: OTRDatabase,
     crypto: CryptoManager,
@@ -1808,38 +1963,36 @@ def build_selective_context(
             for n in raw_notes
         ]
 
-        # 1-2B) 팩트체크 모드: 기사에 직원·인력·연구개발 언급 시 최신 정기보고서에 '임원 및 직원의 현황'/'연구개발활동' 섹션이 캐시에 없으면 실시간 보완
+        # 1-2B) 팩트체크 모드: 기사에 직원·인력·연구개발 언급 시 최신 정기보고서(최대 3건)에
+        #       '임원 및 직원의 현황'·'사업본부별 인원'·'연구개발활동'·'보고서 후반부' 섹션이 없으면 DART 원문에서 실시간 보완
         if fact_check_mode and dart_client is not None and bool(getattr(dart_client, "api_key", "")):
             q_low = (query or "").lower()
-            need_extra_titles: list[str] = []
-            if any(w in q_low for w in ("직원", "인력", "소속", "사업본부", "임원")):
-                need_extra_titles.append("본문: 임원 및 직원의 현황")
+            need_prefixes: list[str] = []
+            if any(w in q_low for w in ("직원", "인력", "소속", "사업본부", "임원", "인원")) or re.search(r"\d{2,4}\s*명", q_low):
+                need_prefixes.extend(["본문: 임원 및 직원의 현황", "본문: 사업본부별 인원·조직", "본문: 보고서 후반부"])
             if any(w in q_low for w in ("연구개발", "특화공정", "분리막", "난분해성", "특화기술")):
-                need_extra_titles.append("본문: 연구개발활동")
-            if need_extra_titles and hasattr(dart_client, "fetch_periodic_extra_sections"):
-                latest_periodic = None
-                for d_cand in db.get_disclosures_for_retrieval(
-                    stock_code=stock_code,
-                    keywords=["분기보고서", "반기보고서", "사업보고서"],
-                    years=[],
-                    limit=6,
-                ):
-                    if any(k in str(d_cand.get("report_nm", "")) for k in ("분기보고서", "반기보고서", "사업보고서")):
-                        latest_periodic = d_cand
-                        break
-                if latest_periodic is not None:
-                    lp_rno = str(latest_periodic.get("rcept_no", ""))
-                    lp_nm = str(latest_periodic.get("report_nm", ""))
-                    lp_dt = str(latest_periodic.get("rcept_dt", ""))
+                need_prefixes.append("본문: 연구개발활동")
+            if need_prefixes and hasattr(dart_client, "fetch_periodic_extra_sections"):
+                periodic_reports = db.get_latest_periodic_reports(stock_code, limit=3)
+                already_pairs = {
+                    (str(n.get("rcept_no", "")), str(n.get("section_title", ""))) for n in disclosure_notes
+                }
+                extra_inject: list[dict[str, Any]] = []
+                hc_found = False
+                for rep in periodic_reports:
+                    lp_rno = str(rep.get("rcept_no", ""))
+                    lp_nm = str(rep.get("report_nm", ""))
+                    lp_dt = str(rep.get("rcept_dt", ""))
                     existing_lp = db.get_disclosure_notes_by_rcept(lp_rno)
-                    existing_lp_titles = {str(x.get("section_title", "")) for x in existing_lp}
-                    missing_titles = [t for t in need_extra_titles if t not in existing_lp_titles]
-                    if missing_titles:
+                    have = [str(x.get("section_title", "")) for x in existing_lp]
+                    missing = [
+                        pf for pf in need_prefixes
+                        if not any(t.startswith(pf) for t in have)
+                    ]
+                    if missing:
                         try:
                             fetched_extras = dart_client.fetch_periodic_extra_sections(
-                                lp_rno,
-                                lp_nm,
-                                target_titles=tuple(missing_titles),
+                                lp_rno, lp_nm, target_titles=tuple(missing)
                             )
                             if fetched_extras:
                                 db.upsert_disclosure_notes(
@@ -1852,25 +2005,36 @@ def build_selective_context(
                                 existing_lp = db.get_disclosure_notes_by_rcept(lp_rno)
                         except Exception:
                             pass
-                    # 이미 캐시되어 있거나 방금 보완한 섹션을 disclosure_notes 앞부분에 포함
-                    already_pairs = {(str(n.get("rcept_no", "")), str(n.get("section_title", ""))) for n in disclosure_notes}
-                    extra_inject: list[dict[str, Any]] = []
                     for ex_n in existing_lp:
                         sec_t = str(ex_n.get("section_title", ""))
-                        if sec_t in need_extra_titles and (lp_rno, sec_t) not in already_pairs:
-                            extra_inject.append(
-                                {
-                                    "rcept_no": lp_rno,
-                                    "report_nm": lp_nm,
-                                    "rcept_dt": lp_dt,
-                                    "section_title": sec_t,
-                                    "snippet": _extract_relevant_snippet(
-                                        str(ex_n.get("content", "")), analysis.keywords, max_chars=note_chars
-                                    ),
-                                }
-                            )
-                    if extra_inject:
-                        disclosure_notes = extra_inject + disclosure_notes
+                        if not any(sec_t.startswith(pf) for pf in need_prefixes):
+                            continue
+                        if (lp_rno, sec_t) in already_pairs:
+                            continue
+                        if sec_t.startswith("본문: 보고서 후반부"):
+                            # 후반부 청크는 질의 키워드가 실제로 들어있을 때만 포함
+                            if not any(kw.lower() in str(ex_n.get("content", "")).lower() for kw in ("직원", "사업본부")):
+                                continue
+                        if sec_t.startswith(("본문: 임원 및 직원", "본문: 사업본부별")):
+                            hc_found = True
+                        extra_inject.append(
+                            {
+                                "rcept_no": lp_rno,
+                                "report_nm": lp_nm,
+                                "rcept_dt": lp_dt,
+                                "section_title": sec_t,
+                                "snippet": _extract_relevant_snippet(
+                                    str(ex_n.get("content", "")),
+                                    list(analysis.keywords or []) + ["직원", "사업본부", "하이테크", "건축", "공공", "명"],
+                                    max_chars=3200,
+                                ),
+                            }
+                        )
+                        already_pairs.add((lp_rno, sec_t))
+                    if hc_found and len(extra_inject) >= 3:
+                        break
+                if extra_inject:
+                    disclosure_notes = extra_inject[:6] + disclosure_notes
 
         # 1-3) 팩트체크 모드: 로컬 주석이 없는 핵심 매칭 공시(배당·잠정실적·채무보증·합병·해명·중대재해 등)는
         #      Open DART 원문을 실시간 발췌(최대 4건)해 로컬 캐시에 저장하고 컨텍스트에 즉시 포함
@@ -2061,6 +2225,41 @@ def build_selective_context(
                 }
             )
 
+    # 4-B) 팩트체크 모드: 기사 수치(%·명·억원)를 업로드 IR·보도자료·공시 주석 전문에서 전수 검색한 직접 근거
+    numeric_evidence: list[dict[str, Any]] = []
+    if fact_check_mode:
+        try:
+            claims = extract_numeric_claims(query)
+            if claims:
+                scan_sources: list[dict[str, str]] = []
+                ref_docs_for_scan = locals().get("docs") or (
+                    db.list_reference_docs(crypto, include_content=True) if include_refs else []
+                )
+                for rd in ref_docs_for_scan:
+                    rd_dt = extract_document_release_date(
+                        str(rd.get("title", "")), str(rd.get("filename", "")), str(rd.get("content", ""))
+                    ) or str(rd.get("uploaded_at", ""))[:10]
+                    scan_sources.append(
+                        {
+                            "label": f"{rd.get('doc_type', '')} | {rd.get('title', '')} ({rd_dt})",
+                            "text": str(rd.get("content", "")),
+                            "kind": "ref",
+                        }
+                    )
+                if include_disclosures:
+                    for nn in db.get_notes_for_scan(stock_code):
+                        ndt0 = str(nn.get("rcept_dt", ""))
+                        scan_sources.append(
+                            {
+                                "label": f"{nn.get('report_nm', '')} | {nn.get('section_title', '')} ({ndt0[:4]}-{ndt0[4:6]}-{ndt0[6:8]})",
+                                "text": str(nn.get("content", "")),
+                                "kind": "note",
+                            }
+                        )
+                numeric_evidence = find_numeric_evidence(claims, scan_sources)
+        except Exception:
+            numeric_evidence = []
+
     # 5) 압축 컨텍스트 문자열 조립 (선택된 검색 대상 섹션만 포함)
     lines: list[str] = []
     if scope_norm != "전체 통합":
@@ -2145,6 +2344,7 @@ def build_selective_context(
         else:
             lines.append("- 일치하는 업로드 자료 없음")
 
+    lines.extend(format_numeric_evidence_block(numeric_evidence))
     formatted = "\n".join(lines)
     est_tokens = estimate_tokens(formatted) + estimate_tokens(query) + 1200  # 시스템 프롬프트 여유치 포함
 
@@ -2153,6 +2353,7 @@ def build_selective_context(
         disclosures=disclosures,
         disclosure_notes=disclosure_notes,
         contract_matches=contract_matches,
+        numeric_evidence=numeric_evidence,
         financials=financials,
         archive_snippets=archive_snippets,
         reference_snippets=reference_snippets,

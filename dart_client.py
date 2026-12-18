@@ -374,6 +374,85 @@ _PERIODIC_NOTE_TOPICS: list[tuple[str, list[str]]] = [
 ]
 
 
+def _best_heading_window(full_plain: str, marker: str, signal_words: tuple[str, ...], win_len: int) -> Optional[int]:
+    """목차·본문 중복 출현 헤더 중 뒤따르는 구간에 실제 데이터(신호어·숫자)가 가장 많은 위치를 선택합니다."""
+    best_pos: Optional[int] = None
+    best_score = 0.0
+    start = 0
+    while True:
+        pos = full_plain.find(marker, start)
+        if pos == -1:
+            break
+        start = pos + len(marker)
+        win = full_plain[pos : pos + win_len]
+        score = sum(win.count(w) for w in signal_words) * 3.0
+        score += len(re.findall(r"\d{2,}", win)) * 0.15
+        if score > best_score:
+            best_score = score
+            best_pos = pos
+    return best_pos if best_score > 0 else None
+
+
+_HEADCOUNT_MARKERS = (
+    "직원 등 현황",
+    "직원의 현황",
+    "직원 현황",
+    "임원 및 직원 등에 관한 사항",
+    "임원 및 직원의 현황",
+    "종업원 현황",
+)
+
+
+def _extract_headcount_sections(full_plain: str) -> list[tuple[str, str]]:
+    """
+    정기보고서에서 사업부문·사업본부별 직원수(예: 하이테크사업본부 543명) 표를 강건하게 추출합니다.
+    1) '직원 현황' 계열 헤더 중 직원수·성별·근속연수 신호어와 숫자가 가장 많은 구간 선택
+    2) '건축/공공/하이테크 사업본부 + 숫자' 형태가 등장하는 모든 구간 보강
+    """
+    results: list[tuple[str, str]] = []
+    signal = ("직원수", "정규직", "계약직", "평균 근속", "근속연수", "연간급여", "합 계", "합계", "사업부문", "사업본부", "성별", "남", "여")
+
+    scored: list[tuple[float, int]] = []
+    for mk in _HEADCOUNT_MARKERS:
+        s = 0
+        while True:
+            pos = full_plain.find(mk, s)
+            if pos == -1:
+                break
+            s = pos + len(mk)
+            win = full_plain[pos : pos + 3500]
+            sc = sum(win.count(w) for w in signal) * 2.0 + len(re.findall(r"\d{2,}", win)) * 0.2
+            scored.append((sc, pos))
+    scored.sort(reverse=True)
+    picked: list[int] = []
+    for sc, pos in scored:
+        if sc < 8:
+            break
+        if any(abs(pos - p) < 4500 for p in picked):
+            continue
+        picked.append(pos)
+        if len(picked) >= 2:
+            break
+    for pos in sorted(picked):
+        txt = full_plain[max(0, pos - 100) : pos + 6500].strip()
+        if txt:
+            results.append(("본문: 임원 및 직원의 현황", txt))
+
+    # 사업본부명 + 인원 숫자 패턴(조직 인력 현황) 보강
+    bu_re = re.compile(r"(?:건축|공공|하이테크|상사|ECO|주택)\s*사업\s*본부[^\d]{0,60}(\d{2,4})")
+    seen_pos: list[int] = []
+    for m in bu_re.finditer(full_plain):
+        if any(abs(m.start() - p) < 3000 for p in seen_pos):
+            continue
+        seen_pos.append(m.start())
+        if len(seen_pos) >= 3:
+            break
+    for i, pos in enumerate(seen_pos):
+        txt = full_plain[max(0, pos - 400) : pos + 2600].strip()
+        results.append((f"본문: 사업본부별 인원·조직 #{i + 1}", txt))
+    return results
+
+
 def extract_report_note_sections(xml_texts: list[str], report_nm: str) -> list[tuple[str, str]]:
     """
     사업보고서·반기·분기보고서의 전체 XML(본문 + 연결/별도 재무제표 주석)에서
@@ -439,23 +518,18 @@ def extract_report_note_sections(xml_texts: list[str], report_nm: str) -> list[t
             sections.append(("본문: 이사의 경영진단 및 분석의견", mda_txt))
 
     # 1-B) 연구개발활동 및 임원·직원 현황(사업본부별 인원수 등)도 누락 없이 추출
-    for sec_name, markers, win_len in (
-        ("본문: 연구개발활동", ("연구개발활동", "연구개발 실적", "연구개발현황"), 7000),
-        ("본문: 임원 및 직원의 현황", ("직원의 현황", "임원 및 직원 등에 관한 사항", "임원 및 직원의 현황"), 7500),
-    ):
-        sec_pos = -1
-        for mk in markers:
-            # 목차(앞부분 2,500자)를 건너뛰고 실제 본문 헤더 우선 탐색
-            pos = full_plain.find(mk, 2500)
-            if pos == -1:
-                pos = full_plain.find(mk)
-            if pos != -1:
-                sec_pos = pos
-                break
-        if sec_pos != -1:
-            sec_txt = full_plain[max(0, sec_pos - 120) : sec_pos + win_len].strip()
-            if sec_txt:
-                sections.append((sec_name, sec_txt))
+    #      (재무제표 주석 구간 25청크(20만자) 밖에 위치한 '임원 및 직원 등에 관한 사항'이 통째로 누락되던 문제 해결)
+    sections.extend(_extract_headcount_sections(full_plain))
+    rnd_pos = -1
+    for mk in ("연구개발활동", "연구개발 실적", "연구개발현황"):
+        cand_pos = _best_heading_window(full_plain, mk, ("연구개발", "개발기간", "연구과제", "연구결과", "기술"), 7000)
+        if cand_pos is not None:
+            rnd_pos = cand_pos
+            break
+    if rnd_pos != -1 and rnd_pos is not None:
+        rnd_txt = full_plain[max(0, rnd_pos - 120) : rnd_pos + 7000].strip()
+        if rnd_txt:
+            sections.append(("본문: 연구개발활동", rnd_txt))
 
     note_zone = full_plain[note_start_idx:] if note_start_idx != -1 else full_plain
 
@@ -492,6 +566,16 @@ def extract_report_note_sections(xml_texts: list[str], report_nm: str) -> list[t
         chunk_txt = note_zone[c_start : c_start + chunk_size].strip()
         if chunk_txt:
             sections.append((f"재무제표 주석 전문 #{idx_c + 1}", chunk_txt))
+
+    # 4) 주석 구간 25청크(20만자)를 넘는 보고서 후반부(임원·직원, 계열회사, 기타 투자판단 사항 등)도 최대 6청크 추가 보존
+    tail_start = max_chunks * chunk_size
+    for idx_t in range(6):
+        t_start = tail_start + idx_t * chunk_size
+        if t_start >= len(note_zone):
+            break
+        tail_txt = note_zone[t_start : t_start + chunk_size].strip()
+        if tail_txt:
+            sections.append((f"본문: 보고서 후반부 #{idx_t + 1}", tail_txt))
 
     return sections
 
@@ -688,17 +772,21 @@ class DartClient:
         self,
         rcept_no: str,
         report_nm: str,
-        target_titles: tuple[str, ...] = ("본문: 임원 및 직원의 현황", "본문: 연구개발활동"),
+        target_titles: tuple[str, ...] = ("본문: 임원 및 직원의 현황", "본문: 사업본부별 인원·조직", "본문: 연구개발활동"),
     ) -> list[tuple[str, str]]:
-        """정기보고서 XML에서 임원·직원 현황이나 연구개발활동처럼 캐시에 누락된 본문 섹션만 추출합니다."""
+        """정기보고서 XML에서 임원·직원 현황·사업본부별 인원·연구개발활동·보고서 후반부 등 캐시 누락 섹션만 추출합니다."""
         if not self.api_key or not rcept_no:
             return []
         xml_docs = self._fetch_raw_xml_docs(rcept_no)
         if not xml_docs:
             return []
         all_secs = extract_report_note_sections(xml_docs, report_nm)
-        target_set = set(target_titles)
-        return [(t, b) for t, b in all_secs if t in target_set and b.strip()]
+        prefixes = tuple(target_titles)
+        return [
+            (t, b)
+            for t, b in all_secs
+            if b.strip() and (t in prefixes or any(t.startswith(p.split(" #")[0]) for p in prefixes))
+        ]
 
     def fetch_disclosures(
         self,

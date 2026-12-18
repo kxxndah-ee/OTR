@@ -88,7 +88,10 @@ if (
     or not hasattr(_auth_mod, "_AUTH_LOGIN_MINIMAL_V2")
 ):
     _auth_mod = importlib.reload(_auth_mod)
-if not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd"):
+if (
+    not hasattr(_cost_tracker_mod.CostTracker, "sync_actual_remaining_usd")
+    or not hasattr(_cost_tracker_mod.CostTracker, "set_budget_limits")
+):
     _cost_tracker_mod = importlib.reload(_cost_tracker_mod)
 if getattr(_config_mod, "DEFAULT_PRO_MODEL", "") == "gemini-4-argon" or not hasattr(_config_mod, "DEFAULT_GUIDE_QA") or not hasattr(_config_mod, "DEFAULT_GUIDE_FEATURE_ARTICLE"):
     _config_mod = importlib.reload(_config_mod)
@@ -104,17 +107,22 @@ if (
     or "attachments" not in _database_mod.OTRDatabase.add_memo.__code__.co_varnames
     or "_dart_synonym_map" not in _database_mod.OTRDatabase.get_disclosures_for_retrieval.__code__.co_varnames
     or not hasattr(_database_mod.OTRDatabase, "get_all_contract_notes")
+    or not hasattr(_database_mod.OTRDatabase, "get_latest_periodic_reports")
+    or not hasattr(_database_mod.OTRDatabase, "get_notes_for_scan")
+    or "doc_date" not in _database_mod.OTRDatabase.add_reference_doc.__code__.co_varnames
 ):
     _database_mod = importlib.reload(_database_mod)
 if (
     not hasattr(_dart_client_mod.DartClient, "sync_all_contract_and_lawsuit_notes")
     or not hasattr(_dart_client_mod.DartClient, "fetch_periodic_extra_sections")
+    or not hasattr(_dart_client_mod, "_extract_headcount_sections")
 ):
     _dart_client_mod = importlib.reload(_dart_client_mod)
 if (
     not hasattr(_retriever_mod, "_parse_explicit_release_date_from_content")
     or not hasattr(_retriever_mod, "extract_factcheck_keywords")
     or not hasattr(_retriever_mod, "build_factcheck_contract_matches")
+    or not hasattr(_retriever_mod, "find_numeric_evidence")
     or "search_scope" not in _retriever_mod.build_selective_context.__code__.co_varnames
     or "fact_check_mode" not in _retriever_mod.build_selective_context.__code__.co_varnames
 ):
@@ -907,15 +915,25 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
             st.rerun()
 
 
+def _ref_doc_display_date(rd: dict[str, Any]) -> str:
+    """업로드 자료 표시 날짜: 직접 입력한 날짜 > 파일 내 날짜 > 업로드 날짜 순으로 결정합니다."""
+    manual = str(rd.get("doc_date") or "").strip()
+    if manual:
+        return manual[:10]
+    auto = extract_document_release_date(rd.get("title", ""), rd.get("filename", ""), rd.get("content", ""))
+    return auto or str(rd.get("uploaded_at", ""))[:10]
+
+
 @st.dialog("자료 원문 보기", width="large")
 def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
     """업로드 자료 [열기] 버튼 클릭 시 본문 전체를 팝업으로 표시합니다."""
     st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     rd_id = rd["id"]
-    rd_rel = extract_document_release_date(rd.get("title", ""), rd.get("filename", ""), rd.get("content", ""))
+    rd_rel = _ref_doc_display_date(rd)
     rd_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
         rd.get("title", ""), rd.get("filename", "")
     )
+    rd_reporter = str(rd.get("reporter") or "").strip()
     cur_doc_type = str(rd.get("doc_type") or "기타")
 
     st.markdown(f"### {rd.get('title', '')}")
@@ -924,13 +942,18 @@ def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
         meta_parts.append(f"날짜: {rd_rel}")
     if rd_outlet:
         meta_parts.append(f"매체: {rd_outlet}")
+    if rd_reporter:
+        meta_parts.append(f"기자: {rd_reporter}")
     meta_parts.append(f"업로드: {str(rd.get('uploaded_at', ''))[:10]}")
     meta_parts.append(f"파일명: {rd.get('filename', '-')}")
     meta_parts.append(f"{int(rd.get('char_count', 0)):,}자")
     st.caption(" · ".join(meta_parts))
     if highlight_kw.strip():
         st.info(_extract_keyword_snippet(str(rd.get("content", "")), highlight_kw, radius=240))
-    st.code(str(rd.get("content", "") or ""), language=None)
+    st.markdown(
+        "<div class=\"otr-doc-wrap\">" + _html_mod.escape(str(rd.get("content", "") or "")) + "</div>",
+        unsafe_allow_html=True,
+    )
     dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
     dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
     st.download_button(
@@ -961,13 +984,22 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
         f"파일명: {rd['filename']} · 글자 수: {rd['char_count']:,}자 · 업로드: {rd['uploaded_at']}"
         + (" · 브리핑 완료" if rd_brief else "")
     )
-    dc1, dc2, dc3 = st.columns([2.0, 0.95, 0.95])
+    dc1, dc2 = st.columns([2.0, 1.0])
     with dc1:
         d_title = st.text_input("제목", value=str(rd.get("title") or ""), key=f"dlg_edit_title_{rd_id}")
     with dc2:
         d_type = st.selectbox("분류", type_choices, index=cur_type_idx, key=f"dlg_edit_type_{rd_id}")
-    with dc3:
-        d_outlet = st.text_input("매체", value=cur_outlet, placeholder="매체명", key=f"dlg_edit_outlet_{rd_id}")
+    dm1, dm2, dm3 = st.columns([1.0, 1.0, 1.0])
+    with dm1:
+        try:
+            _cur_doc_date = datetime.strptime(_ref_doc_display_date(rd), "%Y-%m-%d").date()
+        except ValueError:
+            _cur_doc_date = datetime.now(KST).date()
+        d_date = st.date_input("날짜", value=_cur_doc_date, key=f"dlg_edit_date_{rd_id}")
+    with dm2:
+        d_outlet = st.text_input("매체명", value=cur_outlet, placeholder="매체명", key=f"dlg_edit_outlet_{rd_id}")
+    with dm3:
+        d_reporter = st.text_input("기자명", value=str(rd.get("reporter") or ""), placeholder="기자명", key=f"dlg_edit_reporter_{rd_id}")
     d_fname = st.text_input(
         "파일명 (날짜 자동 인식에 활용)",
         value=str(rd.get("filename") or ""),
@@ -991,7 +1023,7 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
                 st.warning("선택한 파일에서 추출할 텍스트가 없습니다.")
         except Exception as _rep_exc:
             st.error(f"교체 파일 텍스트 추출 실패: {_rep_exc}")
-    d_body_on = st.checkbox("본문 내용도 함께 수정", value=False, key=f"dlg_edit_body_on_{rd_id}")
+    d_body_on = st.checkbox("본문 내용도 함께 수정", value=True, key=f"dlg_edit_body_on_{rd_id}")
     d_body: str | None = None
     if d_body_on:
         _body_default = d_replace_text if d_replace_text is not None else str(rd.get("content") or "")
@@ -1012,6 +1044,8 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
                 filename=_final_fname,
                 content=_final_content,
                 media_outlet=d_outlet.strip(),
+                doc_date=d_date.strftime("%Y-%m-%d"),
+                reporter=d_reporter.strip(),
             ):
                 db.log_audit(
                     event_type="REF_DOC_UPDATED",
@@ -2167,7 +2201,7 @@ if st.session_state.get("show_admin_panel", False):
     if render_admin_reauth_gate(
         db,
         secrets,
-        purpose_label="가이드라인 수정 · 종목/모델/단가 변경 · $9.50 하드캡 해제 · 엑셀 내보내기 · 감사로그 · 백업/복원",
+        purpose_label="가이드라인 수정 · 종목/모델/단가 변경 · 월 하드캡 해제 · 엑셀 내보내기 · 감사로그 · 백업/복원",
         key_prefix="header_admin_panel",
     ):
         # (A) 홍보 가이드라인 편집
@@ -2268,8 +2302,8 @@ if st.session_state.get("show_admin_panel", False):
                 st.info("기본 작성 가이드 5종으로 복원되었습니다.")
                 st.rerun()
 
-        # (B) 대상 기업 · 모델 · 단가 · $9.50 하드캡 제어
-        with st.expander("대상 기업 · Flash/Pro 모델 · 토큰 단가 · $9.50 하드캡 제어", expanded=False):
+        # (B) 대상 기업 · 모델 · 단가 · 월 예산·하드캡 제어
+        with st.expander("대상 기업 · Flash/Pro 모델 · 토큰 단가 · 월 예산·하드캡 제어", expanded=False):
             settings = db.get_all_settings()
             with st.form("admin_model_company_form"):
                 mc1, mc2 = st.columns(2)
@@ -2371,6 +2405,29 @@ if st.session_state.get("show_admin_panel", False):
                     st.success("모델 및 단가 설정이 저장되었습니다.")
                 st.rerun()
 
+            st.markdown("##### 월 API 예산 · 하드캡 설정")
+            with st.form("admin_budget_limits_form"):
+                bl1, bl2, bl3 = st.columns([1.2, 1.2, 1.0])
+                with bl1:
+                    bl_unit_krw = st.number_input(
+                        "월 예산 (원)",
+                        min_value=1000,
+                        max_value=5000000,
+                        value=int(round(float(budget_status.budget_usd) * 1340.0 / 100.0) * 100),
+                        step=1000,
+                    )
+                with bl2:
+                    bl_fx = st.number_input("적용 환율 (원 / $1)", min_value=900.0, max_value=2000.0, value=1340.0, step=10.0, format="%.0f")
+                with bl3:
+                    st.caption(f"현재 예산 ${budget_status.budget_usd:.2f}\n하드캡 ${budget_status.hard_cap_usd:.2f}")
+                bl_apply = st.form_submit_button("월 예산 적용 (하드캡은 예산의 95%)", use_container_width=True)
+            if bl_apply:
+                new_budget_usd = float(bl_unit_krw) / max(1.0, float(bl_fx))
+                nb, nc = cost_tracker.set_budget_limits(new_budget_usd, actor_role="admin")
+                sync_vault_after_mutation("update monthly budget limits")
+                st.success(f"월 API 예산을 ${nb:.2f}, 하드캡을 ${nc:.2f}로 변경했습니다.")
+                st.rerun()
+
             st.markdown("##### Google AI Studio 크레딧 잔액 동기화(보정)")
             tracked_used_val = float(getattr(budget_status, "tracked_used_usd", budget_status.used_usd))
             ext_offset_val = float(getattr(budget_status, "external_offset_usd", 0.0))
@@ -2397,7 +2454,7 @@ if st.session_state.get("show_admin_panel", False):
                     cal_usd_val = st.number_input(
                         "Google AI Studio 실제 잔여 크레딧 (USD)",
                         min_value=0.0,
-                        max_value=float(MONTHLY_BUDGET_USD),
+                        max_value=float(budget_status.budget_usd),
                         value=round(float(budget_status.remaining_usd), 2),
                         step=0.10,
                         format="%.2f",
@@ -2410,7 +2467,7 @@ if st.session_state.get("show_admin_panel", False):
                         cal_krw_val = st.number_input(
                             "Google AI Studio 실제 잔여 크레딧 (원)",
                             min_value=0,
-                            max_value=50000,
+                            max_value=500000,
                             value=int(round(float(budget_status.remaining_usd) * 1340.0)),
                             step=100,
                         )
@@ -2434,7 +2491,7 @@ if st.session_state.get("show_admin_panel", False):
                 target_rem_usd = (
                     float(cal_usd_val)
                     if cal_unit == "USD ($)" and cal_usd_val is not None
-                    else min(float(MONTHLY_BUDGET_USD), float(cal_krw_val or 0) / max(1.0, float(cal_fx)))
+                    else min(float(budget_status.budget_usd), float(cal_krw_val or 0) / max(1.0, float(cal_fx)))
                 )
                 note_str = f"{int(cal_krw_val):,}원 (환율 {int(cal_fx)}원)" if cal_unit == "KRW (원)" else f"${target_rem_usd:.2f}"
                 res_cal = cost_tracker.sync_actual_remaining_usd(
@@ -2454,7 +2511,7 @@ if st.session_state.get("show_admin_panel", False):
                 st.info("크레딧 잔액 수동 보정이 초기화되었습니다.")
                 st.rerun()
 
-            st.markdown("##### $9.50 월 하드캡 잠금 제어")
+            st.markdown(f"##### ${budget_status.hard_cap_usd:.2f} 월 하드캡 잠금 제어")
             hc1, hc2 = st.columns(2)
             with hc1:
                 if st.button("하드캡 24시간 한시 해제", use_container_width=True, key="admin_unlock_hc"):
@@ -2663,7 +2720,7 @@ with st.container(key="otr_main_tabs"):
 with tab_comment:
     if budget_status.is_hard_capped:
         st.error(
-            f"[하드캡 잠금] 월 누적 API 추정액(${budget_status.used_usd:.4f})이 ${HARD_CAP_USD:.2f}에 도달해 AI 생성이 자동 잠금되었습니다. "
+            f"[하드캡 잠금] 월 누적 API 추정액(${budget_status.used_usd:.4f})이 ${budget_status.hard_cap_usd:.2f}에 도달해 AI 생성이 자동 잠금되었습니다. "
             "기존 아카이브 검색은 계속 이용 가능하며, 잠금 해제는 상단 [관리자] 버튼에서 가능합니다."
         )
 
@@ -3634,7 +3691,7 @@ with tab_comment:
 # ======================================================================
 with tab_press:
     if budget_status.is_hard_capped:
-        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 기사 작성이 잠금되었습니다.")
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${budget_status.hard_cap_usd:.2f}에 도달해 기사 작성이 잠금되었습니다.")
 
     def _reset_tab3_press() -> None:
         if st.session_state.get("pr_article_mode", "보도자료") in ("보도자료", "기획자료"):
@@ -4823,7 +4880,7 @@ with tab_press:
 # ======================================================================
 with tab_factcheck:
     if budget_status.is_hard_capped:
-        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 팩트체크 실행이 잠금되었습니다.")
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${budget_status.hard_cap_usd:.2f}에 도달해 팩트체크 실행이 잠금되었습니다.")
 
     _fc_up_nonce = int(st.session_state.get("fc_uploader_nonce", 0))
     _fc_rep_nonce = int(st.session_state.get("fc_replace_nonce", 0))
@@ -5313,6 +5370,58 @@ with tab_factcheck:
                 copy_label="정정 요청 문안 복사",
                 copy_key="fc_corr_draft",
             )
+
+        # 팩트체크 결과값 파일 저장·다운로드 (결과 전체를 텍스트 파일로 보관)
+        _fc_file_lines: list[str] = [
+            f"[팩트체크 결과] {last_fc.get('title') or '(제목 없음)'}",
+            f"매체: {last_fc.get('media') or '-'} | URL: {last_fc.get('url') or '-'}",
+            f"검출 항목: {len(fc_items)}건",
+            "",
+            "1. 팩트체크 총평",
+            str(fc_res.get("overall_summary", "") or "특이 불일치 사항 없음"),
+            "",
+            "2. 항목별 대조 상세",
+        ]
+        for _i_fc, _it_fc in enumerate(fc_items, start=1):
+            _fc_file_lines.extend(
+                [
+                    f"{_i_fc}. [{_it_fc.get('severity', '')}] 기사 원문: {_it_fc.get('original_phrase', '')}",
+                    f"   확인 팩트: {_it_fc.get('corrected_fact', '')}",
+                    f"   근거 출처: {_it_fc.get('source', '')}",
+                    f"   설명: {_it_fc.get('explanation', '')}",
+                ]
+            )
+        if not fc_items:
+            _fc_file_lines.append("특이 불일치 항목 없음")
+        if corr_draft:
+            _fc_file_lines.extend(["", "3. 정정 및 사실 보완 요청 문안", str(corr_draft)])
+        _fc_file_text = "\n".join(_fc_file_lines)
+        _fc_file_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", f"팩트체크결과_{last_fc.get('title') or '기사'}")[:80]
+        fcr_c1, fcr_c2 = st.columns(2)
+        with fcr_c1:
+            st.download_button(
+                "결과 파일 다운로드",
+                data=("\ufeff" + _fc_file_text).encode("utf-8"),
+                file_name=f"{_fc_file_stem}.txt",
+                mime="text/plain",
+                icon=":material/download:",
+                key="fc_result_download",
+                use_container_width=True,
+            )
+        with fcr_c2:
+            if st.button("결과 파일 DB 저장 (파일 리스트 등록)", key="fc_result_save_file", use_container_width=True):
+                _fc_doc_id = db.add_reference_doc(
+                    crypto,
+                    title=f"[팩트체크 결과] {last_fc.get('title') or '기사'}"[:120],
+                    doc_type="기타",
+                    filename=f"{_fc_file_stem}.txt",
+                    content=_fc_file_text,
+                    uploaded_by=current_role,
+                    media_outlet=str(last_fc.get("media") or ""),
+                    doc_date=datetime.now(KST).strftime("%Y-%m-%d"),
+                )
+                sync_vault_after_mutation(f"save factcheck result file #{_fc_doc_id}")
+                st.success("팩트체크 결과 파일이 파일 리스트(기타)에 저장되었습니다.")
 
         if last_fc.get("saved_archive_id"):
             st.success(f"팩트체크 결과가 아카이브(#{last_fc['saved_archive_id']})에 자동 암호화 저장되었습니다.")
@@ -6004,15 +6113,12 @@ with tab_search:
                         th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                         th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
                         th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
-                        th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
+                        th5.markdown("<div style='text-align:left;font-weight:700;white-space:nowrap;padding-left:2px;'>제목</div>", unsafe_allow_html=True)
                         th6.markdown("", unsafe_allow_html=True)
                         th7.markdown("", unsafe_allow_html=True)
                     for idx_u, rd in enumerate(up_slice):
                         row_no_u = up_total - (up_start + idx_u)
-                        rd_rel = extract_document_release_date(
-                            rd.get("title", ""), rd.get("filename", ""), rd.get("content", "")
-                        )
-                        rd_date_disp = rd_rel or str(rd.get("uploaded_at", ""))[:10] or "-"
+                        rd_date_disp = _ref_doc_display_date(rd) or "-"
                         rd_outlet = str(rd.get("media_outlet") or "").strip() or extract_document_media_outlet(
                             rd.get("title", ""), rd.get("filename", "")
                         )
@@ -6503,6 +6609,29 @@ with tab_db:
                     key=f"tab6_du_type_{_up_ver}",
                     label_visibility="collapsed",
                 )
+            du_d1, du_d2, du_d3 = st.columns([1, 1, 1])
+            with du_d1:
+                du_date = st.date_input(
+                    "날짜",
+                    value=datetime.now(KST).date(),
+                    key=f"tab6_du_date_{_up_ver}",
+                    label_visibility="collapsed",
+                    help="자료 날짜 (기본값: 오늘)",
+                )
+            with du_d2:
+                du_media = st.text_input(
+                    "매체명",
+                    placeholder="매체명",
+                    key=f"tab6_du_media_{_up_ver}",
+                    label_visibility="collapsed",
+                )
+            with du_d3:
+                du_reporter = st.text_input(
+                    "기자명",
+                    placeholder="기자명",
+                    key=f"tab6_du_reporter_{_up_ver}",
+                    label_visibility="collapsed",
+                )
 
             if _du_staged:
                 du_replaced = None
@@ -6517,17 +6646,11 @@ with tab_db:
                                 label_visibility="collapsed",
                             )
                     with duf_name:
-                        if len(_du_staged) == 1:
-                            _sz_kb = max(1, len(_du_staged[0]["data"]) // 1024)
-                            _du_disp = (
-                                f"{_html_mod.escape(_du_staged[0]['name'])}"
-                                f" <span class='otr-fb-len'>({_sz_kb:,}KB)</span>"
-                            )
-                        else:
-                            _du_disp = (
-                                f"{_html_mod.escape(_du_staged[0]['name'])} 외 {len(_du_staged) - 1}건"
-                                f" <span class='otr-fb-len'>(총 {len(_du_staged)}개 파일)</span>"
-                            )
+                        _du_disp = " · ".join(
+                            f"{_html_mod.escape(it['name'])}"
+                            f" <span class='otr-fb-len'>({max(1, len(it['data']) // 1024):,}KB)</span>"
+                            for it in _du_staged
+                        )
                         st.markdown(
                             f'<div class="otr-fb-filename"><span>{_du_disp}</span></div>',
                             unsafe_allow_html=True,
@@ -6658,6 +6781,9 @@ with tab_db:
                                             filename=f"comment_archive_{new_cid}.txt",
                                             content=extracted_i,
                                             uploaded_by=current_role,
+                                            media_outlet=du_media.strip(),
+                                            doc_date=du_date.strftime("%Y-%m-%d"),
+                                            reporter=du_reporter.strip(),
                                         )
                                     else:
                                         db.add_reference_doc(
@@ -6667,6 +6793,9 @@ with tab_db:
                                             filename=uf.name,
                                             content=extracted_i,
                                             uploaded_by=current_role,
+                                            media_outlet=du_media.strip(),
+                                            doc_date=du_date.strftime("%Y-%m-%d"),
+                                            reporter=du_reporter.strip(),
                                         )
                                     existing_sigs.add((uf.name, len(extracted_i)))
                                     saved_cnt += 1
@@ -6730,6 +6859,9 @@ with tab_db:
                                 filename=f"comment_archive_{new_cid}.txt",
                                 content=extracted,
                                 uploaded_by=current_role,
+                                media_outlet=du_media.strip(),
+                                doc_date=du_date.strftime("%Y-%m-%d"),
+                                reporter=du_reporter.strip(),
                             )
                         else:
                             doc_id = db.add_reference_doc(
@@ -6739,6 +6871,9 @@ with tab_db:
                                 filename=fname,
                                 content=extracted,
                                 uploaded_by=current_role,
+                                media_outlet=du_media.strip(),
+                                doc_date=du_date.strftime("%Y-%m-%d"),
+                                reporter=du_reporter.strip(),
                             )
                         _set_upload_progress(60)
                         sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
@@ -6965,7 +7100,7 @@ with tab_db:
 # ======================================================================
 with tab_kgc:
     if budget_status.is_hard_capped:
-        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 분석 실행이 잠금되었습니다.")
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${budget_status.hard_cap_usd:.2f}에 도달해 분석 실행이 잠금되었습니다.")
 
     kgc_c1, kgc_c2 = st.columns([2.6, 1.2], vertical_alignment="bottom")
     with kgc_c1:
@@ -7190,7 +7325,7 @@ with tab_kgc:
 # ======================================================================
 with tab_industry:
     if budget_status.is_hard_capped:
-        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${HARD_CAP_USD:.2f}에 도달해 분석 실행이 잠금되었습니다.")
+        st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${budget_status.hard_cap_usd:.2f}에 도달해 분석 실행이 잠금되었습니다.")
 
     ind_c1, ind_c2 = st.columns([2.6, 1.2], vertical_alignment="bottom")
     with ind_c1:
@@ -8170,17 +8305,25 @@ with tab_stats:
                     copy_label="종합 리포트 복사",
                     copy_key="tab9_stats_report_copy",
                 )
+                def _fmt_issue_line(raw_issue: Any) -> str:
+                    """'YYYY-MM-DD | 내용' 형식의 이슈를 '**발생일** 내용'으로 표기합니다."""
+                    txt = str(raw_issue or "").strip()
+                    mi = _re_mod.match(r"^\[?(\d{4}-\d{2}-\d{2}(?:\s*~\s*(?:\d{4}-)?\d{2}-\d{2})?)\]?\s*[|\-:·]?\s*(.+)$", txt)
+                    if mi:
+                        return f"- **{mi.group(1)}** {mi.group(2)}"
+                    return f"- {txt}"
+
                 r_c1, r_c2 = st.columns(2)
                 with r_c1:
                     with st.container(border=True):
-                        st.markdown("**긍정 보도 견인 요인**")
+                        st.markdown("**긍정 이슈**")
                         _p_drvs = s_ai_rep.get("positive_drivers") or []
-                        st.markdown("\n".join(f"- {x}" for x in _p_drvs) if _p_drvs else "- 특이 사항 없음")
+                        st.markdown("\n".join(_fmt_issue_line(x) for x in _p_drvs) if _p_drvs else "- 특이 사항 없음")
                 with r_c2:
                     with st.container(border=True):
-                        st.markdown("**부정·주의 보도 요인**")
+                        st.markdown("**부정 이슈**")
                         _n_drvs = s_ai_rep.get("risk_drivers") or []
-                        st.markdown("\n".join(f"- {x}" for x in _n_drvs) if _n_drvs else "- 특이 부정 이슈 없음")
+                        st.markdown("\n".join(_fmt_issue_line(x) for x in _n_drvs) if _n_drvs else "- 특이 부정 이슈 없음")
                 _imp_list = s_ai_rep.get("pr_implications") or []
                 if _imp_list:
                     with st.container(border=True):

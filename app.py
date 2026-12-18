@@ -764,7 +764,8 @@ def _render_file_bar_rows_html(entries: list[tuple[str, str]]) -> str:
         + "</div>"
         for fname, meta in entries
     )
-    return f'<div class="otr-fb-filename otr-fb-filename-scroll">{rows_html}</div>'
+    single_cls = " otr-fb-single" if len(entries) == 1 else ""
+    return f'<div class="otr-fb-filename otr-fb-filename-scroll{single_cls}">{rows_html}</div>'
 
 
 def _render_busy_progress(slot: Any, verb: str, pct: int, *, secondary: bool = False) -> None:
@@ -821,31 +822,23 @@ def _split_comment_title_and_issue(query_text: str) -> tuple[str, str]:
     return first_line, rest
 
 
-@st.dialog("코멘트 상세 보기", width="large")
+@st.dialog("\u200b", width="large")
 def open_comment_view_dialog(item: dict[str, Any]) -> None:
     """외부 대응 리스트(코멘트) [열기] 버튼 클릭 시 제목과 이슈를 분리하고 상세 코멘트 전체를 표시합니다."""
-    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
+    st.markdown('<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>', unsafe_allow_html=True)
     cid = int(item["id"])
     c_title, c_issue = _split_comment_title_and_issue(str(item.get("query") or ""))
     st.markdown(f"### {c_title or '(제목 없음)'}")
-    _cv_meta = [
-        f"날짜: {str(item.get('created_at') or item.get('updated_at') or '')[:16]}",
-        f"분류: {item.get('issue_tag') or '-'}",
-        f"성향: {item.get('tone') or '-'}",
-        f"상태: {item.get('status') or '-'}",
-    ]
-    if str(item.get("media_outlet") or "").strip():
-        _cv_meta.append(f"매체: {str(item.get('media_outlet')).strip()}")
-    if str(item.get("reporter") or "").strip():
-        _cv_meta.append(f"기자: {str(item.get('reporter')).strip()}")
-    st.caption(" · ".join(_cv_meta))
+    _cv_date = str(item.get("created_at") or item.get("updated_at") or "")[:10]
+    if _cv_date:
+        st.caption(f"날짜: {_cv_date}")
     if c_issue:
         with st.container(border=True):
             st.markdown("**이슈**")
             st.markdown(c_issue.replace("\n", "  \n"))
     render_comment_card(
-        title="1. 기본형 코멘트",
-        subtitle=f"{item.get('issue_tag', '')} · {item.get('tone', '')}",
+        title="",
+        subtitle="",
         body=item.get("basic_comment", ""),
         variant="basic",
         copy_label="기본형 복사",
@@ -1109,10 +1102,10 @@ def _ref_doc_display_date(rd: dict[str, Any]) -> str:
     return auto or str(rd.get("uploaded_at", ""))[:10]
 
 
-@st.dialog("자료 원문 보기", width="large")
+@st.dialog("\u200b", width="large")
 def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
     """업로드 자료 [열기] 버튼 클릭 시 본문 전체와 하단 원본 첨부파일 링크를 팝업으로 표시합니다."""
-    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
+    st.markdown('<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>', unsafe_allow_html=True)
     rd_id = int(rd["id"])
     live_rd = db.get_reference_doc(crypto, rd_id) or rd
     rd_rel = _ref_doc_display_date(live_rd)
@@ -2005,15 +1998,16 @@ def render_accumulated_history_table(
 
     if mode in ("comment", "unified"):
         with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
-            _cm_col_spec = [0.60, 0.96, 0.90, 3.44, 0.50, 0.50]
+            _cm_col_spec = [0.50, 0.92, 0.78, 0.98, 3.42, 0.50, 0.50]
             with st.container(key=f"otr_ext_hdr_{state_prefix}"):
-                ch1, ch2, ch3, ch4, ch5, ch6 = st.columns(_cm_col_spec, vertical_alignment="center")
+                ch1, ch2, ch3, ch4, ch5, ch6, ch7 = st.columns(_cm_col_spec, vertical_alignment="center")
                 ch1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                 ch2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                 ch3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-                ch4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-                ch5.markdown("", unsafe_allow_html=True)
+                ch4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
+                ch5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
                 ch6.markdown("", unsafe_allow_html=True)
+                ch7.markdown("", unsafe_allow_html=True)
 
             _last_off = len(page_items) - 1
             for offset, it in enumerate(page_items):
@@ -2036,13 +2030,20 @@ def render_accumulated_history_table(
                     "밀어내기": "#6D28D9",
                     "질의응답": "#1B4F72",
                 }.get(badge_label, "#1B4F72")
+                outlet_disp = str(it.get("media_outlet") or "").strip()
+                if not outlet_disp:
+                    _m_ext_med = _re_mod.search(r"매체:\s*([^|]+)", str(it.get("memo") or ""))
+                    if _m_ext_med and _m_ext_med.group(1).strip() not in ("", "-"):
+                        outlet_disp = _m_ext_med.group(1).strip()
+                if not outlet_disp:
+                    outlet_disp = "-"
                 _title_btn_lbl = _escape_btn_label(
                     f"[고정] {title_line}" if it.get("is_pinned") else title_line
                 )
                 _row_stripe = "even" if offset % 2 == 0 else "odd"
                 _row_last = "_last" if offset == _last_off else ""
                 with st.container(key=f"otr_ext_row_{_row_stripe}{_row_last}_{state_prefix}_{cur_page}_{offset}"):
-                    r1, r2, r3, r4, r5, r6 = st.columns(_cm_col_spec, vertical_alignment="center")
+                    r1, r2, r3, r4, r5, r6, r7 = st.columns(_cm_col_spec, vertical_alignment="center")
                     r1.markdown(
                         f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                         unsafe_allow_html=True,
@@ -2056,7 +2057,12 @@ def render_accumulated_history_table(
                         f"{_html_mod.escape(badge_label)}</div>",
                         unsafe_allow_html=True,
                     )
-                    if r4.button(
+                    r4.markdown(
+                        f"<div style='text-align:center;font-size:0.84rem;color:#334155;word-break:keep-all;'>"
+                        f"{_html_mod.escape(outlet_disp)}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    if r5.button(
                         _title_btn_lbl,
                         type="tertiary",
                         key=f"{state_prefix}_open_{cid}_{cur_page}",
@@ -2093,7 +2099,7 @@ def render_accumulated_history_table(
                         if str(it.get("followup_qa") or "").strip():
                             _dl_body += f"\n\n[예상 Q&A]\n{str(it.get('followup_qa') or '').strip()}"
                         _dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", _dl_title).strip() or f"response_{cid}"
-                    r5.download_button(
+                    r6.download_button(
                         "",
                         data=("\ufeff" + _dl_body).encode("utf-8"),
                         file_name=f"{_dl_stem}.txt",
@@ -2103,7 +2109,7 @@ def render_accumulated_history_table(
                         key=f"{state_prefix}_dl_{cid}_{cur_page}",
                         use_container_width=True,
                     )
-                    if r6.button(
+                    if r7.button(
                         "",
                         icon=":material/edit:",
                         help="수정 / 삭제",
@@ -2126,15 +2132,16 @@ def render_accumulated_history_table(
 
     # 4번 탭 팩트체크 외부 대응 리스트도 코멘트 탭 리스트와 동일한 10줄 표·제목 클릭 원문 열기 형태
     with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
-        _fc_col_spec = [0.62, 0.96, 1.02, 3.30, 0.50, 0.50]
+        _fc_col_spec = [0.50, 0.92, 0.78, 0.98, 3.42, 0.50, 0.50]
         with st.container(key=f"otr_ext_hdr_{state_prefix}"):
-            fh1, fh2, fh3, fh4, fh5, fh6 = st.columns(_fc_col_spec, vertical_alignment="center")
+            fh1, fh2, fh3, fh4, fh5, fh6, fh7 = st.columns(_fc_col_spec, vertical_alignment="center")
             fh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
             fh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
             fh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
-            fh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
-            fh5.markdown("", unsafe_allow_html=True)
+            fh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
+            fh5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
             fh6.markdown("", unsafe_allow_html=True)
+            fh7.markdown("", unsafe_allow_html=True)
 
         _fc_last_off = len(page_items) - 1
         for offset, it in enumerate(page_items):
@@ -2143,15 +2150,18 @@ def render_accumulated_history_table(
             dt_short = str(it.get("created_at") or it.get("updated_at") or "")[:10]
             raw_title = str(it.get("query") or "").replace("[팩트체크]", "").strip()
             memo_raw = str(it.get("memo") or "").strip()
-            media_lbl = "팩트체크"
-            _m_med = _re_mod.search(r"매체:\s*([^|]+)", memo_raw)
-            if _m_med and _m_med.group(1).strip() not in ("", "-"):
-                media_lbl = _m_med.group(1).strip()
+            media_lbl = str(it.get("media_outlet") or "").strip()
+            if not media_lbl:
+                _m_med = _re_mod.search(r"매체:\s*([^|]+)", memo_raw)
+                if _m_med and _m_med.group(1).strip() not in ("", "-"):
+                    media_lbl = _m_med.group(1).strip()
+            if not media_lbl:
+                media_lbl = "-"
 
             _fc_stripe = "even" if offset % 2 == 0 else "odd"
             _fc_last = "_last" if offset == _fc_last_off else ""
             with st.container(key=f"otr_ext_row_{_fc_stripe}{_fc_last}_{state_prefix}_{cur_page}_{offset}"):
-                fr1, fr2, fr3, fr4, fr5, fr6 = st.columns(_fc_col_spec, vertical_alignment="center")
+                fr1, fr2, fr3, fr4, fr5, fr6, fr7 = st.columns(_fc_col_spec, vertical_alignment="center")
                 fr1.markdown(
                     f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                     unsafe_allow_html=True,
@@ -2161,11 +2171,16 @@ def render_accumulated_history_table(
                     unsafe_allow_html=True,
                 )
                 fr3.markdown(
-                    f"<div style='text-align:center;font-size:0.85rem;font-weight:600;color:#1B4F72;'>"
+                    "<div style='text-align:center;font-size:0.84rem;font-weight:600;color:#B45309;white-space:nowrap;'>"
+                    "팩트체크</div>",
+                    unsafe_allow_html=True,
+                )
+                fr4.markdown(
+                    f"<div style='text-align:center;font-size:0.84rem;color:#334155;word-break:keep-all;'>"
                     f"{_html_mod.escape(media_lbl)}</div>",
                     unsafe_allow_html=True,
                 )
-                if fr4.button(
+                if fr5.button(
                     _escape_btn_label(raw_title or "(제목 없음)"),
                     type="tertiary",
                     key=f"{state_prefix}_open_{fid}_{cur_page}",
@@ -2182,7 +2197,7 @@ def render_accumulated_history_table(
                     f"[정정 및 사실 보완 요청 문안]\n{str(it.get('basic_comment') or '')}"
                 )
                 fc_dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", raw_title).strip() or f"factcheck_{fid}"
-                fr5.download_button(
+                fr6.download_button(
                     "",
                     data=("\ufeff" + fc_dl_body).encode("utf-8"),
                     file_name=f"{fc_dl_stem}.txt",
@@ -2192,7 +2207,7 @@ def render_accumulated_history_table(
                     key=f"{state_prefix}_dl_{fid}_{cur_page}",
                     use_container_width=True,
                 )
-                if fr6.button(
+                if fr7.button(
                     "",
                     icon=":material/edit:",
                     help="팩트체크 수정 / 삭제",
@@ -9036,4 +9051,5 @@ with tab_stats:
 # [탭 10] 스티커 (PC · 모바일 공통 스티커 메모 탭)
 # ======================================================================
 with tab_sticky:
-    _render_sticky_cards_body(key_prefix="", mobile_mode=True)
+    with st.container(key="otr_sticky_tab_wrap"):
+        _render_sticky_cards_body(key_prefix="", mobile_mode=True)

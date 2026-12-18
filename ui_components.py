@@ -395,14 +395,19 @@ def render_comment_card(
 
     formatted_copy = _INLINE_BOLD_RE.sub(r"\1", format_body_paragraphs(body or ""))
     body_html = _render_paragraphs_html(body or "")
+    header_html = ""
+    if title or subtitle:
+        header_html = (
+            f'<div class="otr-card-header">'
+            f'<span class="otr-card-title">{html.escape(title)}</span>'
+            f'<span class="otr-card-sub">{html.escape(subtitle)}</span>'
+            f"</div>"
+        )
 
     st.markdown(
         f"""
         <div class="otr-card {variant_cls}">
-            <div class="otr-card-header">
-                <span class="otr-card-title">{html.escape(title)}</span>
-                <span class="otr-card-sub">{html.escape(subtitle)}</span>
-            </div>
+            {header_html}
             <div class="otr-card-body">{body_html}</div>
         </div>
         """,

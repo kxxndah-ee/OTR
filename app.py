@@ -888,7 +888,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     """외부 대응 리스트(코멘트) [수정] 버튼 클릭 시 제목·이슈를 분리해 수정 및 삭제를 제공합니다."""
     aid = int(item["id"])
     init_title, init_issue = _split_comment_title_and_issue(str(item.get("query") or ""))
-    e_title = st.text_input("제목", value=init_title, key=f"dlg_ce_title_{aid}")
+    e_title = st.text_input("제목", value=init_title, placeholder="제목", key=f"dlg_ce_title_{aid}", label_visibility="collapsed")
     em1, em2, em3 = st.columns(3)
     with em1:
         _ce_dt_raw = str(item.get("created_at") or item.get("updated_at") or "")
@@ -896,12 +896,15 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             _ce_date_val = datetime.strptime(_ce_dt_raw[:10], "%Y-%m-%d").date()
         except ValueError:
             _ce_date_val = datetime.now(KST).date()
-        e_date = st.date_input("날짜", value=_ce_date_val, key=f"dlg_ce_date_{aid}")
+        e_date = st.date_input("날짜", value=_ce_date_val, key=f"dlg_ce_date_{aid}", label_visibility="collapsed")
     with em2:
-        e_outlet = st.text_input("매체명", value=str(item.get("media_outlet") or ""), placeholder="매체명", key=f"dlg_ce_outlet_{aid}")
+        e_outlet = st.text_input("매체명", value=str(item.get("media_outlet") or ""), placeholder="매체명", key=f"dlg_ce_outlet_{aid}", label_visibility="collapsed")
     with em3:
-        e_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_ce_reporter_{aid}")
-    e_issue = st.text_area("이슈", value=init_issue, height="content", key=f"dlg_ce_issue_{aid}")
+        e_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_ce_reporter_{aid}", label_visibility="collapsed")
+    if init_issue.strip():
+        e_issue = st.text_area("이슈", value=init_issue, placeholder="이슈", height="content", key=f"dlg_ce_issue_{aid}", label_visibility="collapsed")
+    else:
+        e_issue = ""
     ec1, ec2, ec3 = st.columns(3)
     with ec1:
         cur_tag = str(item.get("issue_tag") or ISSUE_TAGS[0])
@@ -910,6 +913,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             ISSUE_TAGS,
             index=ISSUE_TAGS.index(cur_tag) if cur_tag in ISSUE_TAGS else 0,
             key=f"dlg_ce_tag_{aid}",
+            label_visibility="collapsed",
         )
     with ec2:
         cur_tone = str(item.get("tone") or TONE_OPTIONS[1])
@@ -918,6 +922,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             TONE_OPTIONS,
             index=TONE_OPTIONS.index(cur_tone) if cur_tone in TONE_OPTIONS else 0,
             key=f"dlg_ce_tone_{aid}",
+            label_visibility="collapsed",
         )
     with ec3:
         cur_status = str(item.get("status") or ARCHIVE_STATUSES[0])
@@ -926,13 +931,19 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             ARCHIVE_STATUSES,
             index=ARCHIVE_STATUSES.index(cur_status) if cur_status in ARCHIVE_STATUSES else 0,
             key=f"dlg_ce_status_{aid}",
+            label_visibility="collapsed",
         )
-    e_basic = st.text_area("1. 기본형 코멘트", value=str(item.get("basic_comment") or ""), height="content", key=f"dlg_ce_basic_{aid}")
-    e_short = st.text_area("2. 축약형 (단신·인용용)", value=str(item.get("short_comment") or ""), height="content", key=f"dlg_ce_short_{aid}")
-    e_risk = st.text_area("3. 리스크 방어형", value=str(item.get("risk_comment") or ""), height="content", key=f"dlg_ce_risk_{aid}")
-    e_check = st.text_area("4. 체크포인트", value=str(item.get("checkpoints") or ""), height="content", key=f"dlg_ce_chk_{aid}")
-    e_cite = st.text_area("5. 인용 근거 및 출처", value=str(item.get("citations") or ""), height="content", key=f"dlg_ce_cite_{aid}")
-    e_memo = st.text_input("내부 메모", value=str(item.get("memo") or ""), key=f"dlg_ce_memo_{aid}")
+    e_basic = st.text_area("1. 기본형 코멘트", value=str(item.get("basic_comment") or ""), placeholder="코멘트", height="content", key=f"dlg_ce_basic_{aid}", label_visibility="collapsed")
+    _init_short = str(item.get("short_comment") or "")
+    e_short = st.text_area("2. 축약형 (단신·인용용)", value=_init_short, height="content", key=f"dlg_ce_short_{aid}") if _init_short.strip() else ""
+    _init_risk = str(item.get("risk_comment") or "")
+    e_risk = st.text_area("3. 리스크 방어형", value=_init_risk, height="content", key=f"dlg_ce_risk_{aid}") if _init_risk.strip() else ""
+    _init_check = str(item.get("checkpoints") or "")
+    e_check = st.text_area("4. 체크포인트", value=_init_check, height="content", key=f"dlg_ce_chk_{aid}") if _init_check.strip() else ""
+    _init_cite = str(item.get("citations") or "")
+    e_cite = st.text_area("5. 인용 근거 및 출처", value=_init_cite, height="content", key=f"dlg_ce_cite_{aid}") if _init_cite.strip() else ""
+    _init_memo = str(item.get("memo") or "")
+    e_memo = st.text_input("내부 메모", value=_init_memo, key=f"dlg_ce_memo_{aid}") if _init_memo.strip() else ""
     e_pin = st.checkbox("상단 고정", value=bool(item.get("is_pinned")), key=f"dlg_ce_pin_{aid}")
 
     eb1, eb2 = st.columns([2.0, 1.0])
@@ -1071,7 +1082,6 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
         fe_outlet = st.text_input("매체명", value=_fce_init_outlet, placeholder="매체명", key=f"dlg_fce_outlet_{fid}")
     with fm3:
         fe_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_fce_reporter_{fid}")
-    fe_memo = st.text_input("매체 · 검출 요약", value=str(item.get("memo") or ""), key=f"dlg_fce_memo_{fid}")
     fe_summary = st.text_area("팩트체크 총평", value=str(item.get("short_comment") or ""), height="content", key=f"dlg_fce_sum_{fid}")
     fe_chk = st.text_area("항목별 대조 내역", value=str(item.get("checkpoints") or ""), height="content", key=f"dlg_fce_chk_{fid}")
     fe_corr = st.text_area("정정 및 사실 보완 요청 문안", value=str(item.get("basic_comment") or ""), height="content", key=f"dlg_fce_corr_{fid}")
@@ -1096,7 +1106,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
                 checkpoints=fe_chk.strip(),
                 citations=fe_cite.strip(),
                 followup_qa=str(item.get("followup_qa") or ""),
-                memo=fe_memo.strip(),
+                memo=str(item.get("memo") or "").strip(),
                 is_pinned=bool(item.get("is_pinned")),
                 created_at=_fce_new_created,
                 media_outlet=fe_outlet.strip(),
@@ -1183,10 +1193,9 @@ def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
                 )
 
 
-@st.dialog("업로드 자료 수정", width="large")
+@st.dialog("\u200b", width="large")
 def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
     """업로드 자료 [수정] 아이콘 클릭 시 제목·분류·매체·파일명·본문 수정, 브리핑 및 삭제를 팝업으로 제공합니다."""
-    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     rd_id = int(rd["id"])
     live_rd = db.get_reference_doc(crypto, rd_id) or rd
     rd_key = f"upload:{rd_id}"
@@ -1198,35 +1207,57 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
         live_rd.get("title", ""), live_rd.get("filename", "")
     )
 
-    st.caption(
-        f"파일명: {live_rd['filename']} · 글자 수: {live_rd['char_count']:,}자 · 업로드: {live_rd['uploaded_at']}"
-        + (" · 브리핑 완료" if rd_brief else "")
-    )
+    rde_h1, rde_h2 = st.columns([3.6, 1.0], vertical_alignment="center")
+    with rde_h1:
+        st.markdown(
+            '<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>'
+            '<h3 class="otr-dlg-top-title">업로드 자료 수정</h3>',
+            unsafe_allow_html=True,
+        )
+    with rde_h2:
+        if st.button("삭제", key=f"dlg_del_ref_{rd_id}", use_container_width=True):
+            _rf_del_name = str(rd.get("filename") or "")
+            _m_ca = _re_mod.match(r"^comment_archive_(\d+)\.txt$", _rf_del_name)
+            if _m_ca:
+                db.delete_qa_archive(int(_m_ca.group(1)))
+            db.delete_reference_doc(rd_id)
+            db.log_audit(
+                event_type="REF_DOC_DELETED",
+                actor_role=current_role,
+                success=True,
+                detail=f"참고자료 #{rd_id} ({rd['title']}) 삭제",
+            )
+            sync_vault_after_mutation(f"delete ref_doc #{rd_id}")
+            st.rerun()
+
     dc1, dc2 = st.columns([2.0, 1.0])
     with dc1:
-        d_title = st.text_input("제목", value=str(live_rd.get("title") or ""), key=f"dlg_edit_title_{rd_id}")
+        d_title = st.text_input("제목", value=str(live_rd.get("title") or ""), placeholder="제목", key=f"dlg_edit_title_{rd_id}", label_visibility="collapsed")
     with dc2:
-        d_type = st.selectbox("분류", type_choices, index=cur_type_idx, key=f"dlg_edit_type_{rd_id}")
+        d_type = st.selectbox("분류", type_choices, index=cur_type_idx, key=f"dlg_edit_type_{rd_id}", label_visibility="collapsed")
     dm1, dm2, dm3 = st.columns([1.0, 1.0, 1.0])
     with dm1:
         try:
             _cur_doc_date = datetime.strptime(_ref_doc_display_date(live_rd), "%Y-%m-%d").date()
         except ValueError:
             _cur_doc_date = datetime.now(KST).date()
-        d_date = st.date_input("날짜", value=_cur_doc_date, key=f"dlg_edit_date_{rd_id}")
+        d_date = st.date_input("날짜", value=_cur_doc_date, key=f"dlg_edit_date_{rd_id}", label_visibility="collapsed")
     with dm2:
-        d_outlet = st.text_input("매체명", value=cur_outlet, placeholder="매체명", key=f"dlg_edit_outlet_{rd_id}")
+        d_outlet = st.text_input("매체명", value=cur_outlet, placeholder="매체명", key=f"dlg_edit_outlet_{rd_id}", label_visibility="collapsed")
     with dm3:
-        d_reporter = st.text_input("기자명", value=str(live_rd.get("reporter") or ""), placeholder="기자명", key=f"dlg_edit_reporter_{rd_id}")
+        d_reporter = st.text_input("기자명", value=str(live_rd.get("reporter") or ""), placeholder="기자명", key=f"dlg_edit_reporter_{rd_id}", label_visibility="collapsed")
     d_fname = st.text_input(
         "파일명 (날짜 자동 인식에 활용)",
         value=str(live_rd.get("filename") or ""),
+        placeholder="파일명",
         key=f"dlg_edit_fname_{rd_id}",
+        label_visibility="collapsed",
     )
     d_replace_file = st.file_uploader(
         "파일 변경 (선택 · 새 파일로 원문 교체)",
         type=["hwp", "hwpx", "pdf", "docx", "txt", "md", "csv", "xlsx", "xls"],
         key=f"dlg_replace_ref_{rd_id}",
+        label_visibility="collapsed",
     )
     d_replace_text: str | None = None
     d_replace_name: str = ""
@@ -1247,9 +1278,9 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
         except Exception as _rep_exc:
             st.error(f"교체 파일 텍스트 추출 실패: {_rep_exc}")
     _body_default = d_replace_text if d_replace_text is not None else str(live_rd.get("content") or "")
-    d_body = st.text_area("본문 내용", value=_body_default, height="content", key=f"dlg_edit_body_{rd_id}")
+    d_body = st.text_area("본문 내용", value=_body_default, placeholder="본문 내용", height="content", key=f"dlg_edit_body_{rd_id}", label_visibility="collapsed")
 
-    db1, db2, db3 = st.columns([1.3, 1.3, 0.8])
+    db1, db2 = st.columns([1.0, 1.0])
     with db1:
         if st.button("변경 저장", type="primary", key=f"dlg_save_ref_{rd_id}", use_container_width=True):
             _final_content = d_body
@@ -1299,21 +1330,6 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
                 st.error(str(exc))
             except Exception as exc:
                 st.error(f"브리핑 실패: {exc}")
-    with db3:
-        if st.button("삭제", key=f"dlg_del_ref_{rd_id}", use_container_width=True):
-            _rf_del_name = str(rd.get("filename") or "")
-            _m_ca = _re_mod.match(r"^comment_archive_(\d+)\.txt$", _rf_del_name)
-            if _m_ca:
-                db.delete_qa_archive(int(_m_ca.group(1)))
-            db.delete_reference_doc(rd_id)
-            db.log_audit(
-                event_type="REF_DOC_DELETED",
-                actor_role=current_role,
-                success=True,
-                detail=f"참고자료 #{rd_id} ({rd['title']}) 삭제",
-            )
-            sync_vault_after_mutation(f"delete ref_doc #{rd_id}")
-            st.rerun()
 
     if rd_brief:
         st.divider()

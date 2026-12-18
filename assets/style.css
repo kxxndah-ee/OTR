@@ -2691,20 +2691,20 @@ a.otr-tbl-title-link:hover {
     flex: 0 0 auto !important;
 }
 
-/* 파일 리스트(5번 컬럼) 및 외부 대응 리스트(5번 컬럼): 제목 헤더는 가운데 정렬, 게시글 제목 버튼은 왼쪽 정렬 (PC) */
-:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5)),
-:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5)) [data-testid="stVerticalBlock"],
-:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5)) [data-testid="stElementContainer"],
-:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5)) [data-testid="stButton"],
-:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5)) [data-testid="stTooltipHoverTarget"] {
+/* 파일 리스트(5번 컬럼), 외부 대응 리스트(5번 컬럼), 저장된 메모(3번 컬럼): 제목 헤더는 가운데 정렬, 게시글 제목 버튼은 왼쪽 정렬 (PC) */
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_memo_row_"] [data-testid="stColumn"]:nth-child(3)),
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_memo_row_"] [data-testid="stColumn"]:nth-child(3)) [data-testid="stVerticalBlock"],
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_memo_row_"] [data-testid="stColumn"]:nth-child(3)) [data-testid="stElementContainer"],
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_memo_row_"] [data-testid="stColumn"]:nth-child(3)) [data-testid="stButton"],
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_memo_row_"] [data-testid="stColumn"]:nth-child(3)) [data-testid="stTooltipHoverTarget"] {
     width: 100% !important;
     align-items: flex-start !important;
     justify-content: flex-start !important;
     text-align: left !important;
 }
 
-:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5)) [data-testid="stButton"] button,
-:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5)) [data-testid="stButton"] button > div {
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_memo_row_"] [data-testid="stColumn"]:nth-child(3)) [data-testid="stButton"] button,
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_memo_row_"] [data-testid="stColumn"]:nth-child(3)) [data-testid="stButton"] button > div {
     display: flex !important;
     justify-content: flex-start !important;
     align-items: center !important;
@@ -2712,8 +2712,8 @@ a.otr-tbl-title-link:hover {
     width: 100% !important;
 }
 
-:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5)) [data-testid="stButton"] button [data-testid="stMarkdownContainer"],
-:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5)) [data-testid="stButton"] button p {
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_memo_row_"] [data-testid="stColumn"]:nth-child(3)) [data-testid="stButton"] button [data-testid="stMarkdownContainer"],
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_memo_row_"] [data-testid="stColumn"]:nth-child(3)) [data-testid="stButton"] button p {
     width: 100% !important;
     text-align: left !important;
     justify-content: flex-start !important;

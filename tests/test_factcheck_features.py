@@ -152,39 +152,93 @@ def main() -> None:
     assert "2026년 12월 15일\n송호길 기자\n" in norm_body
     assert "\n26. 12. 17. 오전 8:57 인쇄" in norm_body
 
+    _test_doc_sources = [
+        {"kind": "archive", "id": 77, "updated_at": "2026-12-16", "status": "검토 초안"},
+        {"kind": "ref", "id": 88, "doc_type": "IR 자료", "title": "2025년 4분기 IR", "release_date": "2026-02-10"},
+    ]
+    _test_claims = [
+        {
+            "item_label": "직원",
+            "sentence": "직원은 547명이다.",
+            "article_phrase": "547명",
+            "verdict": "불일치",
+            "article_value": "547명",
+            "db_value": "금융감독원 전자공시시스템(DART) 543명",
+            "source_rcept_nos": ["20261117000120"],
+            "source_notes": "선별 코멘트 DB (2026-12-16 검토 초안)",
+            "reasoning": "",
+        },
+        {
+            "item_label": "수주",
+            "sentence": "비중은 54.3%였다.",
+            "article_phrase": "54.3%",
+            "verdict": "일치",
+            "article_value": "54.3%",
+            "db_value": "54.3%",
+            "source_rcept_nos": [],
+            "source_notes": "2025년 4분기 IR",
+            "reasoning": "",
+        },
+        {
+            "item_label": "시스템",
+            "sentence": "코오롱글로벌 전자공시시스템에 따르면",
+            "article_phrase": "코오롱글로벌 전자공시시스템",
+            "verdict": "불일치",
+            "article_value": "코오롱글로벌 전자공시시스템",
+            "db_value": "금융감독원 전자공시시스템(DART)",
+            "source_rcept_nos": [],
+            "source_notes": "선별 코멘트 DB (2026-12-16 검토 초안)",
+            "reasoning": "",
+        },
+    ]
+
     html = build_factcheck_report_html(
         title="t",
         media="m",
         url="",
         published="2026-12-15",
-        article_body="직원은 547명이다. 비중은 54.3%였다.",
-        claims=[
-            {"item_label": "직원", "sentence": "직원은 547명이다.", "article_phrase": "547명", "verdict": "불일치", "article_value": "547명", "db_value": "543명", "source_rcept_nos": ["20261117000120"], "source_notes": "", "reasoning": ""}
-        ],
+        article_body="직원은 547명이다. 비중은 54.3%였다. 코오롱글로벌 전자공시시스템에 따르면",
+        claims=_test_claims,
         source_labels={"20261117000120": {"report_nm": "[기재정정]분기보고서 (2026.09)", "rcept_dt": "20261117", "dart_url": ""}},
+        doc_sources=_test_doc_sources,
+        app_base_url="https://ontherecord-pr.streamlit.app",
     )
     assert "<del>547명</del>" in html and "rcpNo=20261117000120" in html and "11월17일" in html
     assert "text-align:justify" in html and "word-break:keep-all" in html
+    assert "뉴스 팩트체크 결과</h1>" not in html and "취소선: 공시와 다른 숫자" not in html
+    assert "https://ontherecord-pr.streamlit.app/?view_comment=77" in html
+    assert "https://ontherecord-pr.streamlit.app/?view_doc=88" in html
+    assert "dart.fss.or.kr/dsab007/main.do" in html
 
     pdf_bytes = build_factcheck_report_pdf(
         title="테스트 기사 & 제목",
         media="테스트매체",
         url="https://example.com/news?a=1&b=2",
         published="2026-12-15",
-        article_body=broken_body + "\n직원은 547명이다. 비중은 54.3%였다.",
-        claims=[
-            {"item_label": "직원", "sentence": "직원은 547명이다.", "article_phrase": "547명", "verdict": "불일치", "article_value": "547명", "db_value": "543명", "source_rcept_nos": ["20261117000120"], "source_notes": "", "reasoning": ""},
-            {"item_label": "수주", "sentence": "비중은 54.3%였다.", "article_phrase": "54.3%", "verdict": "일치", "article_value": "54.3%", "db_value": "54.3%", "source_rcept_nos": [], "source_notes": "IR 자료", "reasoning": ""},
-        ],
+        article_body=broken_body + "\n직원은 547명이다. 비중은 54.3%였다. 코오롱글로벌 전자공시시스템에 따르면",
+        claims=_test_claims,
         source_labels={"20261117000120": {"report_nm": "[기재정정]분기보고서 (2026.09)", "rcept_dt": "20261117", "dart_url": ""}},
         summary="총평 요약입니다.",
         correction="정정 요청 문안입니다.",
+        doc_sources=_test_doc_sources,
+        app_base_url="https://ontherecord-pr.streamlit.app",
     )
     assert pdf_bytes.startswith(b"%PDF-")
     pdf_reader = PdfReader(io.BytesIO(pdf_bytes))
     assert len(pdf_reader.pages) >= 1
     pdf_text = "\n".join(p.extract_text() or "" for p in pdf_reader.pages)
     assert "547" in pdf_text and "543" in pdf_text
+    assert "뉴스 팩트체크 결과" not in pdf_text and "취소선: 공시와 다른 숫자" not in pdf_text
+    pdf_uris: list[str] = []
+    for _pg in pdf_reader.pages:
+        for _ann in _pg.get("/Annots") or []:
+            _obj = _ann.get_object()
+            _act = _obj.get("/A") or {}
+            if "/URI" in _act:
+                pdf_uris.append(str(_act["/URI"]))
+    assert any("?view_comment=77" in u for u in pdf_uris)
+    assert any("?view_doc=88" in u for u in pdf_uris)
+    assert any("dart.fss.or.kr" in u for u in pdf_uris)
     print("FACTCHECK FEATURE TESTS PASSED!")
 
 

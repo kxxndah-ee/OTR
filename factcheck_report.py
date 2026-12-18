@@ -16,6 +16,9 @@ from pathlib import Path as _Path
 from typing import Any
 
 _VERDICT_ORDER = ("불일치", "일치", "일부 확인", "공시에서 확인 안 됨")
+_DART_CORP_SEARCH_URL = (
+    "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%BD%94%EC%98%A4%EB%A1%B1%EA%B8%80%EB%A1%9C%EB%B2%8C"
+)
 
 _STANDALONE_KO_1CHAR = frozenset(
     "것수등및더또그이저한두세네큰새전현총약안못잘다각매별간내외중상하앞뒤"
@@ -28,16 +31,16 @@ _NXT_BOUNDARY_RE = _re.compile(
 
 _CSS = """
 body{margin:0;background:#f4f5f7;color:#1f2328;font:17px/1.85 'Malgun Gothic','Apple SD Gothic Neo',sans-serif}
-main{max-width:860px;margin:0 auto;padding:32px 20px 64px}
-h1{font-size:22px;margin:0 0 8px} h2{font-size:21px;line-height:1.5;margin:0 0 4px} h3{font-size:17px;margin:32px 0 8px}
-.meta{color:#59636e;font-size:14px;line-height:1.7;margin:0 0 20px;padding:0;list-style:none}
-article{background:#fff;border:1px solid #d9dee3;border-radius:8px;padding:28px 32px;margin:24px 0}
+main{max-width:860px;margin:0 auto;padding:12px 16px 40px}
+h1{font-size:22px;margin:0 0 8px} h2{font-size:21px;line-height:1.5;margin:0 0 4px} h3{font-size:17px;margin:28px 0 8px}
+.meta{color:#59636e;font-size:14px;line-height:1.7;margin:0 0 18px;padding:0;list-style:none}
+article{background:#fff;border:1px solid #d9dee3;border-radius:8px;padding:24px 28px;margin:0 0 20px}
 article p{margin:0 0 14px;text-align:justify;text-justify:inter-word;word-break:keep-all;overflow-wrap:break-word;line-height:1.85}
 del{color:#b42318;text-decoration:line-through;text-decoration-thickness:2px}
 .no{display:inline-block;min-width:20px;padding:0 5px;box-sizing:border-box;border-radius:10px;background:#b42318;color:#fff;
  font-size:12px;line-height:20px;font-weight:700;text-align:center;margin:0 3px;vertical-align:2px}
 .no.chkno{background:#7a4d00}
-.src{color:#0b5394;font-size:14px;font-weight:600} .src a,td a{color:#0b5394}
+.src{color:#475569;font-size:14px;font-weight:500} .src a,td a{color:#0b5394;font-weight:600;text-decoration:underline;cursor:pointer}
 mark{background:#fff1b8;color:inherit;padding:0 2px} .chk{color:#7a4d00;font-size:14px}
 .wrap{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.6}
 th,td{border:1px solid #d9dee3;padding:8px 10px;text-align:left;vertical-align:top;word-break:keep-all;overflow-wrap:break-word} th{background:#f4f5f7;white-space:nowrap}
@@ -166,6 +169,106 @@ def count_verdicts(claims: list[dict[str, Any]]) -> dict[str, int]:
     return out
 
 
+def _resolve_note_link(
+    note_text: str,
+    *,
+    source_labels: dict[str, dict[str, str]],
+    doc_sources: list[dict[str, Any]],
+    app_base_url: str,
+) -> str:
+    """source_notes 또는 DB 출처 문구에 연결 가능한 실제 URL(공시·업로드 파일·코멘트)을 찾습니다."""
+    txt = str(note_text or "").strip()
+    if not txt:
+        return ""
+    m_rno = _re.search(r"\b(20\d{12})\b", txt)
+    if m_rno:
+        return _dart_url(m_rno.group(1))
+    base = (app_base_url or "https://ontherecord-pr.streamlit.app").rstrip("/")
+    low = txt.lower()
+    for src in doc_sources or []:
+        kind = str(src.get("kind") or "")
+        if kind == "dart":
+            rno = str(src.get("rcept_no") or "").strip()
+            rnm = str(src.get("report_nm") or "").strip()
+            rdt = str(src.get("rcept_dt") or "").strip()
+            dt_iso = f"{rdt[:4]}-{rdt[4:6]}-{rdt[6:8]}" if len(rdt) == 8 else ""
+            dt_dot = dt_iso.replace("-", ".") if dt_iso else ""
+            if (rno and rno in txt) or (rnm and len(rnm) >= 3 and rnm.lower() in low) or (dt_iso and (dt_iso in txt or dt_dot in txt)):
+                return str(src.get("url") or (f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rno}" if rno else ""))
+        elif kind == "ref":
+            rid = src.get("id")
+            rtitle = str(src.get("title") or "").strip()
+            rtype = str(src.get("doc_type") or "").strip()
+            rdate = str(src.get("release_date") or "").strip()
+            if not rid:
+                continue
+            if (rtitle and len(rtitle) >= 3 and rtitle.lower() in low) or (
+                rtype and rtype.lower() in low and (not rdate or rdate[:7] in txt or rdate.replace("-", ".")[:7] in txt)
+            ) or (rdate and (rdate in txt or rdate.replace("-", ".") in txt)):
+                return f"{base}/?view_doc={rid}"
+        elif kind == "archive":
+            aid = src.get("id")
+            udate = str(src.get("updated_at") or "")[:10]
+            ustatus = str(src.get("status") or "").strip()
+            if not aid:
+                continue
+            if "코멘트" in txt and ((udate and udate in txt) or (ustatus and ustatus in txt) or "코멘트 db" in low):
+                return f"{base}/?view_comment={aid}"
+    if any(k in txt for k in ("DART", "전자공시", "공시")):
+        return _DART_CORP_SEARCH_URL
+    return ""
+
+
+def _format_note_html(
+    note_text: str,
+    *,
+    source_labels: dict[str, dict[str, str]],
+    doc_sources: list[dict[str, Any]],
+    app_base_url: str,
+) -> str:
+    clean = _one_line(note_text)
+    if not clean:
+        return ""
+    href = _resolve_note_link(clean, source_labels=source_labels, doc_sources=doc_sources, app_base_url=app_base_url)
+    if href:
+        return f'<a href="{_esc(href)}" target="_blank" rel="noopener noreferrer">{_esc(clean)}</a>'
+    return _esc(clean)
+
+
+def _format_note_pdf(
+    note_text: str,
+    *,
+    source_labels: dict[str, dict[str, str]],
+    doc_sources: list[dict[str, Any]],
+    app_base_url: str,
+) -> str:
+    clean = _one_line(note_text)
+    if not clean:
+        return ""
+    href = _resolve_note_link(clean, source_labels=source_labels, doc_sources=doc_sources, app_base_url=app_base_url)
+    if href:
+        return f'<link href="{_esc(href)}" color="#0b5394"><u>{_esc(clean)}</u></link>'
+    return _esc(clean)
+
+
+def _format_dbv_html(db_val: str, has_rnos: bool) -> str:
+    clean = _one_line(db_val)
+    if not clean:
+        return ""
+    if not has_rnos and any(k in clean for k in ("DART", "전자공시")):
+        return f'<a href="{_esc(_DART_CORP_SEARCH_URL)}" target="_blank" rel="noopener noreferrer">{_esc(clean)}</a>'
+    return _esc(clean)
+
+
+def _format_dbv_pdf(db_val: str, has_rnos: bool) -> str:
+    clean = _one_line(db_val)
+    if not clean:
+        return ""
+    if not has_rnos and any(k in clean for k in ("DART", "전자공시")):
+        return f'<link href="{_esc(_DART_CORP_SEARCH_URL)}" color="#0b5394"><u>{_esc(clean)}</u></link>'
+    return _esc(clean)
+
+
 def build_factcheck_report_html(
     *,
     title: str,
@@ -177,9 +280,12 @@ def build_factcheck_report_html(
     source_labels: dict[str, dict[str, str]],
     summary: str = "",
     correction: str = "",
+    doc_sources: list[dict[str, Any]] | None = None,
+    app_base_url: str = "https://ontherecord-pr.streamlit.app",
 ) -> str:
     body = normalize_article_paragraphs(article_body or "")
     counts = count_verdicts(claims)
+    _docs = list(doc_sources or [])
 
     # 번호 부여: 불일치(기사 등장 순) -> 확인 필요(일부 확인 · 공시에서 확인 안 됨)
     def _order_key(c: dict[str, Any]) -> int:
@@ -217,9 +323,11 @@ def build_factcheck_report_html(
             if rnos:
                 prefix_parts.append("다트 전자공시 " + _links_html(rnos, source_labels))
             if c.get("source_notes"):
-                prefix_parts.append(_esc(_one_line(c["source_notes"])))
+                prefix_parts.append(
+                    _format_note_html(c["source_notes"], source_labels=source_labels, doc_sources=_docs, app_base_url=app_base_url)
+                )
             inner = " ".join(prefix_parts)
-            dbv = _esc(_one_line(c.get("db_value")))
+            dbv = _format_dbv_html(str(c.get("db_value") or ""), bool(rnos))
             if dbv:
                 inner = f"{inner} · {dbv}" if inner else dbv
             pieces.append(
@@ -253,8 +361,6 @@ def build_factcheck_report_html(
         "<!DOCTYPE html><html lang=ko><head><meta charset=utf-8>",
         "<meta name=viewport content='width=device-width,initial-scale=1'>",
         f"<title>뉴스 팩트체크 결과</title><style>{_CSS}</style></head><body><main>",
-        "<h1>뉴스 팩트체크 결과</h1>",
-        "<ul class=meta><li>취소선: 공시와 다른 숫자 / 노란색: 사람이 확인할 부분. 표시가 없는 문장이 모두 사실로 확인됐다는 뜻은 아닙니다.</li></ul>",
         "<article>",
     ]
     if title:
@@ -274,8 +380,9 @@ def build_factcheck_report_html(
             rnos = [str(r) for r in (c.get("source_rcept_nos") or [])]
             src_cell = _links_html(rnos, source_labels)
             if c.get("source_notes"):
-                src_cell = (src_cell + "<br>" if src_cell else "") + _esc(_one_line(c["source_notes"]))
-            db_cell = _esc(str(c.get("db_value") or "")).replace("\n", "<br>")
+                _sn_html = _format_note_html(c["source_notes"], source_labels=source_labels, doc_sources=_docs, app_base_url=app_base_url)
+                src_cell = (src_cell + "<br>" if src_cell else "") + _sn_html
+            db_cell = _format_dbv_html(str(c.get("db_value") or ""), bool(rnos))
             if c.get("reasoning"):
                 db_cell += f"<br><span class='chk'>{_esc(_one_line(c['reasoning']))}</span>"
             rows.append(
@@ -296,7 +403,8 @@ def build_factcheck_report_html(
             rnos = [str(r) for r in (c.get("source_rcept_nos") or [])]
             src_cell = _links_html(rnos, source_labels)
             if c.get("source_notes"):
-                src_cell = (src_cell + "<br>" if src_cell else "") + _esc(_one_line(c["source_notes"]))
+                _sn_html = _format_note_html(c["source_notes"], source_labels=source_labels, doc_sources=_docs, app_base_url=app_base_url)
+                src_cell = (src_cell + "<br>" if src_cell else "") + _sn_html
             note = _esc(_one_line(c.get("reasoning")))
             dbv = _esc(_one_line(c.get("db_value")))
             judge = f"{_esc(c.get('verdict'))}" + (f"<br>확인된 값: {dbv}" if dbv else "")
@@ -316,7 +424,8 @@ def build_factcheck_report_html(
             rnos = [str(r) for r in (c.get("source_rcept_nos") or [])]
             src_cell = _links_html(rnos, source_labels)
             if c.get("source_notes"):
-                src_cell = (src_cell + "<br>" if src_cell else "") + _esc(_one_line(c["source_notes"]))
+                _sn_html = _format_note_html(c["source_notes"], source_labels=source_labels, doc_sources=_docs, app_base_url=app_base_url)
+                src_cell = (src_cell + "<br>" if src_cell else "") + _sn_html
             rows.append(
                 f'<tr><td>{_esc(c.get("item_label"))}</td><td>{_esc(c.get("article_value"))}</td>'
                 f'<td>{_esc(_one_line(c.get("db_value")))}</td><td>{_esc(_one_line(c.get("reasoning")))}</td><td>{src_cell}</td></tr>'
@@ -400,6 +509,8 @@ def build_factcheck_report_pdf(
     summary: str = "",
     correction: str = "",
     legacy_items: list[dict[str, Any]] | None = None,
+    doc_sources: list[dict[str, Any]] | None = None,
+    app_base_url: str = "https://ontherecord-pr.streamlit.app",
 ) -> bytes:
     """팩트체크 결과 전체(마킹된 기사 본문·총평·대조표·정정 요청 문안)를 한글 PDF 바이트로 생성합니다."""
     from reportlab.lib import colors
@@ -412,6 +523,7 @@ def build_factcheck_report_pdf(
     reg_font, bold_font = _register_korean_fonts()
     body = normalize_article_paragraphs(article_body or "")
     counts = count_verdicts(claims)
+    _docs = list(doc_sources or [])
 
     def _order_key(c: dict[str, Any]) -> int:
         idx = body.find(str(c.get("sentence") or "").strip()) if c.get("sentence") else -1
@@ -467,14 +579,7 @@ def build_factcheck_report_pdf(
         "otr_td", fontName=reg_font, fontSize=8.2, leading=12.5, alignment=TA_LEFT, textColor=colors.HexColor("#1F2328"), splitLongWords=1
     )
 
-    story: list[Any] = [
-        Paragraph("뉴스 팩트체크 결과", st_h1),
-        Paragraph(
-            "취소선: 공시와 다른 숫자 / 노란색: 사람이 확인할 부분. 표시가 없는 문장이 모두 사실로 확인됐다는 뜻은 아닙니다.",
-            st_meta,
-        ),
-        Spacer(1, 4),
-    ]
+    story: list[Any] = []
 
     if title:
         story.append(Paragraph(_esc(title), st_h2))
@@ -518,15 +623,17 @@ def build_factcheck_report_pdf(
                 if rnos:
                     prefix_parts.append("다트 전자공시 " + _pdf_links_markup(rnos, source_labels))
                 if c.get("source_notes"):
-                    prefix_parts.append(_esc(_one_line(c["source_notes"])))
+                    prefix_parts.append(
+                        _format_note_pdf(c["source_notes"], source_labels=source_labels, doc_sources=_docs, app_base_url=app_base_url)
+                    )
                 inner = " ".join(prefix_parts)
-                dbv = _esc(_one_line(c.get("db_value")))
+                dbv = _format_dbv_pdf(str(c.get("db_value") or ""), bool(rnos))
                 if dbv:
                     inner = f"{inner} · {dbv}" if inner else dbv
                 pieces.append(
                     f'<strike><font color="#b42318">{phrase}</font></strike>'
                     f' <font color="#b42318"><b>[{no}]</b></font>'
-                    f' <font color="#0b5394" size="8">[{inner}]</font>'
+                    f' <font color="#475569" size="8">[{inner}]</font>'
                 )
             else:
                 reason = _one_line(c.get("reasoning")) or (
@@ -644,8 +751,9 @@ def build_factcheck_report_pdf(
             rnos = [str(r) for r in (c.get("source_rcept_nos") or [])]
             src_cell = _pdf_links_markup(rnos, source_labels)
             if c.get("source_notes"):
-                src_cell = (src_cell + "<br/>" if src_cell else "") + _esc(_one_line(c["source_notes"]))
-            db_cell = _esc(str(c.get("db_value") or "")).replace("\n", "<br/>")
+                _sn_pdf = _format_note_pdf(c["source_notes"], source_labels=source_labels, doc_sources=_docs, app_base_url=app_base_url)
+                src_cell = (src_cell + "<br/>" if src_cell else "") + _sn_pdf
+            db_cell = _format_dbv_pdf(str(c.get("db_value") or ""), bool(rnos))
             if c.get("reasoning"):
                 db_cell += f"<br/><font color='#7a4d00'>{_esc(_one_line(c['reasoning']))}</font>"
             m_rows.append(
@@ -672,7 +780,8 @@ def build_factcheck_report_pdf(
             rnos = [str(r) for r in (c.get("source_rcept_nos") or [])]
             src_cell = _pdf_links_markup(rnos, source_labels)
             if c.get("source_notes"):
-                src_cell = (src_cell + "<br/>" if src_cell else "") + _esc(_one_line(c["source_notes"]))
+                _sn_pdf = _format_note_pdf(c["source_notes"], source_labels=source_labels, doc_sources=_docs, app_base_url=app_base_url)
+                src_cell = (src_cell + "<br/>" if src_cell else "") + _sn_pdf
             note = _esc(_one_line(c.get("reasoning")))
             dbv = _esc(_one_line(c.get("db_value")))
             judge = f"{_esc(c.get('verdict'))}" + (f"<br/>확인된 값: {dbv}" if dbv else "")
@@ -699,7 +808,8 @@ def build_factcheck_report_pdf(
             rnos = [str(r) for r in (c.get("source_rcept_nos") or [])]
             src_cell = _pdf_links_markup(rnos, source_labels)
             if c.get("source_notes"):
-                src_cell = (src_cell + "<br/>" if src_cell else "") + _esc(_one_line(c["source_notes"]))
+                _sn_pdf = _format_note_pdf(c["source_notes"], source_labels=source_labels, doc_sources=_docs, app_base_url=app_base_url)
+                src_cell = (src_cell + "<br/>" if src_cell else "") + _sn_pdf
             ok_rows.append(
                 [
                     _esc(c.get("item_label")),

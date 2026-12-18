@@ -830,13 +830,16 @@ def _split_comment_title_and_issue(query_text: str) -> tuple[str, str]:
 @st.dialog("\u200b", width="large")
 def open_comment_view_dialog(item: dict[str, Any]) -> None:
     """외부 대응 리스트(코멘트) [열기] 버튼 클릭 시 제목과 이슈를 분리하고 상세 코멘트 전체를 표시합니다."""
-    st.markdown('<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>', unsafe_allow_html=True)
     cid = int(item["id"])
     c_title, c_issue = _split_comment_title_and_issue(str(item.get("query") or ""))
-    st.markdown(f"### {c_title or '(제목 없음)'}")
+    st.markdown(
+        f'<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>'
+        f'<h3 class="otr-dlg-top-title">{_html_mod.escape(c_title or "(제목 없음)")}</h3>',
+        unsafe_allow_html=True,
+    )
     _cv_date = str(item.get("created_at") or item.get("updated_at") or "")[:10]
     if _cv_date:
-        st.caption(f"날짜: {_cv_date}")
+        st.caption(_cv_date)
     if c_issue:
         with st.container(border=True):
             st.markdown("**이슈**")
@@ -1027,11 +1030,29 @@ def open_factcheck_view_dialog(item: dict[str, Any]) -> None:
         )
 
 
-@st.dialog("팩트체크 수정", width="large")
+@st.dialog("\u200b", width="large")
 def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
     """팩트체크 외부 대응 리스트 [수정] 클릭 시 제목·요약·정정 문안 수정 및 삭제를 제공합니다."""
     fid = int(item["id"])
     raw_title = str(item.get("query") or "").replace("[팩트체크]", "").strip()
+    fce_h1, fce_h2 = st.columns([3.6, 1.0], vertical_alignment="center")
+    with fce_h1:
+        st.markdown(
+            '<div class="otr-no-title-dialog"></div>'
+            '<h3 class="otr-dlg-top-title">팩트체크 수정</h3>',
+            unsafe_allow_html=True,
+        )
+    with fce_h2:
+        if st.button("삭제", use_container_width=True, key=f"dlg_fce_del_{fid}"):
+            db.delete_qa_archive(fid)
+            db.log_audit(
+                event_type="ARCHIVE_DELETED",
+                actor_role=current_role,
+                success=True,
+                detail=f"팩트체크 #{fid} 삭제 ({raw_title[:40]})",
+            )
+            sync_vault_after_mutation(f"delete factcheck #{fid}")
+            st.rerun()
     fe_title = st.text_input("기사 제목", value=raw_title, key=f"dlg_fce_title_{fid}")
     _fce_init_outlet = str(item.get("media_outlet") or "").strip()
     if not _fce_init_outlet:
@@ -1056,45 +1077,32 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
     fe_corr = st.text_area("정정 및 사실 보완 요청 문안", value=str(item.get("basic_comment") or ""), height="content", key=f"dlg_fce_corr_{fid}")
     fe_cite = st.text_input("출처", value=str(item.get("citations") or ""), key=f"dlg_fce_cite_{fid}")
 
-    fb1, fb2 = st.columns([2.0, 1.0])
-    with fb1:
-        if st.button("변경 저장", type="primary", use_container_width=True, key=f"dlg_fce_save_{fid}"):
-            if not fe_title.strip():
-                st.error("기사 제목을 입력하세요.")
-            else:
-                _fce_old_time = str(item.get("created_at") or "")[11:19] or "00:00:00"
-                _fce_new_created = f"{fe_date.strftime('%Y-%m-%d')} {_fce_old_time}"
-                db.update_qa_archive(
-                    fid,
-                    crypto,
-                    query=f"[팩트체크] {fe_title.strip()}",
-                    issue_tag=str(item.get("issue_tag") or "사건/사고/민원"),
-                    tone=str(item.get("tone") or "부정"),
-                    status=str(item.get("status") or "검토 초안"),
-                    basic_comment=fe_corr.strip(),
-                    short_comment=fe_summary.strip(),
-                    risk_comment=fe_chk.strip(),
-                    checkpoints=fe_chk.strip(),
-                    citations=fe_cite.strip(),
-                    followup_qa=str(item.get("followup_qa") or ""),
-                    memo=fe_memo.strip(),
-                    is_pinned=bool(item.get("is_pinned")),
-                    created_at=_fce_new_created,
-                    media_outlet=fe_outlet.strip(),
-                    reporter=fe_reporter.strip(),
-                )
-                sync_vault_after_mutation(f"update factcheck #{fid}")
-                st.rerun()
-    with fb2:
-        if st.button("삭제", use_container_width=True, key=f"dlg_fce_del_{fid}"):
-            db.delete_qa_archive(fid)
-            db.log_audit(
-                event_type="ARCHIVE_DELETED",
-                actor_role=current_role,
-                success=True,
-                detail=f"팩트체크 #{fid} 삭제 ({raw_title[:40]})",
+    if st.button("변경 저장", type="primary", use_container_width=True, key=f"dlg_fce_save_{fid}"):
+        if not fe_title.strip():
+            st.error("기사 제목을 입력하세요.")
+        else:
+            _fce_old_time = str(item.get("created_at") or "")[11:19] or "00:00:00"
+            _fce_new_created = f"{fe_date.strftime('%Y-%m-%d')} {_fce_old_time}"
+            db.update_qa_archive(
+                fid,
+                crypto,
+                query=f"[팩트체크] {fe_title.strip()}",
+                issue_tag=str(item.get("issue_tag") or "사건/사고/민원"),
+                tone=str(item.get("tone") or "부정"),
+                status=str(item.get("status") or "검토 초안"),
+                basic_comment=fe_corr.strip(),
+                short_comment=fe_summary.strip(),
+                risk_comment=fe_chk.strip(),
+                checkpoints=fe_chk.strip(),
+                citations=fe_cite.strip(),
+                followup_qa=str(item.get("followup_qa") or ""),
+                memo=fe_memo.strip(),
+                is_pinned=bool(item.get("is_pinned")),
+                created_at=_fce_new_created,
+                media_outlet=fe_outlet.strip(),
+                reporter=fe_reporter.strip(),
             )
-            sync_vault_after_mutation(f"delete factcheck #{fid}")
+            sync_vault_after_mutation(f"update factcheck #{fid}")
             st.rerun()
 
 
@@ -1110,7 +1118,6 @@ def _ref_doc_display_date(rd: dict[str, Any]) -> str:
 @st.dialog("\u200b", width="large")
 def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
     """업로드 자료 [열기] 버튼 클릭 시 본문 전체와 하단 원본 첨부파일 링크를 팝업으로 표시합니다."""
-    st.markdown('<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>', unsafe_allow_html=True)
     rd_id = int(rd["id"])
     live_rd = db.get_reference_doc(crypto, rd_id) or rd
     rd_rel = _ref_doc_display_date(live_rd)
@@ -1127,7 +1134,11 @@ def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
         _top_dl_mime = "text/plain"
         _top_dl_bytes = ("\ufeff" + str(live_rd.get("content", ""))).encode("utf-8")
 
-    st.markdown(f"### {live_rd.get('title', '')}")
+    st.markdown(
+        f'<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>'
+        f'<h3 class="otr-dlg-top-title">{_html_mod.escape(str(live_rd.get("title", "")))}</h3>',
+        unsafe_allow_html=True,
+    )
     rd_meta_l, rd_meta_r = st.columns([5.1, 0.6], vertical_alignment="center")
     with rd_meta_l:
         if rd_rel:
@@ -3109,6 +3120,41 @@ if st.session_state.get("show_admin_panel", False):
 # ======================================================================
 # 7) 메인 홍보 업무 10개 탭 (PC · 모바일 공통, 이모지 전면 미사용)
 # ======================================================================
+try:
+    _qp_doc = st.query_params.get("view_doc")
+    _qp_comm = st.query_params.get("view_comment")
+    if _qp_doc:
+        try:
+            del st.query_params["view_doc"]
+        except Exception:
+            pass
+        try:
+            _qp_rd = db.get_reference_doc(crypto, int(str(_qp_doc)))
+            if _qp_rd:
+                open_ref_doc_dialog(_qp_rd)
+        except Exception:
+            pass
+    elif _qp_comm:
+        try:
+            del st.query_params["view_comment"]
+        except Exception:
+            pass
+        try:
+            _qp_cid = int(str(_qp_comm))
+            _qp_item = next(
+                (it for it in get_session_decrypted_archives() if int(it.get("id", 0)) == _qp_cid),
+                None,
+            )
+            if _qp_item:
+                if str(_qp_item.get("query") or "").startswith("[팩트체크]"):
+                    open_factcheck_view_dialog(_qp_item)
+                else:
+                    open_comment_view_dialog(_qp_item)
+        except Exception:
+            pass
+except Exception:
+    pass
+
 with st.container(key="otr_main_tabs"):
     (
         tab_comment,
@@ -5714,7 +5760,12 @@ with tab_factcheck:
                 _render_busy_progress(fc_btn_slot, "실행", 100)
                 _fc_claims_out = list(fc_res.get("claims") or [])
                 _fc_rnos_out = sorted(
-                    {str(r) for cl in _fc_claims_out for r in (cl.get("source_rcept_nos") or []) if str(r).strip()}
+                    {
+                        *{str(r) for cl in _fc_claims_out for r in (cl.get("source_rcept_nos") or []) if str(r).strip()},
+                        *{str(d.get("rcept_no") or "").strip() for d in (ctx.disclosures or []) if str(d.get("rcept_no") or "").strip()},
+                        *{str(n.get("rcept_no") or "").strip() for n in (ctx.disclosure_notes or []) if str(n.get("rcept_no") or "").strip()},
+                        *{str(c.get("rcept_no") or "").strip() for c in (getattr(ctx, "contract_matches", None) or []) if str(c.get("rcept_no") or "").strip()},
+                    }
                 )
                 _fc_src_labels = db.get_disclosure_labels(_fc_rnos_out)
                 st.session_state["last_factcheck_result"] = {
@@ -5729,6 +5780,7 @@ with tab_factcheck:
                     "meta": fc_meta,
                     "matched_disclosures": [
                         {
+                            "rcept_no": str(d.get("rcept_no", "")),
                             "rcept_dt": str(d.get("rcept_dt", "")),
                             "report_nm": str(d.get("report_nm", "")),
                             "dart_url": str(d.get("dart_url", "")),
@@ -5737,6 +5789,7 @@ with tab_factcheck:
                     ],
                     "matched_notes": [
                         {
+                            "rcept_no": str(n.get("rcept_no", "")),
                             "rcept_dt": str(n.get("rcept_dt", "")),
                             "report_nm": str(n.get("report_nm", "")),
                             "section_title": str(n.get("section_title", "")),
@@ -5745,6 +5798,7 @@ with tab_factcheck:
                     ],
                     "matched_contracts": [
                         {
+                            "rcept_no": str(c.get("rcept_no", "")),
                             "rcept_dt": str(c.get("rcept_dt", "")),
                             "contract_name": str(c.get("contract_name", "") or c.get("report_nm", "")),
                             "partner": str(c.get("partner", "")),
@@ -5756,11 +5810,21 @@ with tab_factcheck:
                     ],
                     "matched_refs": [
                         {
+                            "id": int(r.get("id")) if r.get("id") else None,
                             "doc_type": str(r.get("doc_type", "")),
                             "title": str(r.get("title", "")),
                             "release_date": str(r.get("release_date", "") or r.get("uploaded_at", "")),
                         }
                         for r in (ctx.reference_snippets or [])
+                    ],
+                    "matched_archives": [
+                        {
+                            "id": int(a.get("id")) if a.get("id") else None,
+                            "updated_at": str(a.get("updated_at", "")),
+                            "status": str(a.get("status", "")),
+                            "query": str(a.get("query", "")),
+                        }
+                        for a in (ctx.archive_snippets or [])
                     ],
                     "matched_fin_count": len(ctx.financials or []),
                     "claims": _fc_claims_out,
@@ -5781,10 +5845,11 @@ with tab_factcheck:
         fc_discs_used = last_fc.get("matched_disclosures") or []
         fc_notes_used = last_fc.get("matched_notes") or []
         fc_refs_used = last_fc.get("matched_refs") or []
+        fc_arch_used = last_fc.get("matched_archives") or []
         fc_fin_cnt = int(last_fc.get("matched_fin_count") or 0)
 
         st.divider()
-        st.markdown("### 팩트체크 결과 (취소선: 기사 원문 / 빨간색: DB 확인 팩트)")
+        st.markdown("### 팩트체크 결과")
         st.caption(
             f"검출 항목: {len(fc_items)}건 · 계약 공시: {len(fc_contracts_used)}건 · "
             f"일반 공시: {len(fc_discs_used)}건 · 주석·원문: {len(fc_notes_used)}건 · "
@@ -5831,11 +5896,95 @@ with tab_factcheck:
                         st.markdown(f"- [{_ndt_f}] {_n.get('report_nm', '')} — {_n.get('section_title', '')}")
                 if fc_refs_used:
                     st.markdown("**대조 업로드·IR 자료**")
-                    for _r in fc_refs_used:
-                        st.markdown(f"- [{_r.get('doc_type', '')} | {_r.get('release_date', '')}] {_r.get('title', '')}")
+                    for _ri, _r in enumerate(fc_refs_used):
+                        _r_id = _r.get("id")
+                        _r_lbl = f"[{_r.get('doc_type', '')} | {_r.get('release_date', '')}] {_r.get('title', '')}"
+                        if _r_id:
+                            if st.button(_escape_btn_label(_r_lbl), key=f"fc_used_ref_{_r_id}_{_ri}", type="tertiary"):
+                                _rd_open = db.get_reference_doc(crypto, int(_r_id))
+                                if _rd_open:
+                                    open_ref_doc_dialog(_rd_open)
+                        else:
+                            st.markdown(f"- {_r_lbl}")
+                if fc_arch_used:
+                    st.markdown("**대조 코멘트 DB**")
+                    for _ai, _a in enumerate(fc_arch_used):
+                        _a_id = _a.get("id")
+                        _a_lbl = f"[{str(_a.get('updated_at', ''))[:10]} | {_a.get('status', '')}] {str(_a.get('query', ''))[:60]}"
+                        if _a_id:
+                            if st.button(_escape_btn_label(_a_lbl), key=f"fc_used_arch_{_a_id}_{_ai}", type="tertiary"):
+                                _arch_open = next(
+                                    (it for it in get_session_decrypted_archives() if int(it.get("id", 0)) == int(_a_id)),
+                                    None,
+                                )
+                                if _arch_open:
+                                    open_comment_view_dialog(_arch_open)
+                        else:
+                            st.markdown(f"- {_a_lbl}")
 
         if last_fc.get("title"):
             st.markdown(f"**기사 제목:** {last_fc['title']}" + (f" ({last_fc['media']})" if last_fc.get("media") else ""))
+
+        _fc_doc_sources: list[dict[str, Any]] = []
+        for _c in fc_contracts_used:
+            _fc_doc_sources.append(
+                {
+                    "kind": "dart",
+                    "rcept_no": _c.get("rcept_no", ""),
+                    "rcept_dt": _c.get("rcept_dt", ""),
+                    "report_nm": _c.get("contract_name", ""),
+                    "url": _c.get("dart_url", ""),
+                }
+            )
+        for _d in fc_discs_used:
+            _fc_doc_sources.append(
+                {
+                    "kind": "dart",
+                    "rcept_no": _d.get("rcept_no", ""),
+                    "rcept_dt": _d.get("rcept_dt", ""),
+                    "report_nm": _d.get("report_nm", ""),
+                    "url": _d.get("dart_url", ""),
+                }
+            )
+        for _n in fc_notes_used:
+            _nrno = str(_n.get("rcept_no", "") or "").strip()
+            _fc_doc_sources.append(
+                {
+                    "kind": "dart",
+                    "rcept_no": _nrno,
+                    "rcept_dt": _n.get("rcept_dt", ""),
+                    "report_nm": _n.get("report_nm", ""),
+                    "url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={_nrno}" if _nrno else "",
+                }
+            )
+        for _r in fc_refs_used:
+            _fc_doc_sources.append(
+                {
+                    "kind": "ref",
+                    "id": _r.get("id"),
+                    "doc_type": _r.get("doc_type", ""),
+                    "title": _r.get("title", ""),
+                    "release_date": _r.get("release_date", ""),
+                }
+            )
+        for _a in fc_arch_used:
+            _fc_doc_sources.append(
+                {
+                    "kind": "archive",
+                    "id": _a.get("id"),
+                    "updated_at": _a.get("updated_at", ""),
+                    "status": _a.get("status", ""),
+                }
+            )
+        try:
+            _hdr_host = str(st.context.headers.get("Host") or "").strip()
+            _otr_base_url = (
+                f"http://{_hdr_host}"
+                if _hdr_host.startswith(("localhost", "127.0.0.1"))
+                else (f"https://{_hdr_host}" if _hdr_host else "https://ontherecord-pr.streamlit.app")
+            )
+        except Exception:
+            _otr_base_url = "https://ontherecord-pr.streamlit.app"
 
         _fc_claims_show = list(fc_res.get("claims") or [])
         if _fc_claims_show:
@@ -5854,6 +6003,8 @@ with tab_factcheck:
                 source_labels=last_fc.get("source_labels") or {},
                 summary=str(fc_res.get("overall_summary") or ""),
                 correction=str(fc_res.get("correction_request_draft") or ""),
+                doc_sources=_fc_doc_sources,
+                app_base_url=_otr_base_url,
             )
             components.html(_fc_report_html, height=1100, scrolling=True)
         else:
@@ -5933,9 +6084,11 @@ with tab_factcheck:
             summary=str(fc_res.get("overall_summary") or ""),
             correction=str(corr_draft or ""),
             legacy_items=fc_items,
+            doc_sources=_fc_doc_sources,
+            app_base_url=_otr_base_url,
         )
         with st.container(key="otr_fc_result_actions"):
-            fcr_c1, fcr_c2, _fcr_sp = st.columns([0.48, 0.48, 5.04], vertical_alignment="center")
+            fcr_c1, fcr_c2 = st.columns([1, 1], vertical_alignment="center")
             with fcr_c1:
                 st.download_button(
                     "",

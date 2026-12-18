@@ -863,15 +863,15 @@ a.otr-top-billing-btn:hover {
 
 .st-key-otr_fc_result_actions [data-testid="stColumn"]:nth-child(1),
 .st-key-otr_fc_result_actions [data-testid="stColumn"]:nth-child(2) {
-    flex: 0 0 40px !important;
-    width: 40px !important;
-    max-width: 40px !important;
+    flex: 1 1 0% !important;
+    width: 50% !important;
+    max-width: none !important;
 }
 
 .st-key-otr_fc_result_actions [data-testid="stDownloadButton"] button,
 .st-key-otr_fc_result_actions [data-testid="stButton"] button {
-    width: 40px !important;
-    min-width: 40px !important;
+    width: 100% !important;
+    min-width: 0 !important;
     height: 38px !important;
     min-height: 38px !important;
     padding: 0 !important;
@@ -1236,8 +1236,25 @@ div[data-testid="stTextArea"] textarea {
     display: none !important;
 }
 
+[data-testid="stDialog"] [role="dialog"]:has(.otr-no-title-dialog) > div:first-child:has(button[aria-label="Close"]) {
+    height: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+}
+
 [data-testid="stDialog"] [role="dialog"]:has(.otr-no-title-dialog) > div:last-child {
-    padding-top: 1.15rem !important;
+    padding-top: 0.65rem !important;
+}
+
+.otr-dlg-top-title {
+    margin: 0 0 0.25rem 0 !important;
+    padding: 0 2rem 0 0 !important;
+    font-size: 1.22rem !important;
+    font-weight: 700 !important;
+    line-height: 1.35 !important;
+    color: #0F2942 !important;
 }
 
 @media (min-width: 1180px) {

@@ -2354,6 +2354,7 @@ def build_selective_context(
         for _, _, doc, release_dt, media_outlet in scored_docs[:ref_limit]:
             reference_snippets.append(
                 {
+                    "id": doc["id"],
                     "title": doc["title"],
                     "doc_type": doc["doc_type"],
                     "release_date": release_dt,

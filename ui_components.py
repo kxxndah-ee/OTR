@@ -404,15 +404,13 @@ def render_comment_card(
             f"</div>"
         )
 
-    st.markdown(
-        f"""
-        <div class="otr-card {variant_cls}">
-            {header_html}
-            <div class="otr-card-body">{body_html}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    card_html = (
+        f'<div class="otr-card {variant_cls}">'
+        f"{header_html}"
+        f'<div class="otr-card-body">{body_html}</div>'
+        f"</div>"
     )
+    st.markdown(card_html, unsafe_allow_html=True)
     if formatted_copy:
         render_copy_button(formatted_copy, label=copy_label, key=copy_key)
 

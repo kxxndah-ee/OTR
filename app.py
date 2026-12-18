@@ -2043,6 +2043,8 @@ def render_accumulated_history_table(
 # 4) 간결한 사이드바 (로고 · 모델 · 권한 · 로그아웃)
 # ======================================================================
 budget_status = cost_tracker.get_budget_status()
+if float(getattr(budget_status, "wallet_auto_granted_now", 0.0) or 0.0) > 0:
+    sync_usage_to_vault_silently("auto wallet monthly credit grant")
 flash_model_id, pro_model_id = pr_engine.get_models()
 
 _STICKY_COLOR_LABELS = {"yellow": "노랑", "mint": "민트", "sky": "하늘", "pink": "핑크"}
@@ -2446,8 +2448,17 @@ if st.session_state.get("show_admin_panel", False):
 
             _fx_auto, _fx_src = get_usd_krw(db)
             st.caption(f"실시간 환율 자동 적용: 1달러 = {_fx_auto:,.2f}원 (출처: {_fx_src}) · 6시간마다 자동 갱신")
+            _w_grant_day = int(getattr(budget_status, "wallet_grant_day", 18) or 18)
+            _w_grant_usd = float(getattr(budget_status, "wallet_monthly_grant_usd", 40.0) or 40.0)
+            _w_grant_krw = int(round(_w_grant_usd * float(_fx_auto) / 100.0) * 100)
+            _w_next_dt = str(getattr(budget_status, "wallet_next_grant_date", "") or "-")
+            _w_anchor = str(getattr(budget_status, "wallet_anchor_at", "") or "")
+            st.caption(
+                f"누적 지갑 모드 · 매월 {_w_grant_day}일 +${_w_grant_usd:.2f}(약 {_w_grant_krw:,}원) 자동 충전 · "
+                f"다음 충전일: {_w_next_dt} · 기준 시각({_w_anchor[:16]}) 이후 사용 ${budget_status.used_usd:.4f}"
+            )
             st.markdown("##### 구글 크레딧 잔액으로 한 번에 맞추기 (권장)")
-            st.caption("구글 화면에 보이는 '사용 가능 크레딧' 합계(원)만 입력하면 월 예산·하드캡·잔여액이 함께 맞춰집니다.")
+            st.caption("구글 화면에 보이는 '사용 가능 크레딧' 합계(원)만 입력하면 누적 잔액·하드캡이 즉시 맞춰지고 매월 18일 자동 충전이 이어집니다.")
             with st.form("admin_one_click_credit"):
                 oc_krw = st.number_input(
                     "구글 사용 가능 크레딧 합계 (원) = AI Studio 크레딧 잔액 + GCP 사용 가능 크레딧",
@@ -2459,13 +2470,43 @@ if st.session_state.get("show_admin_panel", False):
                 oc_apply = st.form_submit_button("월 예산·하드캡·잔여액 한 번에 맞추기", type="primary", use_container_width=True)
             if oc_apply:
                 _oc_rem_usd = float(oc_krw) / max(1.0, float(_fx_auto))
-                _oc_tracked = float(getattr(budget_status, "tracked_used_usd", budget_status.used_usd))
-                _oc_budget, _oc_cap = cost_tracker.set_budget_limits(max(1.0, _oc_tracked + _oc_rem_usd), actor_role="admin")
-                cost_tracker.reset_credit_offset(actor_role="admin")
-                sync_vault_after_mutation("one-click credit budget sync")
-                st.success(
-                    f"잔여 크레딧 {int(oc_krw):,}원(약 ${_oc_rem_usd:.2f}) 기준으로 월 예산 ${_oc_budget:.2f}, 하드캡 ${_oc_cap:.2f}로 맞췄습니다."
+                _res_w = cost_tracker.sync_wallet_balance_usd(
+                    _oc_rem_usd,
+                    actor_role="admin",
+                    note=f"{int(oc_krw):,}원",
                 )
+                sync_vault_after_mutation("wallet balance sync")
+                st.success(
+                    f"누적 지갑 잔액을 {int(oc_krw):,}원(약 ${_res_w['balance_usd']:.2f})으로 맞췄습니다. "
+                    f"안전 하드캡 ${_res_w['hard_cap_usd']:.2f}, 다음 자동 충전일 {_res_w['next_grant_date']}입니다."
+                )
+                st.rerun()
+
+            st.markdown("##### 매월 자동 충전 규칙 (구글 울트라 지급일 연동)")
+            with st.form("admin_wallet_schedule_form"):
+                ws1, ws2 = st.columns(2)
+                with ws1:
+                    ws_day = st.number_input(
+                        "매월 자동 충전일 (1~28일)",
+                        min_value=1,
+                        max_value=28,
+                        value=_w_grant_day,
+                        step=1,
+                    )
+                with ws2:
+                    ws_usd = st.number_input(
+                        "매월 자동 충전 금액 (USD)",
+                        min_value=0.0,
+                        max_value=1000.0,
+                        value=max(0.0, min(1000.0, float(round(_w_grant_usd, 2)))),
+                        step=5.0,
+                        format="%.2f",
+                    )
+                ws_apply = st.form_submit_button("자동 충전 규칙 저장", use_container_width=True)
+            if ws_apply:
+                _ng_d, _ng_u = cost_tracker.set_wallet_schedule(int(ws_day), float(ws_usd), actor_role="admin")
+                sync_vault_after_mutation("update wallet schedule")
+                st.success(f"매월 {_ng_d}일 +${_ng_u:.2f} 자동 충전 규칙을 저장했습니다.")
                 st.rerun()
 
             st.markdown("##### 월 API 예산 · 하드캡 설정 (고급: 예산을 직접 지정)")

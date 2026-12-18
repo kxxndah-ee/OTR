@@ -886,6 +886,55 @@ def run_all_tests() -> None:
         assert "실제 배포·기준일: 2022-06-29" in ctx_ref_chk.formatted_context
         assert "배포 매체: 한국경제" in ctx_ref_chk.formatted_context
 
+        # 9-6. 누적 크레딧 지갑 및 매월 18일 자동 충전 테스트
+        from datetime import datetime as _dt
+        from database import KST as _KST
+
+        w_db = OTRDatabase(Path(tmpdir) / "wallet_test.db")
+        w_tracker = CostTracker(w_db)
+        w_dec18 = _dt(2026, 12, 18, 15, 0, tzinfo=_KST)
+        w_sync = w_tracker.sync_wallet_balance_usd(53.31, actor_role="admin", now_dt=w_dec18)
+        assert abs(w_sync["balance_usd"] - 53.31) < 1e-4
+        assert w_sync["next_grant_date"] == "2027-01-18"
+        st_dec18 = w_tracker.get_budget_status(now_dt=w_dec18)
+        assert abs(st_dec18.remaining_usd - 53.31) < 1e-4
+        assert st_dec18.wallet_auto_granted_now == 0.0
+
+        # 12월 20일 사용분 기록 -> 1월 5일(1월 1일 경과 후)에도 리셋되지 않고 그대로 차감 유지
+        w_cost = w_tracker.record_usage(
+            provider="gemini",
+            model_tier="pro",
+            model_id="gemini-4-hydrogen",
+            task_type="wallet_test",
+            input_tokens=1_000_000,
+            output_tokens=200_000,
+            actor_role="admin",
+        )
+        with w_db._connect() as _wconn:
+            _wconn.execute("UPDATE api_usage_logs SET created_at = '2026-12-20 10:00:00'")
+        st_jan05 = w_tracker.get_budget_status(now_dt=_dt(2027, 1, 5, 9, 0, tzinfo=_KST))
+        assert st_jan05.wallet_auto_granted_now == 0.0
+        assert abs(st_jan05.used_usd - w_cost) < 1e-4
+        assert abs(st_jan05.remaining_usd - (53.31 - w_cost)) < 1e-4
+
+        # 1월 18일 도래 시 +$40.00 1회 자동 충전, 1월 19일 재조회 시 중복 충전 없음
+        st_jan18 = w_tracker.get_budget_status(now_dt=_dt(2027, 1, 18, 9, 0, tzinfo=_KST))
+        assert abs(st_jan18.wallet_auto_granted_now - 40.0) < 1e-4
+        assert st_jan18.wallet_next_grant_date == "2027-02-18"
+        assert abs(st_jan18.remaining_usd - (93.31 - w_cost)) < 1e-4
+        st_jan19 = w_tracker.get_budget_status(now_dt=_dt(2027, 1, 19, 9, 0, tzinfo=_KST))
+        assert st_jan19.wallet_auto_granted_now == 0.0
+
+        # 2월·3월 건너뛰고 3월 20일 접속 시 +$80.00 자동 합산
+        st_mar20 = w_tracker.get_budget_status(now_dt=_dt(2027, 3, 20, 9, 0, tzinfo=_KST))
+        assert abs(st_mar20.wallet_auto_granted_now - 80.0) < 1e-4
+        assert st_mar20.wallet_next_grant_date == "2027-04-18"
+
+        # 자동 충전 규칙 변경 검증
+        ng_d, ng_u = w_tracker.set_wallet_schedule(10, 50.0, actor_role="admin", now_dt=_dt(2027, 3, 20, 9, 0, tzinfo=_KST))
+        assert (ng_d, ng_u) == (10, 50.0)
+        assert w_tracker.get_wallet_config() == (10, 50.0)
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

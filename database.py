@@ -1734,6 +1734,44 @@ class OTRDatabase:
             "by_model": [dict(r) for r in by_tier_rows],
         }
 
+    def get_usage_summary_since(self, since_ts: str) -> dict[str, Any]:
+        """지정 시각(YYYY-MM-DD HH:MM:SS, KST) 이후의 누적 API 사용량을 조회합니다 (누적 지갑 모드 전용)."""
+        with self._connect() as conn:
+            total_row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS calls,
+                    COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                    COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                    COALESCE(SUM(cost_usd), 0.0) AS total_cost_usd
+                FROM api_usage_logs
+                WHERE created_at >= ?
+                """,
+                (str(since_ts),),
+            ).fetchone()
+            by_tier_rows = conn.execute(
+                """
+                SELECT model_tier, model_id,
+                       COUNT(*) AS calls,
+                       COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                       COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                       COALESCE(SUM(cost_usd), 0.0) AS cost_usd
+                FROM api_usage_logs
+                WHERE created_at >= ?
+                GROUP BY model_tier, model_id
+                ORDER BY cost_usd DESC
+                """,
+                (str(since_ts),),
+            ).fetchall()
+        return {
+            "since_ts": str(since_ts),
+            "calls": int(total_row["calls"]) if total_row else 0,
+            "input_tokens": int(total_row["input_tokens"]) if total_row else 0,
+            "output_tokens": int(total_row["output_tokens"]) if total_row else 0,
+            "total_cost_usd": float(total_row["total_cost_usd"]) if total_row else 0.0,
+            "by_model": [dict(r) for r in by_tier_rows],
+        }
+
     def list_recent_usage_logs(
         self, month_key: Optional[str] = None, limit: int = MAX_PAGE_SIZE
     ) -> list[dict[str, Any]]:

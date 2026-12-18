@@ -71,7 +71,7 @@ def render_top_header_with_admin_button(
             if budget_status.is_hard_capped:
                 color = "#DC2626"
                 state_text = "하드캡 잠금"
-            elif budget_status.used_usd >= 7.5:
+            elif pct >= 75.0:
                 color = "#D97706"
                 state_text = "예산 주의"
             else:
@@ -80,17 +80,32 @@ def render_top_header_with_admin_button(
             if budget_status.is_override_active:
                 state_text = f"한시 해제 ~{budget_status.override_until[5:16]}"
 
-            tooltip = html.escape(
-                f"월 API 예산 ({budget_status.month_key}) · {state_text} · "
-                f"사용 ${budget_status.used_usd:.3f} / ${budget_status.budget_usd:.2f} · "
-                f"잔여 ${budget_status.remaining_usd:.3f}"
-            )
+            if getattr(budget_status, "wallet_mode", False):
+                next_dt = str(getattr(budget_status, "wallet_next_grant_date", "") or "")
+                next_mmdd = next_dt[5:].replace("-", "/") if len(next_dt) >= 10 else budget_status.month_key
+                grant_usd = float(getattr(budget_status, "wallet_monthly_grant_usd", 40.0) or 40.0)
+                chip_title = "API 크레딧"
+                chip_sub = f"({next_mmdd}충전)"
+                tooltip = html.escape(
+                    f"누적 API 크레딧 지갑 · {state_text} · "
+                    f"사용 ${budget_status.used_usd:.3f} / 보유 ${budget_status.budget_usd:.2f} · "
+                    f"잔여 ${budget_status.remaining_usd:.2f} · "
+                    f"다음 자동충전 {next_dt or '-'} (+${grant_usd:.0f})"
+                )
+            else:
+                chip_title = "월 API 예산"
+                chip_sub = f"({budget_status.month_key})"
+                tooltip = html.escape(
+                    f"월 API 예산 ({budget_status.month_key}) · {state_text} · "
+                    f"사용 ${budget_status.used_usd:.3f} / ${budget_status.budget_usd:.2f} · "
+                    f"잔여 ${budget_status.remaining_usd:.3f}"
+                )
             with col_budget:
                 st.markdown(
                     f"""
                     <div class="otr-top-budget-wrap">
                         <div class="otr-top-budget-chip" title="{tooltip}">
-                            <span class="otr-top-budget-label">월 API 예산 <span class="otr-top-budget-month">({html.escape(budget_status.month_key)})</span></span>
+                            <span class="otr-top-budget-label">{html.escape(chip_title)} <span class="otr-top-budget-month">{html.escape(chip_sub)}</span></span>
                             <span class="otr-top-budget-bar"><span class="otr-top-budget-fill" style="width:{pct:.1f}%;background:{color};"></span></span>
                             <span class="otr-top-budget-val" style="color:{color};">${budget_status.used_usd:.3f} / ${budget_status.budget_usd:.2f}</span>
                             <span class="otr-top-budget-rem">잔여 ${budget_status.remaining_usd:.3f}</span>
@@ -401,8 +416,8 @@ def render_budget_gauge(status: BudgetStatus, compact: bool = True) -> None:
     pct = min(100.0, max(0.0, status.usage_pct))
     if status.is_hard_capped:
         color = "#DC2626"
-        state_text = "[잠금] 월 하드캡 도달"
-    elif status.used_usd >= 7.5:
+        state_text = "[잠금] 하드캡 도달"
+    elif pct >= 75.0:
         color = "#D97706"
         state_text = "[주의] 예산 주의 구간"
     else:
@@ -429,11 +444,18 @@ def render_budget_gauge(status: BudgetStatus, compact: bool = True) -> None:
         + cal_note
     )
 
+    if getattr(status, "wallet_mode", False):
+        _w_next = str(getattr(status, "wallet_next_grant_date", "") or "-")
+        _w_grant = float(getattr(status, "wallet_monthly_grant_usd", 40.0) or 40.0)
+        _gauge_title = f"누적 API 크레딧 (다음 충전 {_w_next} +${_w_grant:.0f})"
+    else:
+        _gauge_title = f"월 API 예산 ({status.month_key})"
+
     st.markdown(
         f"""
         <div class="otr-gauge-box">
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;font-weight:700;color:#0F172A;">
-                <span>월 API 예산 ({html.escape(status.month_key)})</span>
+                <span>{html.escape(_gauge_title)}</span>
                 <span style="color:{color};">${status.used_usd:.3f} / ${status.budget_usd:.2f}</span>
             </div>
             <div class="otr-gauge-bar-bg">

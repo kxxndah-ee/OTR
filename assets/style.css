@@ -839,8 +839,48 @@ a.otr-top-billing-btn:hover {
     font-size: 0.95rem;
     color: #0F172A;
     white-space: pre-wrap;
+    text-align: justify;
+    text-justify: inter-word;
     word-break: keep-all;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+}
+
+.st-key-fc_body_edit textarea {
+    text-align: justify !important;
+    text-justify: inter-word !important;
+    word-break: keep-all !important;
+    overflow-wrap: break-word !important;
+    line-height: 1.75 !important;
+}
+
+.st-key-otr_fc_result_actions [data-testid="stHorizontalBlock"] {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+}
+
+.st-key-otr_fc_result_actions [data-testid="stColumn"]:nth-child(1),
+.st-key-otr_fc_result_actions [data-testid="stColumn"]:nth-child(2) {
+    flex: 0 0 40px !important;
+    width: 40px !important;
+    max-width: 40px !important;
+}
+
+.st-key-otr_fc_result_actions [data-testid="stDownloadButton"] button,
+.st-key-otr_fc_result_actions [data-testid="stButton"] button {
+    width: 40px !important;
+    min-width: 40px !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    border-radius: 8px !important;
+}
+
+.st-key-otr_fc_result_actions button [data-testid="stMarkdownContainer"] {
+    display: none !important;
 }
 
 .otr-fc-del {

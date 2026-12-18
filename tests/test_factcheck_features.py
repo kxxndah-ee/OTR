@@ -11,14 +11,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cryptography.fernet import Fernet  # noqa: E402
-from pypdf import PdfWriter  # noqa: E402
+from pypdf import PdfReader, PdfWriter  # noqa: E402
 
 import dart_fulltext  # noqa: E402
 import fx_rate  # noqa: E402
 from ai_engine import PREngine  # noqa: E402
 from ai_provider import AIResponse, BaseAIProvider  # noqa: E402
 from database import OTRDatabase  # noqa: E402
-from factcheck_report import build_factcheck_report_html, count_verdicts  # noqa: E402
+from factcheck_report import (  # noqa: E402
+    build_factcheck_report_html,
+    build_factcheck_report_pdf,
+    count_verdicts,
+    normalize_article_paragraphs,
+)
 from retriever import extract_numeric_claims, find_numeric_evidence  # noqa: E402
 from test_otr_core import _make_secrets  # noqa: E402
 
@@ -129,7 +134,24 @@ def main() -> None:
         assert len(fc["claims"]) == 2 and len(fc["items"]) == 1 and fc["items"][0]["severity"] == "수치·사실 오류"
         assert count_verdicts(fc["claims"])["불일치"] == 1
 
-    # 5) 리포트 HTML
+    # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성
+    broken_body = (
+        "2026년 12월 15일\n"
+        "송호길 기자\n"
+        "삼성전자 평택서 계약금액 6775억원 확대 용인·청주 등 사업장 넓히며 고객사 다변화 반도체 특화기\n"
+        "술 개발...핵심시설 진출 추진\n"
+        "지난달 25일 평택 사무6동 신축공사 계약금액을 4515억원 증액했다. 이달 7\n"
+        "일에는 1110억원 규모의 P5 사외\n"
+        "연결전력구 건설공사 수주를 공시했다.\n"
+        "26. 12. 17. 오전 8:57 인쇄 - 반도체 인프라 키우는 코오롱글로벌"
+    )
+    norm_body = normalize_article_paragraphs(broken_body)
+    assert "특화기술 개발" in norm_body
+    assert "이달 7일에는" in norm_body
+    assert "P5 사외 연결전력구" in norm_body
+    assert "2026년 12월 15일\n송호길 기자\n" in norm_body
+    assert "\n26. 12. 17. 오전 8:57 인쇄" in norm_body
+
     html = build_factcheck_report_html(
         title="t",
         media="m",
@@ -142,6 +164,27 @@ def main() -> None:
         source_labels={"20261117000120": {"report_nm": "[기재정정]분기보고서 (2026.09)", "rcept_dt": "20261117", "dart_url": ""}},
     )
     assert "<del>547명</del>" in html and "rcpNo=20261117000120" in html and "11월17일" in html
+    assert "text-align:justify" in html and "word-break:keep-all" in html
+
+    pdf_bytes = build_factcheck_report_pdf(
+        title="테스트 기사 & 제목",
+        media="테스트매체",
+        url="https://example.com/news?a=1&b=2",
+        published="2026-12-15",
+        article_body=broken_body + "\n직원은 547명이다. 비중은 54.3%였다.",
+        claims=[
+            {"item_label": "직원", "sentence": "직원은 547명이다.", "article_phrase": "547명", "verdict": "불일치", "article_value": "547명", "db_value": "543명", "source_rcept_nos": ["20261117000120"], "source_notes": "", "reasoning": ""},
+            {"item_label": "수주", "sentence": "비중은 54.3%였다.", "article_phrase": "54.3%", "verdict": "일치", "article_value": "54.3%", "db_value": "54.3%", "source_rcept_nos": [], "source_notes": "IR 자료", "reasoning": ""},
+        ],
+        source_labels={"20261117000120": {"report_nm": "[기재정정]분기보고서 (2026.09)", "rcept_dt": "20261117", "dart_url": ""}},
+        summary="총평 요약입니다.",
+        correction="정정 요청 문안입니다.",
+    )
+    assert pdf_bytes.startswith(b"%PDF-")
+    pdf_reader = PdfReader(io.BytesIO(pdf_bytes))
+    assert len(pdf_reader.pages) >= 1
+    pdf_text = "\n".join(p.extract_text() or "" for p in pdf_reader.pages)
+    assert "547" in pdf_text and "543" in pdf_text
     print("FACTCHECK FEATURE TESTS PASSED!")
 
 

@@ -224,7 +224,12 @@ from dart_client import DartClient, PBLNTF_TYPE_LABELS
 from database import KST, OTRDatabase
 from doc_parser import extract_text_from_bytes
 from fx_rate import get_usd_krw
-from factcheck_report import build_factcheck_report_html, count_verdicts
+from factcheck_report import (
+    build_factcheck_report_html,
+    build_factcheck_report_pdf,
+    count_verdicts,
+    normalize_article_paragraphs,
+)
 from media_study import (
     TOP20_CONSTRUCTORS_2026,
     build_media_study_context,
@@ -5443,13 +5448,15 @@ with tab_factcheck:
                         actor_role=current_role,
                     )
                 sync_usage_to_vault_silently("record factcheck image ocr api usage")
-                extracted_fc = str(_img_res.get("body") or "").strip()
+                extracted_fc = normalize_article_paragraphs(str(_img_res.get("body") or "").strip())
                 inferred_title = str(_img_res.get("title") or "").strip() or Path(_fc_incoming.name).stem
                 inferred_media = str(_img_res.get("media") or "").strip()
                 if not extracted_fc:
                     raise ValueError("이미지에서 기사 본문 텍스트를 찾지 못했습니다. 해상도가 선명한 이미지를 올려주세요.")
             else:
-                extracted_fc = _extract_upload_text(_fc_incoming.name, _fc_raw_bytes, "").strip()
+                extracted_fc = normalize_article_paragraphs(
+                    _extract_upload_text(_fc_incoming.name, _fc_raw_bytes, "").strip()
+                )
                 inferred_title = Path(_fc_incoming.name).stem
                 inferred_media = ""
             st.session_state["fc_attached_file"] = {"name": _fc_incoming.name, "text": extracted_fc}
@@ -5490,31 +5497,33 @@ with tab_factcheck:
             with st.spinner("기사 본문을 추출하는 중..."):
                 fetched_art = fetch_article_from_url(_fc_url_clean)
             if fetched_art.ok:
+                _norm_fc_body = normalize_article_paragraphs(fetched_art.body)
                 st.session_state["fc_article_title"] = fetched_art.title
                 st.session_state["fc_article_media"] = fetched_art.media
-                st.session_state["fc_article_body"] = fetched_art.body
+                st.session_state["fc_article_body"] = _norm_fc_body
                 st.session_state["fc_title_edit"] = fetched_art.title
                 st.session_state["fc_media_edit"] = fetched_art.media
-                st.session_state["fc_body_edit"] = fetched_art.body
+                st.session_state["fc_body_edit"] = _norm_fc_body
                 st.session_state["fc_body_extracted"] = True
                 st.session_state["_fc_fetch_feedback"] = ("success", fetched_art.message)
                 st.session_state["fc_article_date"] = str(getattr(fetched_art, "published", "") or "")
                 st.session_state.pop("last_factcheck_result", None)
                 st.rerun()
             else:
+                _norm_fc_body = normalize_article_paragraphs(fetched_art.body or "")
                 st.session_state["fc_article_title"] = fetched_art.title or ""
                 st.session_state["fc_article_media"] = fetched_art.media or ""
-                st.session_state["fc_article_body"] = fetched_art.body or ""
+                st.session_state["fc_article_body"] = _norm_fc_body
                 st.session_state["fc_title_edit"] = fetched_art.title or ""
                 st.session_state["fc_media_edit"] = fetched_art.media or ""
-                st.session_state["fc_body_edit"] = fetched_art.body or ""
+                st.session_state["fc_body_edit"] = _norm_fc_body
                 st.session_state["fc_body_extracted"] = True
                 st.session_state["_fc_fetch_feedback"] = ("warning", fetched_art.message)
                 st.session_state["fc_article_date"] = str(getattr(fetched_art, "published", "") or "")
                 st.rerun()
         elif _fc_att:
             inferred_title = Path(str(_fc_att.get("name") or "")).stem
-            extracted_fc = str(_fc_att.get("text") or "")
+            extracted_fc = normalize_article_paragraphs(str(_fc_att.get("text") or ""))
             st.session_state["fc_article_title"] = inferred_title
             st.session_state["fc_article_media"] = ""
             st.session_state["fc_article_body"] = extracted_fc
@@ -5846,15 +5855,6 @@ with tab_factcheck:
                 summary=str(fc_res.get("overall_summary") or ""),
                 correction=str(fc_res.get("correction_request_draft") or ""),
             )
-            st.download_button(
-                "팩트체크 결과 HTML 다운로드",
-                data=_fc_report_html.encode("utf-8"),
-                file_name=_re_mod.sub(r'[\\/:*?"<>|]+', "_", f"팩트체크결과_{last_fc.get('title') or '기사'}")[:80] + ".html",
-                mime="text/html",
-                icon=":material/download:",
-                key="fc_result_html_download",
-                use_container_width=True,
-            )
             components.html(_fc_report_html, height=1100, scrolling=True)
         else:
             unmatched_items = render_fact_check_redline(last_fc["body"], fc_items)
@@ -5922,31 +5922,59 @@ with tab_factcheck:
             _fc_file_lines.extend(["", "3. 정정 및 사실 보완 요청 문안", str(corr_draft)])
         _fc_file_text = "\n".join(_fc_file_lines)
         _fc_file_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", f"팩트체크결과_{last_fc.get('title') or '기사'}")[:80]
-        fcr_c1, fcr_c2 = st.columns(2)
-        with fcr_c1:
-            st.download_button(
-                "결과 파일 다운로드",
-                data=("\ufeff" + _fc_file_text).encode("utf-8"),
-                file_name=f"{_fc_file_stem}.txt",
-                mime="text/plain",
-                icon=":material/download:",
-                key="fc_result_download",
-                use_container_width=True,
-            )
-        with fcr_c2:
-            if st.button("결과 파일 DB 저장 (파일 리스트 등록)", key="fc_result_save_file", use_container_width=True):
-                _fc_doc_id = db.add_reference_doc(
-                    crypto,
-                    title=f"[팩트체크 결과] {last_fc.get('title') or '기사'}"[:120],
-                    doc_type="기타",
-                    filename=f"{_fc_file_stem}.txt",
-                    content=_fc_file_text,
-                    uploaded_by=current_role,
-                    media_outlet=str(last_fc.get("media") or ""),
-                    doc_date=datetime.now(KST).strftime("%Y-%m-%d"),
+        _fc_pdf_bytes = build_factcheck_report_pdf(
+            title=str(last_fc.get("title") or ""),
+            media=str(last_fc.get("media") or ""),
+            url=str(last_fc.get("url") or ""),
+            published=str(last_fc.get("published") or ""),
+            article_body=str(last_fc.get("body") or ""),
+            claims=_fc_claims_show,
+            source_labels=last_fc.get("source_labels") or {},
+            summary=str(fc_res.get("overall_summary") or ""),
+            correction=str(corr_draft or ""),
+            legacy_items=fc_items,
+        )
+        with st.container(key="otr_fc_result_actions"):
+            fcr_c1, fcr_c2, _fcr_sp = st.columns([0.48, 0.48, 5.04], vertical_alignment="center")
+            with fcr_c1:
+                st.download_button(
+                    "",
+                    data=_fc_pdf_bytes,
+                    file_name=f"{_fc_file_stem}.pdf",
+                    mime="application/pdf",
+                    icon=":material/download:",
+                    help="결과 파일 PDF 다운로드",
+                    key="fc_result_download",
+                    use_container_width=True,
                 )
-                sync_vault_after_mutation(f"save factcheck result file #{_fc_doc_id}")
-                st.success("팩트체크 결과 파일이 파일 리스트(기타)에 저장되었습니다.")
+            with fcr_c2:
+                if st.button(
+                    "",
+                    icon=":material/save:",
+                    help="결과 파일 DB 저장 (파일 리스트 등록)",
+                    key="fc_result_save_file",
+                    use_container_width=True,
+                ):
+                    _fc_doc_id = db.add_reference_doc(
+                        crypto,
+                        title=f"[팩트체크 결과] {last_fc.get('title') or '기사'}"[:120],
+                        doc_type="기타",
+                        filename=f"{_fc_file_stem}.pdf",
+                        content=_fc_file_text,
+                        uploaded_by=current_role,
+                        media_outlet=str(last_fc.get("media") or ""),
+                        doc_date=datetime.now(KST).strftime("%Y-%m-%d"),
+                        attachments=[
+                            {
+                                "name": f"{_fc_file_stem}.pdf",
+                                "mime": "application/pdf",
+                                "size": len(_fc_pdf_bytes),
+                                "data_b64": base64.b64encode(_fc_pdf_bytes).decode("ascii"),
+                            }
+                        ],
+                    )
+                    sync_vault_after_mutation(f"save factcheck result file #{_fc_doc_id}")
+                    st.success("팩트체크 결과 PDF 파일이 파일 리스트(기타)에 저장되었습니다.")
 
         if last_fc.get("saved_archive_id"):
             st.success(f"팩트체크 결과가 아카이브(#{last_fc['saved_archive_id']})에 자동 암호화 저장되었습니다.")

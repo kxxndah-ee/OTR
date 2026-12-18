@@ -60,6 +60,14 @@ header[data-testid="stHeader"] [role="button"] div {
     .block-container:has([data-testid="stTabs"] [role="tabpanel"]:nth-of-type(10):not([hidden])) {
         padding-bottom: 0.4rem !important;
     }
+
+    [data-testid="stTabs"] [role="tabpanel"]:nth-of-type(10) [class*="st-key-otr_sticky_card_"] {
+        width: 50% !important;
+        max-width: 360px !important;
+        min-width: 290px !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+    }
 }
 
 .st-key-otr_top_banner {
@@ -1104,10 +1112,18 @@ div[data-testid="stTextInput"] input {
     font-size: 0.875rem !important;
 }
 
+div[data-testid="stTextArea"] [data-baseweb="textarea"] {
+    padding: 10px 0 !important;
+    background: #FFFFFF !important;
+    height: auto !important;
+    min-height: 0 !important;
+}
+
 div[data-testid="stTextArea"] textarea {
     font-size: 0.875rem !important;
     line-height: 24px !important;
-    padding: 12px 14px !important;
+    padding: 0 14px !important;
+    border: none !important;
     min-height: 96px !important;
     max-height: 600px !important;
     box-sizing: border-box !important;
@@ -2522,14 +2538,14 @@ a.otr-tbl-title-link:hover {
     overflow-x: hidden !important;
 }
 
-/* 데이터 업로드 파일 바: 1줄 1파일 · 2줄 고정 높이 · 3개 이상 시 세로 스크롤 + 드래그 하이라이트 */
+/* 모든 파일 업로드 바: 1줄 1파일 · 2줄 고정 높이 · 3개 이상 시 세로 스크롤 + 드래그 하이라이트 */
 .otr-fb-dragover {
     border-color: #1B4F72 !important;
     background: #F0F9FF !important;
     box-shadow: 0 0 0 2px rgba(27, 79, 114, 0.14) !important;
 }
 
-.st-key-tab5_du_file_bar .otr-fb-filename.otr-fb-filename-scroll {
+.otr-fb-filename.otr-fb-filename-scroll {
     display: flex !important;
     flex-direction: column !important;
     justify-content: flex-start !important;
@@ -2543,7 +2559,7 @@ a.otr-tbl-title-link:hover {
     box-sizing: border-box !important;
 }
 
-.st-key-tab5_du_file_bar .otr-fb-file-row {
+.otr-fb-file-row {
     height: 22px !important;
     line-height: 22px !important;
     white-space: nowrap !important;

@@ -896,6 +896,7 @@ export default function(component) {
 
     let isComposing = false;
     let saveTimer = null;
+    const AUTO_SAVE_DELAY_MS = 10000;
 
     function findAncestorLi(node) {
         let cur = node && node.nodeType === 3 ? node.parentElement : node;
@@ -1009,7 +1010,7 @@ export default function(component) {
                 }
             }
             updateToolbarState();
-            scheduleSave(300);
+            scheduleSave(AUTO_SAVE_DELAY_MS);
             return;
         }
 
@@ -1022,7 +1023,7 @@ export default function(component) {
         const afterSel = window.getSelection();
         if (afterSel && afterSel.anchorNode && findAncestorLi(afterSel.anchorNode)) {
             updateToolbarState();
-            scheduleSave(300);
+            scheduleSave(AUTO_SAVE_DELAY_MS);
             return;
         }
 
@@ -1063,7 +1064,7 @@ export default function(component) {
         }
         placeCaretAtEnd(li);
         updateToolbarState();
-        scheduleSave(300);
+        scheduleSave(AUTO_SAVE_DELAY_MS);
     }
 
     function maybeConvertDashToBullet() {
@@ -1096,7 +1097,7 @@ export default function(component) {
             // ignore unsupported command errors
         }
         updateToolbarState();
-        scheduleSave(300);
+        scheduleSave(AUTO_SAVE_DELAY_MS);
     }
 
     buttons.forEach((btn) => {
@@ -1112,22 +1113,30 @@ export default function(component) {
 
     editor.oncompositionstart = () => {
         isComposing = true;
+        if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+        }
     };
 
     editor.oncompositionend = () => {
         isComposing = false;
-        scheduleSave(400);
+        scheduleSave(AUTO_SAVE_DELAY_MS);
     };
 
     editor.oninput = () => {
         maybeConvertDashToBullet();
         updateToolbarState();
         if (!isComposing) {
-            scheduleSave(350);
+            scheduleSave(AUTO_SAVE_DELAY_MS);
         }
     };
 
     editor.onkeydown = (e) => {
+        if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+        }
         const mod = e.ctrlKey || e.metaKey;
         const keyLower = (e.key || '').toLowerCase();
         if (mod && !e.shiftKey && keyLower === 'b') {
@@ -1146,7 +1155,7 @@ export default function(component) {
         e.preventDefault();
         const plain = (e.clipboardData || window.clipboardData).getData('text/plain') || '';
         document.execCommand('insertText', false, plain);
-        scheduleSave(350);
+        scheduleSave(AUTO_SAVE_DELAY_MS);
     };
 
     editor.onkeyup = updateToolbarState;
@@ -1165,20 +1174,25 @@ export default function(component) {
     const onVisibilityOrUnload = () => {
         commitValue();
     };
+    const onVisibilityChange = () => {
+        if (document.hidden) {
+            commitValue();
+        }
+    };
     document.addEventListener('selectionchange', onSelectionChange);
-    document.addEventListener('visibilitychange', onVisibilityOrUnload);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pagehide', onVisibilityOrUnload);
 
     return () => {
         if (saveTimer) clearTimeout(saveTimer);
         document.removeEventListener('selectionchange', onSelectionChange);
-        document.removeEventListener('visibilitychange', onVisibilityOrUnload);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         window.removeEventListener('pagehide', onVisibilityOrUnload);
     };
 }
 """
 
-_STICKY_RICH_EDITOR_VERSION = 4
+_STICKY_RICH_EDITOR_VERSION = 5
 _STICKY_RICH_EDITOR_COMPONENT = None
 
 
@@ -1187,7 +1201,7 @@ def _get_sticky_rich_editor_component():
     global _STICKY_RICH_EDITOR_COMPONENT
     if _STICKY_RICH_EDITOR_COMPONENT is None and hasattr(st.components, "v2"):
         _STICKY_RICH_EDITOR_COMPONENT = st.components.v2.component(
-            "otr_sticky_rich_editor_v4",
+            "otr_sticky_rich_editor_v5",
             html=_STICKY_RICH_EDITOR_HTML,
             css=_STICKY_RICH_EDITOR_CSS,
             js=_STICKY_RICH_EDITOR_JS,

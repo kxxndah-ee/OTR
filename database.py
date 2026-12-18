@@ -182,7 +182,9 @@ class OTRDatabase:
                     citations_enc TEXT NOT NULL,
                     followup_qa_enc TEXT NOT NULL DEFAULT '',
                     memo_enc TEXT NOT NULL DEFAULT '',
-                    author_role TEXT NOT NULL DEFAULT 'member'
+                    author_role TEXT NOT NULL DEFAULT 'member',
+                    media_outlet TEXT NOT NULL DEFAULT '',
+                    reporter TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_qa_archive_meta
                     ON qa_archive (is_pinned DESC, updated_at DESC);
@@ -286,6 +288,14 @@ class OTRDatabase:
             }
             if "attachments_enc" not in memo_cols:
                 conn.execute("ALTER TABLE memos ADD COLUMN attachments_enc TEXT NOT NULL DEFAULT ''")
+            qa_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(qa_archive)").fetchall()
+            }
+            if "media_outlet" not in qa_cols:
+                conn.execute("ALTER TABLE qa_archive ADD COLUMN media_outlet TEXT NOT NULL DEFAULT ''")
+            if "reporter" not in qa_cols:
+                conn.execute("ALTER TABLE qa_archive ADD COLUMN reporter TEXT NOT NULL DEFAULT ''")
 
     def _ensure_default_settings(self) -> None:
         defaults = {
@@ -1198,6 +1208,8 @@ class OTRDatabase:
             "followup_qa": crypto.decrypt_str(row["followup_qa_enc"]),
             "memo": crypto.decrypt_str(row["memo_enc"]),
             "author_role": str(row["author_role"]),
+            "media_outlet": str(row["media_outlet"] or "") if "media_outlet" in row.keys() else "",
+            "reporter": str(row["reporter"] or "") if "reporter" in row.keys() else "",
         }
 
     def add_qa_archive(
@@ -1265,34 +1277,55 @@ class OTRDatabase:
         followup_qa: str,
         memo: str,
         is_pinned: bool,
+        created_at: Optional[str] = None,
+        media_outlet: Optional[str] = None,
+        reporter: Optional[str] = None,
     ) -> None:
         now = now_kst_str()
+        sets = [
+            "updated_at = ?",
+            "issue_tag = ?",
+            "tone = ?",
+            "status = ?",
+            "is_pinned = ?",
+            "query_enc = ?",
+            "basic_comment_enc = ?",
+            "short_comment_enc = ?",
+            "risk_comment_enc = ?",
+            "checkpoints_enc = ?",
+            "citations_enc = ?",
+            "followup_qa_enc = ?",
+            "memo_enc = ?",
+        ]
+        params: list[Any] = [
+            now,
+            issue_tag,
+            tone,
+            status,
+            1 if is_pinned else 0,
+            crypto.encrypt_str(query),
+            crypto.encrypt_str(basic_comment),
+            crypto.encrypt_str(short_comment),
+            crypto.encrypt_str(risk_comment),
+            crypto.encrypt_str(checkpoints),
+            crypto.encrypt_str(citations),
+            crypto.encrypt_str(followup_qa),
+            crypto.encrypt_str(memo),
+        ]
+        if created_at is not None and str(created_at).strip():
+            sets.append("created_at = ?")
+            params.append(str(created_at).strip())
+        if media_outlet is not None:
+            sets.append("media_outlet = ?")
+            params.append(str(media_outlet).strip())
+        if reporter is not None:
+            sets.append("reporter = ?")
+            params.append(str(reporter).strip())
+        params.append(int(archive_id))
         with self._connect() as conn:
             conn.execute(
-                """
-                UPDATE qa_archive SET
-                    updated_at = ?, issue_tag = ?, tone = ?, status = ?, is_pinned = ?,
-                    query_enc = ?, basic_comment_enc = ?, short_comment_enc = ?,
-                    risk_comment_enc = ?, checkpoints_enc = ?, citations_enc = ?,
-                    followup_qa_enc = ?, memo_enc = ?
-                WHERE id = ?
-                """,
-                (
-                    now,
-                    issue_tag,
-                    tone,
-                    status,
-                    1 if is_pinned else 0,
-                    crypto.encrypt_str(query),
-                    crypto.encrypt_str(basic_comment),
-                    crypto.encrypt_str(short_comment),
-                    crypto.encrypt_str(risk_comment),
-                    crypto.encrypt_str(checkpoints),
-                    crypto.encrypt_str(citations),
-                    crypto.encrypt_str(followup_qa),
-                    crypto.encrypt_str(memo),
-                    int(archive_id),
-                ),
+                f"UPDATE qa_archive SET {', '.join(sets)} WHERE id = ?",
+                tuple(params),
             )
 
     def toggle_archive_pin(self, archive_id: int) -> bool:
@@ -2319,8 +2352,9 @@ class OTRDatabase:
                     INSERT INTO qa_archive (
                         created_at, updated_at, issue_tag, tone, status, is_pinned, view_count,
                         query_enc, basic_comment_enc, short_comment_enc, risk_comment_enc,
-                        checkpoints_enc, citations_enc, followup_qa_enc, memo_enc, author_role
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        checkpoints_enc, citations_enc, followup_qa_enc, memo_enc, author_role,
+                        media_outlet, reporter
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(item.get("created_at", now_kst_str())),
@@ -2339,6 +2373,8 @@ class OTRDatabase:
                         crypto.encrypt_str(str(item.get("followup_qa", ""))),
                         crypto.encrypt_str(str(item.get("memo", ""))),
                         str(item.get("author_role", "member")),
+                        str(item.get("media_outlet", "")),
+                        str(item.get("reporter", "")),
                     ),
                 )
                 counts["qa_archive"] += 1

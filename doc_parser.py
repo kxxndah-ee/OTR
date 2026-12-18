@@ -377,9 +377,23 @@ def extract_text_from_bytes(filename: str, raw_bytes: bytes) -> str:
 
     if ext == ".pdf":
         reader = PdfReader(io.BytesIO(raw_bytes))
+        if getattr(reader, "is_encrypted", False):
+            try:
+                reader.decrypt("")
+            except Exception:
+                pass
         pages: list[str] = []
         for idx, page in enumerate(reader.pages, start=1):
-            page_text = (page.extract_text() or "").strip()
+            page_text = ""
+            try:
+                page_text = (page.extract_text() or "").strip()
+            except Exception:
+                page_text = ""
+            if not page_text:
+                try:
+                    page_text = (page.extract_text(extraction_mode="layout") or "").strip()
+                except Exception:
+                    page_text = ""
             if page_text:
                 pages.append(f"[p.{idx}] {page_text}")
         if not pages:

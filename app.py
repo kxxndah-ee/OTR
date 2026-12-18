@@ -549,6 +549,8 @@ def _upsert_comment_ref_doc(
     citations: str = "",
     created_date: str = "",
     author_role: str = "member",
+    media_outlet: str = "",
+    reporter: str = "",
 ) -> None:
     """코멘트(아카이브/외부대응리스트) 저장·수정 시 [파일 리스트 -> 코멘트]와 1:1 동기화합니다."""
     fname_tag = f"comment_archive_{aid}.txt"
@@ -573,6 +575,9 @@ def _upsert_comment_ref_doc(
             doc_type="코멘트",
             filename=fname_tag,
             content=cbody,
+            media_outlet=media_outlet.strip(),
+            doc_date=(created_date or today_kst_iso)[:10],
+            reporter=reporter.strip(),
         )
     else:
         db.add_reference_doc(
@@ -582,6 +587,9 @@ def _upsert_comment_ref_doc(
             filename=fname_tag,
             content=cbody,
             uploaded_by=author_role,
+            media_outlet=media_outlet.strip(),
+            doc_date=(created_date or today_kst_iso)[:10],
+            reporter=reporter.strip(),
         )
 
 
@@ -682,12 +690,21 @@ def _extract_upload_text(
     notice: list[str] | None = None,
 ) -> str:
     """
-    업로드 파일 텍스트 추출. PDF는 글자 추출(pypdf) 후, IR 자료이거나 글자가 부족한 이미지형 PDF이면
+    업로드 파일 텍스트 추출. PDF는 글자 추출(pypdf) 후, 글자가 없는 스캔형 PDF이거나 IR 자료·저밀도 PDF이면
     Gemini 멀티모달로 슬라이드·차트·표 이미지를 판독해 전사본을 함께 저장합니다. (동일 파일 재판독 방지 캐시)
     """
-    base = extract_text_from_bytes(filename, raw)
-    if not str(filename).lower().endswith(".pdf"):
-        return base
+    is_pdf = str(filename).lower().endswith(".pdf")
+    base = ""
+    pdf_base_err = ""
+    if is_pdf:
+        try:
+            base = extract_text_from_bytes(filename, raw)
+        except ValueError as exc:
+            base = ""
+            pdf_base_err = str(exc)
+    else:
+        return extract_text_from_bytes(filename, raw)
+
     try:
         from pypdf import PdfReader as _PdfReaderV
 
@@ -695,7 +712,7 @@ def _extract_upload_text(
     except Exception:
         n_pages = 1
     density = len(base.strip()) / n_pages
-    need_vision = (str(doc_type) == "IR 자료") or density < 350
+    need_vision = (not base.strip()) or (str(doc_type) == "IR 자료") or density < 350
     if not need_vision:
         return base
     cache: dict[Any, Any] = st.session_state.setdefault("_pdf_vision_cache", {})
@@ -704,10 +721,15 @@ def _extract_upload_text(
         cached_text, cached_note = cache[ck]
         if notice is not None and cached_note:
             notice.append(cached_note)
+        if not str(cached_text or "").strip():
+            raise ValueError(cached_note or pdf_base_err or "PDF에서 추출 가능한 텍스트가 없습니다.")
         return cached_text
     if not secrets.gemini_api_key or cost_tracker.is_hard_capped() or len(raw) > 18 * 1024 * 1024:
+        skip_msg = f"{filename}: 이미지 판독을 건너뛰었습니다 (API 키 없음·예산 잠금·18MB 초과)."
         if notice is not None:
-            notice.append(f"{filename}: 이미지 판독을 건너뛰었습니다 (API 키 없음·예산 잠금·18MB 초과).")
+            notice.append(skip_msg)
+        if not base.strip():
+            raise ValueError(f"{pdf_base_err or '스캔 이미지 PDF입니다.'} ({skip_msg})")
         return base
     note = ""
     result_text = base
@@ -723,11 +745,26 @@ def _extract_upload_text(
             )
             note = f"{filename}: 이미지·차트 판독 완료 ({meta['pages']}쪽 · 추가 비용 ${meta['cost_usd']:.4f})"
     except Exception as vis_exc:
-        note = f"{filename}: 이미지 판독 실패 ({vis_exc}) — 기존 글자 추출 결과만 저장합니다."
-    cache[ck] = (result_text, note)
+        note = f"{filename}: 이미지 판독 실패 ({vis_exc})"
+    if result_text.strip():
+        cache[ck] = (result_text, note)
     if notice is not None and note:
         notice.append(note)
+    if not result_text.strip():
+        raise ValueError(note or pdf_base_err or "PDF에서 추출 가능한 텍스트가 없습니다.")
     return result_text
+
+
+def _render_file_bar_rows_html(entries: list[tuple[str, str]]) -> str:
+    """모든 파일 업로드 바 공용: 1줄 1파일, 2줄 고정 높이(3개 이상 시 스크롤) HTML을 생성합니다."""
+    rows_html = "".join(
+        f"<div class='otr-fb-file-row'>"
+        f"{_html_mod.escape(str(fname or '첨부파일'))}"
+        + (f" <span class='otr-fb-len'>({_html_mod.escape(str(meta))})</span>" if meta else "")
+        + "</div>"
+        for fname, meta in entries
+    )
+    return f'<div class="otr-fb-filename otr-fb-filename-scroll">{rows_html}</div>'
 
 
 def _render_busy_progress(slot: Any, verb: str, pct: int, *, secondary: bool = False) -> None:
@@ -791,11 +828,17 @@ def open_comment_view_dialog(item: dict[str, Any]) -> None:
     cid = int(item["id"])
     c_title, c_issue = _split_comment_title_and_issue(str(item.get("query") or ""))
     st.markdown(f"### {c_title or '(제목 없음)'}")
-    st.caption(
-        f"날짜: {str(item.get('created_at') or item.get('updated_at') or '')[:16]} · "
-        f"분류: {item.get('issue_tag') or '-'} · 성향: {item.get('tone') or '-'} · "
-        f"상태: {item.get('status') or '-'}"
-    )
+    _cv_meta = [
+        f"날짜: {str(item.get('created_at') or item.get('updated_at') or '')[:16]}",
+        f"분류: {item.get('issue_tag') or '-'}",
+        f"성향: {item.get('tone') or '-'}",
+        f"상태: {item.get('status') or '-'}",
+    ]
+    if str(item.get("media_outlet") or "").strip():
+        _cv_meta.append(f"매체: {str(item.get('media_outlet')).strip()}")
+    if str(item.get("reporter") or "").strip():
+        _cv_meta.append(f"기자: {str(item.get('reporter')).strip()}")
+    st.caption(" · ".join(_cv_meta))
     if c_issue:
         with st.container(border=True):
             st.markdown("**이슈**")
@@ -845,6 +888,18 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     aid = int(item["id"])
     init_title, init_issue = _split_comment_title_and_issue(str(item.get("query") or ""))
     e_title = st.text_input("제목", value=init_title, key=f"dlg_ce_title_{aid}")
+    em1, em2, em3 = st.columns(3)
+    with em1:
+        _ce_dt_raw = str(item.get("created_at") or item.get("updated_at") or "")
+        try:
+            _ce_date_val = datetime.strptime(_ce_dt_raw[:10], "%Y-%m-%d").date()
+        except ValueError:
+            _ce_date_val = datetime.now(KST).date()
+        e_date = st.date_input("날짜", value=_ce_date_val, key=f"dlg_ce_date_{aid}")
+    with em2:
+        e_outlet = st.text_input("매체명", value=str(item.get("media_outlet") or ""), placeholder="매체명", key=f"dlg_ce_outlet_{aid}")
+    with em3:
+        e_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_ce_reporter_{aid}")
     e_issue = st.text_area("이슈", value=init_issue, height="content", key=f"dlg_ce_issue_{aid}")
     ec1, ec2, ec3 = st.columns(3)
     with ec1:
@@ -890,6 +945,8 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             if not combined_query or not e_basic.strip():
                 st.error("제목(또는 이슈)과 1. 기본형 코멘트는 필수입니다.")
             else:
+                _ce_old_time = str(item.get("created_at") or "")[11:19] or "00:00:00"
+                _ce_new_created = f"{e_date.strftime('%Y-%m-%d')} {_ce_old_time}"
                 db.update_qa_archive(
                     aid,
                     crypto,
@@ -905,6 +962,9 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
                     followup_qa=str(item.get("followup_qa") or ""),
                     memo=e_memo.strip(),
                     is_pinned=e_pin,
+                    created_at=_ce_new_created,
+                    media_outlet=e_outlet.strip(),
+                    reporter=e_reporter.strip(),
                 )
                 _upsert_comment_ref_doc(
                     aid,
@@ -916,8 +976,10 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
                     risk_comment=e_risk.strip(),
                     checkpoints=e_check.strip(),
                     citations=e_cite.strip(),
-                    created_date=str(item.get("created_at") or "")[:10] or today_kst_iso,
+                    created_date=e_date.strftime("%Y-%m-%d"),
                     author_role=current_role,
+                    media_outlet=e_outlet.strip(),
+                    reporter=e_reporter.strip(),
                 )
                 sync_vault_after_mutation(f"update comment #{aid}")
                 st.rerun()
@@ -941,10 +1003,16 @@ def open_factcheck_view_dialog(item: dict[str, Any]) -> None:
     fid = int(item["id"])
     raw_title = str(item.get("query") or "").replace("[팩트체크]", "").strip()
     st.markdown(f"### {raw_title or '(제목 없음)'}")
-    st.caption(
-        f"일시: {str(item.get('created_at') or item.get('updated_at') or '')[:16]} · "
-        f"{item.get('memo') or ''} · {item.get('citations') or ''}"
-    )
+    _fcv_meta = [f"일시: {str(item.get('created_at') or item.get('updated_at') or '')[:16]}"]
+    if str(item.get("media_outlet") or "").strip():
+        _fcv_meta.append(f"매체: {str(item.get('media_outlet')).strip()}")
+    if str(item.get("reporter") or "").strip():
+        _fcv_meta.append(f"기자: {str(item.get('reporter')).strip()}")
+    if item.get("memo"):
+        _fcv_meta.append(str(item.get("memo")))
+    if item.get("citations"):
+        _fcv_meta.append(str(item.get("citations")))
+    st.caption(" · ".join(_fcv_meta))
     if item.get("short_comment"):
         st.info(item["short_comment"])
     if item.get("checkpoints"):
@@ -967,6 +1035,23 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
     fid = int(item["id"])
     raw_title = str(item.get("query") or "").replace("[팩트체크]", "").strip()
     fe_title = st.text_input("기사 제목", value=raw_title, key=f"dlg_fce_title_{fid}")
+    _fce_init_outlet = str(item.get("media_outlet") or "").strip()
+    if not _fce_init_outlet:
+        _m_fce_med = _re_mod.search(r"매체:\s*([^|]+)", str(item.get("memo") or ""))
+        if _m_fce_med and _m_fce_med.group(1).strip() not in ("", "-"):
+            _fce_init_outlet = _m_fce_med.group(1).strip()
+    fm1, fm2, fm3 = st.columns(3)
+    with fm1:
+        _fce_dt_raw = str(item.get("created_at") or item.get("updated_at") or "")
+        try:
+            _fce_date_val = datetime.strptime(_fce_dt_raw[:10], "%Y-%m-%d").date()
+        except ValueError:
+            _fce_date_val = datetime.now(KST).date()
+        fe_date = st.date_input("날짜", value=_fce_date_val, key=f"dlg_fce_date_{fid}")
+    with fm2:
+        fe_outlet = st.text_input("매체명", value=_fce_init_outlet, placeholder="매체명", key=f"dlg_fce_outlet_{fid}")
+    with fm3:
+        fe_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_fce_reporter_{fid}")
     fe_memo = st.text_input("매체 · 검출 요약", value=str(item.get("memo") or ""), key=f"dlg_fce_memo_{fid}")
     fe_summary = st.text_area("팩트체크 총평", value=str(item.get("short_comment") or ""), height="content", key=f"dlg_fce_sum_{fid}")
     fe_chk = st.text_area("항목별 대조 내역", value=str(item.get("checkpoints") or ""), height="content", key=f"dlg_fce_chk_{fid}")
@@ -979,6 +1064,8 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
             if not fe_title.strip():
                 st.error("기사 제목을 입력하세요.")
             else:
+                _fce_old_time = str(item.get("created_at") or "")[11:19] or "00:00:00"
+                _fce_new_created = f"{fe_date.strftime('%Y-%m-%d')} {_fce_old_time}"
                 db.update_qa_archive(
                     fid,
                     crypto,
@@ -994,6 +1081,9 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
                     followup_qa=str(item.get("followup_qa") or ""),
                     memo=fe_memo.strip(),
                     is_pinned=bool(item.get("is_pinned")),
+                    created_at=_fce_new_created,
+                    media_outlet=fe_outlet.strip(),
+                    reporter=fe_reporter.strip(),
                 )
                 sync_vault_after_mutation(f"update factcheck #{fid}")
                 st.rerun()
@@ -1027,16 +1117,41 @@ def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
     live_rd = db.get_reference_doc(crypto, rd_id) or rd
     rd_rel = _ref_doc_display_date(live_rd)
 
+    ref_atts = list(live_rd.get("attachments") or [])
+    if ref_atts:
+        _top_att = ref_atts[0]
+        _top_dl_name = str(_top_att.get("name") or "document")
+        _top_dl_mime = str(_top_att.get("mime") or "") or (mimetypes.guess_type(_top_dl_name)[0] or "application/octet-stream")
+        _top_dl_bytes = _decode_memo_attachment_bytes(_top_att)
+    else:
+        _top_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(live_rd.get("title") or live_rd.get("filename") or "document")).strip() or "document"
+        _top_dl_name = f"{_top_stem}.txt"
+        _top_dl_mime = "text/plain"
+        _top_dl_bytes = ("\ufeff" + str(live_rd.get("content", ""))).encode("utf-8")
+
     st.markdown(f"### {live_rd.get('title', '')}")
-    if rd_rel:
-        st.caption(rd_rel)
+    rd_meta_l, rd_meta_r = st.columns([5.1, 0.6], vertical_alignment="center")
+    with rd_meta_l:
+        if rd_rel:
+            st.caption(rd_rel)
+    with rd_meta_r:
+        st.download_button(
+            "",
+            data=_top_dl_bytes,
+            file_name=_top_dl_name,
+            mime=_top_dl_mime,
+            icon=":material/download:",
+            help="다운로드",
+            key=f"dlg_top_dl_ref_{rd_id}",
+            use_container_width=True,
+            disabled=(len(_top_dl_bytes) == 0),
+        )
     if highlight_kw.strip():
         st.info(_extract_keyword_snippet(str(live_rd.get("content", "")), highlight_kw, radius=240))
     _body_raw = str(live_rd.get("content", "") or "").replace("\r\n", "\n").replace("\r", "\n")
     _body_html = _html_mod.escape(_body_raw).replace("\n", "<br>")
     st.markdown(f'<div class="otr-doc-wrap">{_body_html}</div>', unsafe_allow_html=True)
 
-    ref_atts = list(live_rd.get("attachments") or [])
     if ref_atts:
         st.divider()
         st.markdown(f"**첨부파일 ({len(ref_atts)}건)**")
@@ -1057,19 +1172,6 @@ def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
                     key=f"dlg_ref_att_dl_{rd_id}_{a_idx}",
                     disabled=(len(att_bytes) == 0),
                 )
-    else:
-        dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(live_rd.get("title") or live_rd.get("filename") or "document")).strip() or "document"
-        dl_bytes = ("\ufeff" + str(live_rd.get("content", ""))).encode("utf-8")
-        st.download_button(
-            "",
-            data=dl_bytes,
-            file_name=f"{dl_stem}.txt",
-            mime="text/plain",
-            icon=":material/download:",
-            help="다운로드",
-            key=f"dlg_dl_ref_{rd_id}",
-            use_container_width=True,
-        )
 
 
 @st.dialog("업로드 자료 수정", width="large")
@@ -2305,6 +2407,98 @@ if render_top_header_with_admin_button(
 
 
 # ======================================================================
+# 5-1) 메뉴·하위탭 전환 및 관리자 화면 왕복 시 입력값·선택값 보존 (초기화 버튼으로만 초기화)
+# ======================================================================
+_PERSIST_WIDGET_KEYS = (
+    "tab1_mode",
+    "tab1_query_input",
+    "tab1_ref_text",
+    "tab1_tone",
+    "tab1_tag",
+    "tab1_preview_toggle",
+    "tab1_compact_mode",
+    "ov_url_input",
+    "ov_tone",
+    "ov_tag",
+    "fc_url_input",
+    "fc_title_edit",
+    "fc_media_edit",
+    "fc_body_edit",
+    "fc_request_edit",
+    "pr_article_mode",
+    "pr_disc_sel",
+    "pr_topic",
+    "pr_points",
+    "pb_url_input",
+    "pb_neg",
+    "pb_type",
+    "pb_media",
+    "pb_pos",
+    "pb_auto_strength",
+    "pb_selected_item_idx",
+    "tab5_db_scope",
+    "tab5_db_search_kw",
+    "tab5_kw",
+    "tab5_ty",
+    "tab5_only_watch",
+    "tab5_use_dt",
+    "tab5_auto_brief_opt",
+    "tab5_ai_sum_opt",
+    "tab5_upload_mode",
+    "tab6_du_title",
+    "tab6_du_type",
+    "tab6_du_date",
+    "tab6_du_media",
+    "tab6_du_reporter",
+    "tab6_du_pasted",
+    "tab6_du_auto_brief",
+    "tab5_mc_query",
+    "m_tag",
+    "m_tone",
+    "m_status",
+    "tab5_mc_basic",
+    "tab5_mc_pin",
+    "tab7_kgc_period",
+    "tab7_kgc_start",
+    "tab7_kgc_end",
+    "tab8_ind_period",
+    "tab8_ind_start",
+    "tab8_ind_end",
+    "tab9_stats_period",
+    "tab9_stats_start",
+    "tab9_stats_end",
+    "tab9_stats_use_ai",
+    "tab9_sf_tone",
+    "tab9_sf_cat",
+    "tab9_new_title",
+    "tab9_new_pin",
+    "tab9_new_body",
+    "tab9_memo_kw",
+)
+
+
+def _sync_persistent_widget_state() -> None:
+    """탭·하위 메뉴 이동으로 위젯이 일시 언마운트되어도 마지막 입력·선택 값을 복원합니다."""
+    persist = st.session_state.setdefault("_otr_persist", {})
+    for _pk in _PERSIST_WIDGET_KEYS:
+        if _pk in st.session_state:
+            persist[_pk] = st.session_state[_pk]
+        elif _pk in persist:
+            st.session_state[_pk] = persist[_pk]
+
+
+def _clear_persisted_keys(*keys: str) -> None:
+    """초기화 버튼 클릭 시에만 보존 저장소(_otr_persist)에서 해당 키를 비웁니다."""
+    persist = st.session_state.get("_otr_persist")
+    if isinstance(persist, dict):
+        for _k in keys:
+            persist.pop(_k, None)
+
+
+_sync_persistent_widget_state()
+
+
+# ======================================================================
 # 6) 관리자 패널 (상단 [관리자] 버튼 클릭 시 표시)
 # ======================================================================
 if st.session_state.get("show_admin_panel", False):
@@ -2935,6 +3129,14 @@ with tab_comment:
 
     def _reset_tab1_comment() -> None:
         if st.session_state.get("tab1_mode", "질의응답") == "질의응답":
+            _clear_persisted_keys(
+                "tab1_query_input",
+                "tab1_ref_text",
+                "tab1_tone",
+                "tab1_tag",
+                "tab1_preview_toggle",
+                "tab1_compact_mode",
+            )
             st.session_state["tab1_query_input"] = ""
             st.session_state["tab1_ref_text"] = ""
             st.session_state["tab1_ref_files"] = []
@@ -2946,6 +3148,7 @@ with tab_comment:
             st.session_state.pop("tab1_last_generation", None)
             st.session_state.pop("tab1_ref_warnings", None)
         else:
+            _clear_persisted_keys("ov_url_input", "ov_tone", "ov_tag")
             st.session_state["ov_url_input"] = ""
             st.session_state["ov_attached_files"] = []
             st.session_state["ov_uploader_nonce"] = int(st.session_state.get("ov_uploader_nonce", 0)) + 1
@@ -2966,7 +3169,7 @@ with tab_comment:
         query_text = st.text_area(
             "질의",
             placeholder="질의",
-            height=218,
+            height=192,
             key="tab1_query_input",
             label_visibility="collapsed",
         )
@@ -2974,7 +3177,7 @@ with tab_comment:
         tab1_ref_text = st.text_area(
             "참고자료",
             placeholder="참고자료",
-            height=170,
+            height=144,
             key="tab1_ref_text",
             label_visibility="collapsed",
         )
@@ -2996,13 +3199,16 @@ with tab_comment:
                             label_visibility="collapsed",
                         )
                 with t1f_name:
-                    _t1_name_items = [
-                        f"{_html_mod.escape(str(_rf.get('name') or '첨부파일'))}"
-                        f" <span class='otr-fb-len'>({len(str(_rf.get('text') or '').strip()):,}자)</span>"
-                        for _rf in _t1_ref_list
-                    ]
                     st.markdown(
-                        f'<div class="otr-fb-filename"><span>{" · ".join(_t1_name_items)}</span></div>',
+                        _render_file_bar_rows_html(
+                            [
+                                (
+                                    str(_rf.get("name") or "첨부파일"),
+                                    f"{len(str(_rf.get('text') or '').strip()):,}자",
+                                )
+                                for _rf in _t1_ref_list
+                            ]
+                        ),
                         unsafe_allow_html=True,
                     )
                 with t1f_del:
@@ -3024,7 +3230,7 @@ with tab_comment:
             _t1_warns: list[str] = []
             for _rf in list(tab1_ref_uploaded):
                 try:
-                    _rf_txt = extract_text_from_bytes(_rf.name, _rf.getvalue()).strip()
+                    _rf_txt = _extract_upload_text(_rf.name, _rf.getvalue(), "").strip()
                     if _rf_txt:
                         _eidx = next((idx for idx, it in enumerate(_cur_t1_refs) if it.get("name") == _rf.name), None)
                         _entry = {"name": _rf.name, "text": _rf_txt}
@@ -3047,7 +3253,7 @@ with tab_comment:
             _t1_rwarns: list[str] = []
             for _rf in list(tab1_ref_replaced):
                 try:
-                    _rf_txt = extract_text_from_bytes(_rf.name, _rf.getvalue()).strip()
+                    _rf_txt = _extract_upload_text(_rf.name, _rf.getvalue(), "").strip()
                     if _rf_txt:
                         _new_t1_refs.append({"name": _rf.name, "text": _rf_txt})
                     else:
@@ -3536,7 +3742,6 @@ with tab_comment:
 
 
     else:
-        st.markdown("**이슈 분석**")
         _ov_up_nonce = int(st.session_state.get("ov_uploader_nonce", 0))
         _ov_rep_nonce = int(st.session_state.get("ov_replace_nonce", 0))
         _ov_files = list(st.session_state.get("ov_attached_files") or [])
@@ -3563,13 +3768,16 @@ with tab_comment:
                                     label_visibility="collapsed",
                                 )
                         with ovf_name:
-                            _ov_name_items = [
-                                f"{_html_mod.escape(str(_of.get('name') or '첨부파일'))}"
-                                f" <span class='otr-fb-len'>({len(str(_of.get('text') or '').strip()):,}자)</span>"
-                                for _of in _ov_files
-                            ]
                             st.markdown(
-                                f'<div class="otr-fb-filename"><span>{" · ".join(_ov_name_items)}</span></div>',
+                                _render_file_bar_rows_html(
+                                    [
+                                        (
+                                            str(_of.get("name") or "첨부파일"),
+                                            f"{len(str(_of.get('text') or '').strip()):,}자",
+                                        )
+                                        for _of in _ov_files
+                                    ]
+                                ),
                                 unsafe_allow_html=True,
                             )
                         with ovf_del:
@@ -3608,7 +3816,7 @@ with tab_comment:
             _ov_warns: list[str] = []
             for _of in list(ov_uploaded):
                 try:
-                    _of_txt = extract_text_from_bytes(_of.name, _of.getvalue()).strip()
+                    _of_txt = _extract_upload_text(_of.name, _of.getvalue(), "").strip()
                     if _of_txt:
                         _eidx = next((idx for idx, it in enumerate(_cur_ov) if it.get("name") == _of.name), None)
                         _entry = {"name": _of.name, "text": _of_txt}
@@ -3631,7 +3839,7 @@ with tab_comment:
             _ov_rwarns: list[str] = []
             for _of in list(ov_replaced):
                 try:
-                    _of_txt = extract_text_from_bytes(_of.name, _of.getvalue()).strip()
+                    _of_txt = _extract_upload_text(_of.name, _of.getvalue(), "").strip()
                     if _of_txt:
                         _new_ov.append({"name": _of.name, "text": _of_txt})
                     else:
@@ -3904,6 +4112,7 @@ with tab_press:
 
     def _reset_tab3_press() -> None:
         if st.session_state.get("pr_article_mode", "보도자료") in ("보도자료", "기획자료"):
+            _clear_persisted_keys("pr_disc_sel", "pr_topic", "pr_points")
             st.session_state["pr_topic"] = ""
             st.session_state["pr_points"] = ""
             st.session_state["pr_attached_files"] = []
@@ -3913,6 +4122,15 @@ with tab_press:
             st.session_state.pop("pr_attach_warnings", None)
             st.session_state.pop("pr_final_staged", None)
         else:
+            _clear_persisted_keys(
+                "pb_url_input",
+                "pb_neg",
+                "pb_type",
+                "pb_media",
+                "pb_pos",
+                "pb_auto_strength",
+                "pb_selected_item_idx",
+            )
             st.session_state["pb_url_input"] = ""
             st.session_state["pb_neg"] = ""
             st.session_state["pb_neg_text"] = ""
@@ -3996,8 +4214,14 @@ with tab_press:
                             )
                     with fnu_name:
                         st.markdown(
-                            f'<div class="otr-fb-filename"><span>{_html_mod.escape(str(_fn_staged.get("name") or "최종파일"))}'
-                            f' <span class="otr-fb-len">({len(str(_fn_staged.get("text") or "").strip()):,}자)</span></span></div>',
+                            _render_file_bar_rows_html(
+                                [
+                                    (
+                                        str(_fn_staged.get("name") or "최종파일"),
+                                        f"{len(str(_fn_staged.get('text') or '').strip()):,}자",
+                                    )
+                                ]
+                            ),
                             unsafe_allow_html=True,
                         )
                     with fnu_del:
@@ -4023,7 +4247,7 @@ with tab_press:
             if _fn_incoming is not None:
                 try:
                     _fn_raw_b = _fn_incoming.getvalue()
-                    _fn_txt = extract_text_from_bytes(_fn_incoming.name, _fn_raw_b).strip()
+                    _fn_txt = _extract_upload_text(_fn_incoming.name, _fn_raw_b, fn_doc_type).strip()
                     if not _fn_txt:
                         st.warning(f"파일({_fn_incoming.name})에서 추출할 텍스트가 없습니다.")
                     else:
@@ -4102,7 +4326,7 @@ with tab_press:
         pr_topic = st.text_area(
             "초안",
             placeholder="초안",
-            height=266,
+            height=240,
             key="pr_topic",
             label_visibility="collapsed",
         )
@@ -4124,13 +4348,16 @@ with tab_press:
                             label_visibility="collapsed",
                         )
                 with fb_name:
-                    _name_html_items = [
-                        f"{_html_mod.escape(str(_af.get('name') or '첨부파일'))}"
-                        f" <span class='otr-fb-len'>({len(str(_af.get('text') or '').strip()):,}자)</span>"
-                        for _af in _pr_attached_list
-                    ]
                     st.markdown(
-                        f'<div class="otr-fb-filename"><span>{" · ".join(_name_html_items)}</span></div>',
+                        _render_file_bar_rows_html(
+                            [
+                                (
+                                    str(_af.get("name") or "첨부파일"),
+                                    f"{len(str(_af.get('text') or '').strip()):,}자",
+                                )
+                                for _af in _pr_attached_list
+                            ]
+                        ),
                         unsafe_allow_html=True,
                     )
                 with fb_del:
@@ -4152,7 +4379,7 @@ with tab_press:
             _ingest_errors: list[str] = []
             for _pf in list(pr_draft_files):
                 try:
-                    _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                    _pf_txt = _extract_upload_text(_pf.name, _pf.getvalue(), pr_article_mode).strip()
                     if _pf_txt:
                         _existing_idx = next(
                             (idx for idx, item in enumerate(_cur_attached) if item.get("name") == _pf.name),
@@ -4178,7 +4405,7 @@ with tab_press:
             _rep_errors: list[str] = []
             for _pf in list(pr_replace_files):
                 try:
-                    _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                    _pf_txt = _extract_upload_text(_pf.name, _pf.getvalue(), pr_article_mode).strip()
                     if _pf_txt:
                         _new_attached.append({"name": _pf.name, "text": _pf_txt})
                     else:
@@ -4208,7 +4435,7 @@ with tab_press:
         pr_points = st.text_area(
             "작성 가이드",
             placeholder="작성 가이드",
-            height=146,
+            height=120,
             key="pr_points",
             label_visibility="collapsed",
         )
@@ -4462,13 +4689,16 @@ with tab_press:
                                     label_visibility="collapsed",
                                 )
                         with pbi_name:
-                            _pbi_name_items = [
-                                f"{_html_mod.escape(str(_pf.get('name') or '첨부파일'))}"
-                                f" <span class='otr-fb-len'>({len(str(_pf.get('text') or '').strip()):,}자)</span>"
-                                for _pf in _pb_iss_files
-                            ]
                             st.markdown(
-                                f'<div class="otr-fb-filename"><span>{" · ".join(_pbi_name_items)}</span></div>',
+                                _render_file_bar_rows_html(
+                                    [
+                                        (
+                                            str(_pf.get("name") or "첨부파일"),
+                                            f"{len(str(_pf.get('text') or '').strip()):,}자",
+                                        )
+                                        for _pf in _pb_iss_files
+                                    ]
+                                ),
                                 unsafe_allow_html=True,
                             )
                         with pbi_del:
@@ -4507,7 +4737,7 @@ with tab_press:
             _pbi_warns: list[str] = []
             for _pf in list(pb_upload_files):
                 try:
-                    _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                    _pf_txt = _extract_upload_text(_pf.name, _pf.getvalue(), "").strip()
                     if _pf_txt:
                         _eidx = next((idx for idx, it in enumerate(_cur_pbi) if it.get("name") == _pf.name), None)
                         _entry = {"name": _pf.name, "text": _pf_txt}
@@ -4539,7 +4769,7 @@ with tab_press:
             _pbi_rwarns: list[str] = []
             for _pf in list(pb_replace_files):
                 try:
-                    _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                    _pf_txt = _extract_upload_text(_pf.name, _pf.getvalue(), "").strip()
                     if _pf_txt:
                         _new_pbi.append({"name": _pf.name, "text": _pf_txt})
                     else:
@@ -4713,13 +4943,16 @@ with tab_press:
                                 label_visibility="collapsed",
                             )
                     with pfb_name:
-                        _pb_name_html_items = [
-                            f"{_html_mod.escape(str(_pf.get('name') or '첨부파일'))}"
-                            f" <span class='otr-fb-len'>({len(str(_pf.get('text') or '').strip()):,}자)</span>"
-                            for _pf in _pb_ref_list
-                        ]
                         st.markdown(
-                            f'<div class="otr-fb-filename"><span>{" · ".join(_pb_name_html_items)}</span></div>',
+                            _render_file_bar_rows_html(
+                                [
+                                    (
+                                        str(_pf.get("name") or "첨부파일"),
+                                        f"{len(str(_pf.get('text') or '').strip()):,}자",
+                                    )
+                                    for _pf in _pb_ref_list
+                                ]
+                            ),
                             unsafe_allow_html=True,
                         )
                     with pfb_del:
@@ -4741,7 +4974,7 @@ with tab_press:
                 _pb_ref_warns: list[str] = []
                 for _pf in list(pb_ref_uploaded):
                     try:
-                        _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                        _pf_txt = _extract_upload_text(_pf.name, _pf.getvalue(), "").strip()
                         if _pf_txt:
                             _existing_idx = next(
                                 (idx for idx, item in enumerate(_cur_pb_refs) if item.get("name") == _pf.name),
@@ -4767,7 +5000,7 @@ with tab_press:
                 _pb_rep_warns: list[str] = []
                 for _pf in list(pb_ref_replaced):
                     try:
-                        _pf_txt = extract_text_from_bytes(_pf.name, _pf.getvalue()).strip()
+                        _pf_txt = _extract_upload_text(_pf.name, _pf.getvalue(), "").strip()
                         if _pf_txt:
                             _new_pb_refs.append({"name": _pf.name, "text": _pf_txt})
                         else:
@@ -5131,8 +5364,14 @@ with tab_factcheck:
                             )
                     with fcf_name:
                         st.markdown(
-                            f'<div class="otr-fb-filename"><span>{_html_mod.escape(str(_fc_att.get("name") or "첨부파일"))}'
-                            f' <span class="otr-fb-len">({len(str(_fc_att.get("text") or "").strip()):,}자)</span></span></div>',
+                            _render_file_bar_rows_html(
+                                [
+                                    (
+                                        str(_fc_att.get("name") or "첨부파일"),
+                                        f"{len(str(_fc_att.get('text') or '').strip()):,}자",
+                                    )
+                                ]
+                            ),
                             unsafe_allow_html=True,
                         )
                     with fcf_del:
@@ -5323,6 +5562,13 @@ with tab_factcheck:
     )
 
     def _reset_tab2_factcheck() -> None:
+        _clear_persisted_keys(
+            "fc_url_input",
+            "fc_title_edit",
+            "fc_media_edit",
+            "fc_body_edit",
+            "fc_request_edit",
+        )
         st.session_state["fc_url_input"] = ""
         st.session_state["_fc_last_fetched_url"] = ""
         st.session_state["fc_article_date"] = ""
@@ -5861,7 +6107,15 @@ with tab_search:
                     with st.expander(f"[위험도:{br['risk_level']}] [{bdt_fmt}] {br['report_nm']}", expanded=False):
                         render_briefing_block(br, source_url=src_url, key_prefix=f"allbr_{br['rcept_no']}")
 
-        dk1, dk2 = st.columns([4.4, 0.8], vertical_alignment="center")
+        def _reset_tab4_dart_search() -> None:
+            _clear_persisted_keys("tab5_kw", "tab5_ty", "tab5_only_watch", "tab5_use_dt")
+            st.session_state["tab5_kw"] = ""
+            st.session_state["tab5_ty"] = "공시유형"
+            st.session_state["tab5_only_watch"] = False
+            st.session_state["tab5_use_dt"] = False
+            st.session_state["tab6_dart_page"] = 1
+
+        dk1, dk2, dk3 = st.columns([3.8, 0.75, 0.75], vertical_alignment="center")
         with dk1:
             d_kw = st.text_input(
                 "공시명 요약·키워드 검색",
@@ -5872,6 +6126,13 @@ with tab_search:
         with dk2:
             if st.button("검색", key="tab5_kw_search_btn", use_container_width=True):
                 st.session_state["tab6_dart_page"] = 1
+        with dk3:
+            st.button(
+                "초기화",
+                key="tab5_kw_reset_btn",
+                use_container_width=True,
+                on_click=_reset_tab4_dart_search,
+            )
 
         df1, df2, df3 = st.columns([1.4, 1.2, 1.2], vertical_alignment="center")
         with df1:
@@ -6088,8 +6349,13 @@ with tab_search:
                     )
 
     else:
+        def _reset_tab4_main_search() -> None:
+            _clear_persisted_keys("tab5_db_search_kw")
+            st.session_state["tab5_db_search_kw"] = ""
+            st.session_state.pop("tab5_last_ai_answer", None)
+
         with st.container(key="tab5_search_bar"):
-            ds_in_col, ds_btn_col = st.columns([3.4, 1.2], vertical_alignment="center")
+            ds_in_col, ds_btn_col, ds_rst_col = st.columns([3.1, 0.9, 0.75], vertical_alignment="center")
             with ds_in_col:
                 ds_raw_input = st.text_input(
                     "자연어 질의 또는 키워드 검색",
@@ -6104,6 +6370,13 @@ with tab_search:
                     use_container_width=True,
                     disabled=budget_status.is_hard_capped or not ds_raw_input.strip(),
                     key="tab5_ai_search_btn",
+                )
+            with ds_rst_col:
+                st.button(
+                    "초기화",
+                    key="tab5_ai_reset_btn",
+                    use_container_width=True,
+                    on_click=_reset_tab4_main_search,
                 )
 
         if ds_ai_clicked:
@@ -6837,13 +7110,62 @@ with tab_search:
 # [탭 5] 업로드 (데이터 업로드 · 코멘트 등록 · 기사 스터디)
 # ======================================================================
 with tab_db:
-    tab5_upload_mode = st.radio(
-        "업로드 메뉴",
-        ["데이터 업로드", "코멘트 등록", "기사 스터디"],
-        horizontal=True,
-        key="tab5_upload_mode",
-        label_visibility="collapsed",
-    )
+    def _reset_tab5_upload() -> None:
+        cur_umode = st.session_state.get("tab5_upload_mode", "데이터 업로드")
+        if cur_umode == "데이터 업로드":
+            _clear_persisted_keys(
+                "tab6_du_title",
+                "tab6_du_type",
+                "tab6_du_date",
+                "tab6_du_media",
+                "tab6_du_reporter",
+                "tab6_du_pasted",
+                "tab6_du_auto_brief",
+            )
+            st.session_state["tab6_du_title"] = ""
+            st.session_state["tab6_du_type"] = UPLOAD_DOC_TYPES[0]
+            st.session_state["tab6_du_date"] = datetime.now(KST).date()
+            st.session_state["tab6_du_media"] = ""
+            st.session_state["tab6_du_reporter"] = ""
+            st.session_state["tab6_du_pasted"] = ""
+            st.session_state["tab6_du_auto_brief"] = False
+            st.session_state["tab5_du_staged_files"] = []
+            st.session_state["tab5_du_up_nonce"] = int(st.session_state.get("tab5_du_up_nonce", 0)) + 1
+            st.session_state.pop("last_bulk_upload_notice", None)
+            st.session_state.pop("last_bulk_upload_errors", None)
+            st.session_state.pop("last_upload_briefing_key", None)
+        elif cur_umode == "코멘트 등록":
+            _clear_persisted_keys(
+                "tab5_mc_query",
+                "m_tag",
+                "m_tone",
+                "m_status",
+                "tab5_mc_basic",
+                "tab5_mc_pin",
+            )
+            st.session_state["tab5_mc_query"] = ""
+            st.session_state["m_tag"] = ISSUE_TAGS[0]
+            st.session_state["m_tone"] = "부정" if "부정" in TONE_OPTIONS else TONE_OPTIONS[0]
+            st.session_state["m_status"] = "팀 공식 확정" if "팀 공식 확정" in ARCHIVE_STATUSES else ARCHIVE_STATUSES[0]
+            st.session_state["tab5_mc_basic"] = ""
+            st.session_state["tab5_mc_pin"] = False
+
+    up_r_col, up_rst_col = st.columns([4.4, 0.85], vertical_alignment="center")
+    with up_r_col:
+        tab5_upload_mode = st.radio(
+            "업로드 메뉴",
+            ["데이터 업로드", "코멘트 등록", "기사 스터디"],
+            horizontal=True,
+            key="tab5_upload_mode",
+            label_visibility="collapsed",
+        )
+    with up_rst_col:
+        st.button(
+            "초기화",
+            key="tab5_upload_reset_btn",
+            use_container_width=True,
+            on_click=_reset_tab5_upload,
+        )
 
     # ------------------------------------------------------------------
     # 6-1) 데이터 업로드 (업로드 시 자동 이슈 브리핑 & 예상 Q&A 작동)
@@ -6851,7 +7173,6 @@ with tab_db:
     if tab5_upload_mode == "데이터 업로드":
         upload_doc_types = UPLOAD_DOC_TYPES
 
-        _up_ver = int(st.session_state.get("tab6_upload_form_ver", 0))
         _du_up_nonce = int(st.session_state.get("tab5_du_up_nonce", 0))
         _du_rep_nonce = int(st.session_state.get("tab5_du_rep_nonce", 0))
         _du_staged = list(st.session_state.get("tab5_du_staged_files") or [])
@@ -6862,22 +7183,23 @@ with tab_db:
                 du_title = st.text_input(
                     "제목",
                     placeholder="제목",
-                    key=f"tab6_du_title_{_up_ver}",
+                    key="tab6_du_title",
                     label_visibility="collapsed",
                 )
             with du_c2:
                 du_type = st.selectbox(
                     "유형",
                     upload_doc_types,
-                    key=f"tab6_du_type_{_up_ver}",
+                    key="tab6_du_type",
                     label_visibility="collapsed",
                 )
             du_d1, du_d2, du_d3 = st.columns([1, 1, 1])
             with du_d1:
+                if "tab6_du_date" not in st.session_state:
+                    st.session_state["tab6_du_date"] = datetime.now(KST).date()
                 du_date = st.date_input(
                     "날짜",
-                    value=datetime.now(KST).date(),
-                    key=f"tab6_du_date_{_up_ver}",
+                    key="tab6_du_date",
                     label_visibility="collapsed",
                     help="자료 날짜 (기본값: 오늘)",
                 )
@@ -6885,14 +7207,14 @@ with tab_db:
                 du_media = st.text_input(
                     "매체명",
                     placeholder="매체명",
-                    key=f"tab6_du_media_{_up_ver}",
+                    key="tab6_du_media",
                     label_visibility="collapsed",
                 )
             with du_d3:
                 du_reporter = st.text_input(
                     "기자명",
                     placeholder="기자명",
-                    key=f"tab6_du_reporter_{_up_ver}",
+                    key="tab6_du_reporter",
                     label_visibility="collapsed",
                 )
 
@@ -6905,23 +7227,21 @@ with tab_db:
                             du_uploaded = st.file_uploader(
                                 "파일",
                                 accept_multiple_files=True,
-                                key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
+                                key=f"tab6_du_files_{_du_up_nonce}",
                                 label_visibility="collapsed",
                             )
                     with duf_name:
-                        _du_rows_html = "".join(
-                            f"<div class='otr-fb-file-row'>"
-                            f"{_html_mod.escape(it['name'])}"
-                            f" <span class='otr-fb-len'>({max(1, len(it['data']) // 1024):,}KB)</span>"
-                            f"</div>"
-                            for it in _du_staged
-                        )
                         st.markdown(
-                            f'<div class="otr-fb-filename otr-fb-filename-scroll">{_du_rows_html}</div>',
+                            _render_file_bar_rows_html(
+                                [
+                                    (it["name"], f"{max(1, len(it['data']) // 1024):,}KB")
+                                    for it in _du_staged
+                                ]
+                            ),
                             unsafe_allow_html=True,
                         )
                     with duf_del:
-                        if st.button("", icon=":material/close:", help="파일 삭제", key=f"tab5_du_del_all_{_up_ver}", use_container_width=True):
+                        if st.button("", icon=":material/close:", help="파일 삭제", key="tab5_du_del_all", use_container_width=True):
                             st.session_state["tab5_du_staged_files"] = []
                             st.rerun()
             else:
@@ -6930,7 +7250,7 @@ with tab_db:
                     du_uploaded = st.file_uploader(
                         "파일",
                         accept_multiple_files=True,
-                        key=f"tab6_du_files_{_up_ver}_{_du_up_nonce}",
+                        key=f"tab6_du_files_{_du_up_nonce}",
                         label_visibility="collapsed",
                     )
 
@@ -6958,22 +7278,22 @@ with tab_db:
             du_pasted = st.text_area(
                 "내용",
                 placeholder="내용",
-                height=266,
-                key=f"tab6_du_pasted_{_up_ver}",
+                height=312,
+                key="tab6_du_pasted",
                 label_visibility="collapsed",
             )
             du_auto_brief = st.checkbox(
                 "예상 Q&A 작성",
                 value=False,
                 disabled=budget_status.is_hard_capped or not bool(secrets.gemini_api_key),
-                key=f"tab6_du_auto_brief_{_up_ver}",
+                key="tab6_du_auto_brief",
             )
             du_btn_slot = st.empty()
             du_submit = du_btn_slot.button(
                 "실행 및 저장",
                 type="primary",
                 use_container_width=True,
-                key=f"tab6_du_submit_{_up_ver}",
+                key="tab6_du_submit",
             )
 
         if du_submit:
@@ -7000,7 +7320,7 @@ with tab_db:
                         type="primary",
                         use_container_width=True,
                         disabled=True,
-                        key=f"tab6_du_busy_{_up_ver}_{_up_prog_seq[0]}_{clamped}",
+                        key=f"tab6_du_busy_{_up_prog_seq[0]}_{clamped}",
                     )
 
                 try:
@@ -7097,8 +7417,6 @@ with tab_db:
                         )
                     _set_upload_progress(100)
                     st.session_state["last_bulk_upload_notice"] = notice_msg
-                    st.session_state["tab5_du_staged_files"] = []
-                    st.session_state["tab6_upload_form_ver"] = _up_ver + 1
                     st.rerun()
                 except BudgetHardCapError as exc:
                     st.error(str(exc))
@@ -7123,46 +7441,48 @@ with tab_db:
     # 6-2) 코멘트 등록 (통합 코멘트 DB · 외부 대응 리스트 · 파일 리스트 동시 반영)
     # ------------------------------------------------------------------
     elif tab5_upload_mode == "코멘트 등록":
-        with st.form("manual_qa_create_form", clear_on_submit=True):
+        with st.form("manual_qa_create_form", clear_on_submit=False):
             m_query = st.text_area(
                 "질의",
                 placeholder="질의",
-                height="content",
+                height=144,
+                key="tab5_mc_query",
                 label_visibility="collapsed",
             )
             mc1, mc2, mc3 = st.columns(3)
             with mc1:
                 m_tag = st.selectbox("이슈 태그", ISSUE_TAGS, key="m_tag", label_visibility="collapsed")
             with mc2:
-                _m_tone_idx = TONE_OPTIONS.index("부정") if "부정" in TONE_OPTIONS else 0
+                if "m_tone" not in st.session_state:
+                    st.session_state["m_tone"] = "부정" if "부정" in TONE_OPTIONS else TONE_OPTIONS[0]
                 m_tone = st.selectbox(
                     "기사 성향",
                     TONE_OPTIONS,
-                    index=_m_tone_idx,
                     key="m_tone",
                     label_visibility="collapsed",
                 )
             with mc3:
-                _m_status_idx = ARCHIVE_STATUSES.index("팀 공식 확정") if "팀 공식 확정" in ARCHIVE_STATUSES else 0
+                if "m_status" not in st.session_state:
+                    st.session_state["m_status"] = "팀 공식 확정" if "팀 공식 확정" in ARCHIVE_STATUSES else ARCHIVE_STATUSES[0]
                 m_status = st.selectbox(
                     "상태",
                     ARCHIVE_STATUSES,
-                    index=_m_status_idx,
                     key="m_status",
                     label_visibility="collapsed",
                 )
-            m_basic = st.text_area("기본형 *", height="content")
-            m_short = st.text_area("축약형 (단신·인용용)", height="content")
-            m_risk = st.text_area("리스크 방어형", height="content")
-            m_check = st.text_area("리스크 관리 체크포인트", height="content")
-            m_cite = st.text_area("인용 근거 및 출처 (DART 링크 포함 가능)", height="content")
-            m_memo = st.text_input("내부 메모")
-            m_pin = st.checkbox("상단 고정(Pin)", value=False)
+            m_basic = st.text_area(
+                "코멘트",
+                placeholder="코멘트",
+                height=240,
+                key="tab5_mc_basic",
+                label_visibility="collapsed",
+            )
+            m_pin = st.checkbox("상단 고정(Pin)", value=False, key="tab5_mc_pin")
             m_submit = st.form_submit_button("코멘트 등록", type="primary", use_container_width=True)
 
         if m_submit:
             if not m_query.strip() or not m_basic.strip():
-                st.error("질의와 기본형은 필수 입력 항목입니다.")
+                st.error("질의와 코멘트는 필수 입력 항목입니다.")
             else:
                 aid = db.add_qa_archive(
                     crypto,
@@ -7171,12 +7491,12 @@ with tab_db:
                     tone=m_tone,
                     status=m_status,
                     basic_comment=m_basic.strip(),
-                    short_comment=m_short.strip(),
-                    risk_comment=m_risk.strip(),
-                    checkpoints=m_check.strip(),
-                    citations=m_cite.strip(),
+                    short_comment="",
+                    risk_comment="",
+                    checkpoints="",
+                    citations="",
                     followup_qa="",
-                    memo=m_memo.strip(),
+                    memo="",
                     is_pinned=m_pin,
                     author_role=current_role,
                 )
@@ -7186,10 +7506,10 @@ with tab_db:
                     issue_tag=m_tag,
                     tone=m_tone,
                     basic_comment=m_basic.strip(),
-                    short_comment=m_short.strip(),
-                    risk_comment=m_risk.strip(),
-                    checkpoints=m_check.strip(),
-                    citations=m_cite.strip(),
+                    short_comment="",
+                    risk_comment="",
+                    checkpoints="",
+                    citations="",
                     created_date=today_kst_iso,
                     author_role=current_role,
                 )
@@ -7301,7 +7621,14 @@ with tab_kgc:
     if budget_status.is_hard_capped:
         st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${budget_status.hard_cap_usd:.2f}에 도달해 분석 실행이 잠금되었습니다.")
 
-    kgc_c1, kgc_c2 = st.columns([2.6, 1.2], vertical_alignment="bottom")
+    def _reset_tab6_kgc() -> None:
+        _clear_persisted_keys("tab7_kgc_period", "tab7_kgc_start", "tab7_kgc_end")
+        st.session_state["tab7_kgc_period"] = "최근 일주일"
+        st.session_state["tab7_kgc_start"] = date.today() - timedelta(days=14)
+        st.session_state["tab7_kgc_end"] = date.today()
+        st.session_state.pop("tab7_last_kgc", None)
+
+    kgc_c1, kgc_c2, kgc_c3 = st.columns([2.4, 1.0, 0.75], vertical_alignment="bottom")
     with kgc_c1:
         kgc_period = st.radio(
             "분석 기간",
@@ -7317,6 +7644,13 @@ with tab_kgc:
             use_container_width=True,
             disabled=budget_status.is_hard_capped,
             key="tab7_kgc_run_btn",
+        )
+    with kgc_c3:
+        st.button(
+            "초기화",
+            key="tab7_kgc_reset_btn",
+            use_container_width=True,
+            on_click=_reset_tab6_kgc,
         )
 
     kgc_start_str = ""
@@ -7526,7 +7860,14 @@ with tab_industry:
     if budget_status.is_hard_capped:
         st.error(f"[하드캡 잠금] 월 누적 API 추정액이 ${budget_status.hard_cap_usd:.2f}에 도달해 분석 실행이 잠금되었습니다.")
 
-    ind_c1, ind_c2 = st.columns([2.6, 1.2], vertical_alignment="bottom")
+    def _reset_tab7_industry() -> None:
+        _clear_persisted_keys("tab8_ind_period", "tab8_ind_start", "tab8_ind_end")
+        st.session_state["tab8_ind_period"] = "최근 일주일"
+        st.session_state["tab8_ind_start"] = date.today() - timedelta(days=14)
+        st.session_state["tab8_ind_end"] = date.today()
+        st.session_state.pop("tab8_last_ind", None)
+
+    ind_c1, ind_c2, ind_c3 = st.columns([2.4, 1.0, 0.75], vertical_alignment="bottom")
     with ind_c1:
         ind_period = st.radio(
             "분석 기간",
@@ -7542,6 +7883,13 @@ with tab_industry:
             use_container_width=True,
             disabled=budget_status.is_hard_capped,
             key="tab8_ind_run_btn",
+        )
+    with ind_c3:
+        st.button(
+            "초기화",
+            key="tab8_ind_reset_btn",
+            use_container_width=True,
+            on_click=_reset_tab7_industry,
         )
 
     ind_start_str = ""
@@ -7659,7 +8007,14 @@ with tab_industry:
 # [탭 9] 메모 (영구 암호화 메모장 · 파일 첨부 · 검색 · 상단 고정 · 스티커 연동)
 # ======================================================================
 with tab_memo:
-    _memo_ver = int(st.session_state.get("tab9_memo_form_ver", 0))
+    def _reset_tab9_memo() -> None:
+        _clear_persisted_keys("tab9_new_title", "tab9_new_pin", "tab9_new_body")
+        st.session_state["tab9_new_title"] = ""
+        st.session_state["tab9_new_pin"] = False
+        st.session_state["tab9_new_body"] = ""
+        st.session_state["tab9_mm_staged_files"] = []
+        st.session_state["tab9_mm_up_nonce"] = int(st.session_state.get("tab9_mm_up_nonce", 0)) + 1
+
     _mm_up_nonce = int(st.session_state.get("tab9_mm_up_nonce", 0))
     _mm_rep_nonce = int(st.session_state.get("tab9_mm_rep_nonce", 0))
     _mm_staged = list(st.session_state.get("tab9_mm_staged_files") or [])
@@ -7670,16 +8025,16 @@ with tab_memo:
             new_memo_title = st.text_input(
                 "제목",
                 placeholder="제목",
-                key=f"tab9_new_title_{_memo_ver}",
+                key="tab9_new_title",
                 label_visibility="collapsed",
             )
         with mc2:
-            new_memo_pin = st.checkbox("상단 고정", value=False, key=f"tab9_new_pin_{_memo_ver}")
+            new_memo_pin = st.checkbox("상단 고정", value=False, key="tab9_new_pin")
         new_memo_body = st.text_area(
             "내용",
             placeholder="내용",
-            height=266,
-            key=f"tab9_new_body_{_memo_ver}",
+            height=240,
+            key="tab9_new_body",
             label_visibility="collapsed",
         )
 
@@ -7692,27 +8047,24 @@ with tab_memo:
                         mm_uploaded = st.file_uploader(
                             "파일",
                             accept_multiple_files=True,
-                            key=f"tab9_mm_files_{_memo_ver}_{_mm_up_nonce}",
+                            key=f"tab9_mm_files_{_mm_up_nonce}",
                             label_visibility="collapsed",
                         )
                 with mmf_name:
-                    if len(_mm_staged) == 1:
-                        _mm_sz_lbl = _format_file_size_label(int(_mm_staged[0].get("size") or 0))
-                        _mm_disp = (
-                            f"{_html_mod.escape(str(_mm_staged[0].get('name') or '첨부파일'))}"
-                            f" <span class='otr-fb-len'>({_mm_sz_lbl})</span>"
-                        )
-                    else:
-                        _mm_disp = (
-                            f"{_html_mod.escape(str(_mm_staged[0].get('name') or '첨부파일'))} 외 {len(_mm_staged) - 1}건"
-                            f" <span class='otr-fb-len'>(총 {len(_mm_staged)}개 파일)</span>"
-                        )
                     st.markdown(
-                        f'<div class="otr-fb-filename"><span>{_mm_disp}</span></div>',
+                        _render_file_bar_rows_html(
+                            [
+                                (
+                                    str(_ma.get("name") or "첨부파일"),
+                                    _format_file_size_label(int(_ma.get("size") or 0)),
+                                )
+                                for _ma in _mm_staged
+                            ]
+                        ),
                         unsafe_allow_html=True,
                     )
                 with mmf_del:
-                    if st.button("", icon=":material/close:", help="파일 삭제", key=f"tab9_mm_del_all_{_memo_ver}", use_container_width=True):
+                    if st.button("", icon=":material/close:", help="파일 삭제", key="tab9_mm_del_all", use_container_width=True):
                         st.session_state["tab9_mm_staged_files"] = []
                         st.rerun()
         else:
@@ -7721,7 +8073,7 @@ with tab_memo:
                 mm_uploaded = st.file_uploader(
                     "파일",
                     accept_multiple_files=True,
-                    key=f"tab9_mm_files_{_memo_ver}_{_mm_up_nonce}",
+                    key=f"tab9_mm_files_{_mm_up_nonce}",
                     label_visibility="collapsed",
                 )
 
@@ -7743,7 +8095,18 @@ with tab_memo:
         for _mw in st.session_state.pop("tab9_mm_flash_warns", []):
             st.warning(_mw)
 
-        if st.button("저장", type="primary", use_container_width=True, key=f"tab9_new_save_{_memo_ver}"):
+        mm_act_l, mm_act_r = st.columns([4.6, 0.85], vertical_alignment="center")
+        with mm_act_l:
+            mm_save_clicked = st.button("저장", type="primary", use_container_width=True, key="tab9_new_save")
+        with mm_act_r:
+            st.button(
+                "초기화",
+                key="tab9_memo_reset_btn",
+                use_container_width=True,
+                on_click=_reset_tab9_memo,
+            )
+
+        if mm_save_clicked:
             if not new_memo_title.strip() and not new_memo_body.strip() and not _mm_staged:
                 st.error("제목, 내용 또는 첨부파일 중 하나 이상을 입력하세요.")
             else:
@@ -7765,8 +8128,6 @@ with tab_memo:
                     author_role=current_role,
                 )
                 sync_vault_after_mutation(f"add memo #{mid}")
-                st.session_state["tab9_mm_staged_files"] = []
-                st.session_state["tab9_memo_form_ver"] = _memo_ver + 1
                 st.success("메모가 암호화 저장되었습니다.")
                 st.rerun()
 
@@ -7948,7 +8309,25 @@ with tab_stats:
         ordered = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
         return ordered[:top_n] if top_n is not None else ordered
 
-    st_c1, st_c2 = st.columns([2.8, 1.1], vertical_alignment="bottom")
+    def _reset_tab8_stats() -> None:
+        _clear_persisted_keys(
+            "tab9_stats_period",
+            "tab9_stats_start",
+            "tab9_stats_end",
+            "tab9_sf_tone",
+            "tab9_sf_cat",
+        )
+        st.session_state["tab9_stats_period"] = "최근 일주일"
+        st.session_state["tab9_stats_start"] = date.today() - timedelta(days=30)
+        st.session_state["tab9_stats_end"] = date.today()
+        st.session_state["tab9_sf_tone"] = "전체"
+        st.session_state["tab9_sf_cat"] = "전체"
+        st.session_state["tab9_stats_page"] = 1
+        st.session_state["tab8_ol_page"] = 1
+        st.session_state["tab8_kw_page"] = 1
+        st.session_state.pop("tab9_last_news_stats", None)
+
+    st_c1, st_c2, st_c3 = st.columns([2.5, 1.05, 0.75], vertical_alignment="bottom")
     with st_c1:
         stats_period = st.radio(
             "통계 분석 기간",
@@ -7963,6 +8342,13 @@ with tab_stats:
             type="primary",
             use_container_width=True,
             key="tab9_stats_run_btn",
+        )
+    with st_c3:
+        st.button(
+            "초기화",
+            key="tab9_stats_reset_btn",
+            use_container_width=True,
+            on_click=_reset_tab8_stats,
         )
 
     stats_start_str = ""

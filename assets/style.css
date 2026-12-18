@@ -53,6 +53,13 @@ header[data-testid="stHeader"] [role="button"] div {
 
 .block-container {
     padding-top: 4.35rem !important;
+    padding-bottom: 1.5rem !important;
+}
+
+@media (min-width: 769px) {
+    .block-container:has([data-testid="stTabs"] [role="tabpanel"]:nth-of-type(10):not([hidden])) {
+        padding-bottom: 0.4rem !important;
+    }
 }
 
 .st-key-otr_top_banner {
@@ -1139,6 +1146,7 @@ div[data-testid="stTextArea"] textarea {
     min-height: 0 !important;
     overflow-y: auto !important;
     padding-right: 2.75rem !important;
+    padding-bottom: 1.75rem !important;
     box-sizing: border-box !important;
 }
 
@@ -2514,34 +2522,52 @@ a.otr-tbl-title-link:hover {
     overflow-x: hidden !important;
 }
 
-/* 데이터 업로드 파일 바: 여러 파일명을 모두 표시 (줄바꿈 허용) */
-.st-key-tab5_du_file_bar .otr-fb-filename {
-    min-height: 38px;
-    height: auto;
+/* 데이터 업로드 파일 바: 1줄 1파일 · 2줄 고정 높이 · 3개 이상 시 세로 스크롤 + 드래그 하이라이트 */
+.otr-fb-dragover {
+    border-color: #1B4F72 !important;
+    background: #F0F9FF !important;
+    box-shadow: 0 0 0 2px rgba(27, 79, 114, 0.14) !important;
 }
 
-.st-key-tab5_du_file_bar .otr-fb-filename > span {
-    white-space: normal !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
-    line-height: 1.4;
-    padding: 4px 0;
+.st-key-tab5_du_file_bar .otr-fb-filename.otr-fb-filename-scroll {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: flex-start !important;
+    align-items: stretch !important;
+    height: 48px !important;
+    min-height: 48px !important;
+    max-height: 48px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding: 2px 6px !important;
+    box-sizing: border-box !important;
 }
 
-/* 파일 리스트: 제목 헤더는 가운데 정렬, 게시글 제목 버튼은 왼쪽 정렬 (PC) */
-[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5),
-[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stVerticalBlock"],
-[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stElementContainer"],
-[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"],
-[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stTooltipHoverTarget"] {
+.st-key-tab5_du_file_bar .otr-fb-file-row {
+    height: 22px !important;
+    line-height: 22px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    font-size: 0.88rem !important;
+    color: #0F172A !important;
+    flex: 0 0 auto !important;
+}
+
+/* 파일 리스트(5번 컬럼) 및 외부 대응 리스트(4번 컬럼): 제목 헤더는 가운데 정렬, 게시글 제목 버튼은 왼쪽 정렬 (PC) */
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(4)),
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(4)) [data-testid="stVerticalBlock"],
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(4)) [data-testid="stElementContainer"],
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(4)) [data-testid="stButton"],
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(4)) [data-testid="stTooltipHoverTarget"] {
     width: 100% !important;
     align-items: flex-start !important;
     justify-content: flex-start !important;
     text-align: left !important;
 }
 
-[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button,
-[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button > div {
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(4)) [data-testid="stButton"] button,
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(4)) [data-testid="stButton"] button > div {
     display: flex !important;
     justify-content: flex-start !important;
     align-items: center !important;
@@ -2549,8 +2575,8 @@ a.otr-tbl-title-link:hover {
     width: 100% !important;
 }
 
-[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button [data-testid="stMarkdownContainer"],
-[class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5) [data-testid="stButton"] button p {
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(4)) [data-testid="stButton"] button [data-testid="stMarkdownContainer"],
+:is([class*="st-key-otr_file_row_"] [data-testid="stColumn"]:nth-child(5), [class*="st-key-otr_ext_row_"] [data-testid="stColumn"]:nth-child(4)) [data-testid="stButton"] button p {
     width: 100% !important;
     text-align: left !important;
     justify-content: flex-start !important;

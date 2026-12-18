@@ -70,6 +70,64 @@ if _fav_b64:
         width=0,
     )
 
+# 파일이 이미 첨부된 상태의 파일 바(tab5_du_file_bar 등) 전체에 추가 파일을 끌어다 놓아도 업로더로 전달
+components.html(
+    """
+    <script>
+        (function() {
+            try {
+                const pWin = window.parent;
+                const pDoc = pWin.document;
+                if (pWin.__otrFileBarDropBound) return;
+                pWin.__otrFileBarDropBound = true;
+                const BAR_SEL = [
+                    '.st-key-tab5_du_file_bar',
+                    '.st-key-tab1_ref_file_bar',
+                    '.st-key-tab1_ov_file_bar',
+                    '.st-key-tab2_fc_file_bar',
+                    '.st-key-tab2_draft_file_bar',
+                    '.st-key-tab3_pb_file_bar',
+                    '.st-key-tab3_ref_file_bar',
+                    '.st-key-tab3_final_file_bar',
+                    '.st-key-tab9_memo_file_bar'
+                ].join(', ');
+                pDoc.addEventListener('dragover', function(e) {
+                    const bar = e.target && e.target.closest ? e.target.closest(BAR_SEL) : null;
+                    if (!bar) return;
+                    e.preventDefault();
+                    bar.classList.add('otr-fb-dragover');
+                }, true);
+                pDoc.addEventListener('dragleave', function(e) {
+                    const bar = e.target && e.target.closest ? e.target.closest(BAR_SEL) : null;
+                    if (!bar) return;
+                    if (!e.relatedTarget || !bar.contains(e.relatedTarget)) {
+                        bar.classList.remove('otr-fb-dragover');
+                    }
+                }, true);
+                pDoc.addEventListener('drop', function(e) {
+                    const bar = e.target && e.target.closest ? e.target.closest(BAR_SEL) : null;
+                    if (!bar) return;
+                    bar.classList.remove('otr-fb-dragover');
+                    if (e.target.closest('[data-testid="stFileUploaderDropzone"]')) return;
+                    const files = e.dataTransfer && e.dataTransfer.files;
+                    if (!files || !files.length) return;
+                    const input = bar.querySelector('input[type="file"]');
+                    if (!input) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const dt = new DataTransfer();
+                    for (let i = 0; i < files.length; i++) dt.items.add(files[i]);
+                    input.files = dt.files;
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
+                }, true);
+            } catch (err) {}
+        })();
+    </script>
+    """,
+    height=0,
+    width=0,
+)
+
 # Streamlit Cloud 핫 리로드 시 구버전 모듈이 sys.modules에 남아 발생하는 AttributeError/ImportError 방지
 _LOCAL_MODULE_ORDER = (
     "config",
@@ -1003,11 +1061,12 @@ def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
         dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(live_rd.get("title") or live_rd.get("filename") or "document")).strip() or "document"
         dl_bytes = ("\ufeff" + str(live_rd.get("content", ""))).encode("utf-8")
         st.download_button(
-            "파일 다운로드",
+            "",
             data=dl_bytes,
             file_name=f"{dl_stem}.txt",
             mime="text/plain",
             icon=":material/download:",
+            help="다운로드",
             key=f"dlg_dl_ref_{rd_id}",
             use_container_width=True,
         )
@@ -1898,7 +1957,6 @@ def render_accumulated_history_table(
                     if r4.button(
                         _title_btn_lbl,
                         type="tertiary",
-                        help="원문 보기",
                         key=f"{state_prefix}_open_{cid}_{cur_page}",
                         use_container_width=True,
                     ):
@@ -2008,7 +2066,6 @@ def render_accumulated_history_table(
                 if fr4.button(
                     _escape_btn_label(raw_title or "(제목 없음)"),
                     type="tertiary",
-                    help="팩트체크 원문 보기",
                     key=f"{state_prefix}_open_{fid}_{cur_page}",
                     use_container_width=True,
                 ):
@@ -2909,7 +2966,7 @@ with tab_comment:
         query_text = st.text_area(
             "질의",
             placeholder="질의",
-            height="content",
+            height=218,
             key="tab1_query_input",
             label_visibility="collapsed",
         )
@@ -2917,7 +2974,7 @@ with tab_comment:
         tab1_ref_text = st.text_area(
             "참고자료",
             placeholder="참고자료",
-            height="content",
+            height=170,
             key="tab1_ref_text",
             label_visibility="collapsed",
         )
@@ -4045,7 +4102,7 @@ with tab_press:
         pr_topic = st.text_area(
             "초안",
             placeholder="초안",
-            height="content",
+            height=266,
             key="pr_topic",
             label_visibility="collapsed",
         )
@@ -4151,7 +4208,7 @@ with tab_press:
         pr_points = st.text_area(
             "작성 가이드",
             placeholder="작성 가이드",
-            height="content",
+            height=146,
             key="pr_points",
             label_visibility="collapsed",
         )
@@ -6852,13 +6909,15 @@ with tab_db:
                                 label_visibility="collapsed",
                             )
                     with duf_name:
-                        _du_disp = " · ".join(
+                        _du_rows_html = "".join(
+                            f"<div class='otr-fb-file-row'>"
                             f"{_html_mod.escape(it['name'])}"
                             f" <span class='otr-fb-len'>({max(1, len(it['data']) // 1024):,}KB)</span>"
+                            f"</div>"
                             for it in _du_staged
                         )
                         st.markdown(
-                            f'<div class="otr-fb-filename"><span>{_du_disp}</span></div>',
+                            f'<div class="otr-fb-filename otr-fb-filename-scroll">{_du_rows_html}</div>',
                             unsafe_allow_html=True,
                         )
                     with duf_del:
@@ -6899,7 +6958,7 @@ with tab_db:
             du_pasted = st.text_area(
                 "내용",
                 placeholder="내용",
-                height="content",
+                height=266,
                 key=f"tab6_du_pasted_{_up_ver}",
                 label_visibility="collapsed",
             )
@@ -6947,185 +7006,100 @@ with tab_db:
                 try:
                     _set_upload_progress(0)
                     _vision_notes: list[str] = []
-                    existing_refs = db.list_reference_docs(crypto, include_content=False)
-                    existing_sigs = {
-                        (str(r.get("filename", "")), int(r.get("char_count", 0))) for r in existing_refs
-                    }
 
-                    # 다중 파일 일괄 업로드: 제목이 비어 있으면 파일별 개별 저장, 제목이 있으면 1건으로 통합 저장(첨부파일 모두 포함)
-                    if len(uploaded_list) > 1 and not du_title.strip():
-                        saved_cnt = 0
-                        skipped_cnt = 0
-                        failed_msgs: list[str] = []
-                        total_files = len(uploaded_list)
-                        for idx_uf, uf in enumerate(uploaded_list, start=1):
-                            try:
-                                extracted_i = _extract_upload_text(uf.name, uf.getvalue(), du_type, notice=_vision_notes)
-                                if (uf.name, len(extracted_i)) in existing_sigs:
-                                    skipped_cnt += 1
-                                else:
-                                    clean_stem = Path(uf.name).stem
-                                    title_i = clean_stem
-                                    atts_i, _ = _build_memo_attachments([uf])
-                                    if du_type == "코멘트":
-                                        new_cid = db.add_qa_archive(
-                                            crypto,
-                                            query=title_i,
-                                            issue_tag="기타",
-                                            tone="중립",
-                                            status="팀 공식 확정",
-                                            basic_comment=extracted_i,
-                                            short_comment="",
-                                            risk_comment="",
-                                            checkpoints="",
-                                            citations=f"- 업로드 파일: {uf.name}",
-                                            followup_qa="",
-                                            memo="데이터 업로드(코멘트)로 등록",
-                                            author_role=current_role,
-                                        )
-                                        db.add_reference_doc(
-                                            crypto,
-                                            title=title_i,
-                                            doc_type="코멘트",
-                                            filename=f"comment_archive_{new_cid}.txt",
-                                            content=extracted_i,
-                                            uploaded_by=current_role,
-                                            media_outlet=du_media.strip(),
-                                            doc_date=du_date.strftime("%Y-%m-%d"),
-                                            reporter=du_reporter.strip(),
-                                            attachments=atts_i or None,
-                                        )
-                                    else:
-                                        db.add_reference_doc(
-                                            crypto,
-                                            title=title_i,
-                                            doc_type=du_type,
-                                            filename=uf.name,
-                                            content=extracted_i,
-                                            uploaded_by=current_role,
-                                            media_outlet=du_media.strip(),
-                                            doc_date=du_date.strftime("%Y-%m-%d"),
-                                            reporter=du_reporter.strip(),
-                                            attachments=atts_i or None,
-                                        )
-                                    existing_sigs.add((uf.name, len(extracted_i)))
-                                    saved_cnt += 1
-                            except Exception as item_exc:
-                                failed_msgs.append(f"{uf.name}: {item_exc}")
-                            _set_upload_progress(10 + int(75 * idx_uf / total_files))
-
-                        _set_upload_progress(90)
-                        if saved_cnt > 0:
-                            sync_vault_after_mutation(f"bulk upload {saved_cnt} ref_docs")
-                        _set_upload_progress(100)
-                        msg_parts = [f"총 {saved_cnt}건 암호화 DB 구축 완료"]
-                        if skipped_cnt:
-                            msg_parts.append(f"중복 건너뜀 {skipped_cnt}건")
-                        if failed_msgs:
-                            msg_parts.append(f"실패 {len(failed_msgs)}건")
-                        st.session_state["last_bulk_upload_notice"] = (
-                            " · ".join(msg_parts) + " (다중 일괄 업로드 시 API 비용 절감을 위해 DB 저장만 수행했습니다.)"
-                            + ((" / " + " / ".join(_vision_notes)) if _vision_notes else "")
-                        )
-                        if failed_msgs:
-                            st.session_state["last_bulk_upload_errors"] = failed_msgs
-                        else:
-                            st.session_state.pop("last_bulk_upload_errors", None)
-                        st.session_state["tab5_du_staged_files"] = []
-                        st.session_state["tab6_upload_form_ver"] = _up_ver + 1
-                        st.rerun()
+                    # 단일/다중 파일 모두 한 게시물로 통합 저장하고, 모든 원본 파일을 첨부파일로 보관
+                    _set_upload_progress(20)
+                    if uploaded_list:
+                        _parts: list[str] = []
+                        for uf_k in uploaded_list:
+                            _txt_k = _extract_upload_text(uf_k.name, uf_k.getvalue(), du_type, notice=_vision_notes).strip()
+                            if _txt_k:
+                                _parts.append(f"[{uf_k.name}]\n{_txt_k}" if len(uploaded_list) > 1 else _txt_k)
+                        if du_pasted.strip():
+                            _parts.append(du_pasted.strip())
+                        extracted = "\n\n".join(_parts).strip()
+                        fname = uploaded_list[0].name if len(uploaded_list) == 1 else ", ".join(u.name for u in uploaded_list)
+                        default_title = Path(uploaded_list[0].name).stem
+                        doc_atts, _att_warns = _build_memo_attachments(uploaded_list)
+                        _vision_notes.extend(_att_warns)
                     else:
-                        _set_upload_progress(20)
-                        if uploaded_list:
-                            _parts: list[str] = []
-                            for uf_k in uploaded_list:
-                                _txt_k = _extract_upload_text(uf_k.name, uf_k.getvalue(), du_type, notice=_vision_notes).strip()
-                                if _txt_k:
-                                    _parts.append(f"[{uf_k.name}]\n{_txt_k}" if len(uploaded_list) > 1 else _txt_k)
-                            if du_pasted.strip():
-                                _parts.append(du_pasted.strip())
-                            extracted = "\n\n".join(_parts).strip()
-                            fname = uploaded_list[0].name if len(uploaded_list) == 1 else ", ".join(u.name for u in uploaded_list)
-                            default_title = Path(uploaded_list[0].name).stem
-                            doc_atts, _att_warns = _build_memo_attachments(uploaded_list)
-                            _vision_notes.extend(_att_warns)
-                        else:
-                            extracted = du_pasted.strip()
-                            fname = "direct_input.txt"
-                            default_title = fname
-                            doc_atts = []
+                        extracted = du_pasted.strip()
+                        fname = "direct_input.txt"
+                        default_title = fname
+                        doc_atts = []
 
-                        final_title = du_title.strip() or default_title
-                        _set_upload_progress(45)
-                        if du_type == "코멘트":
-                            new_cid = db.add_qa_archive(
-                                crypto,
-                                query=final_title,
-                                issue_tag="기타",
-                                tone="중립",
-                                status="팀 공식 확정",
-                                basic_comment=extracted,
-                                short_comment="",
-                                risk_comment="",
-                                checkpoints="",
-                                citations=f"- 업로드 파일: {fname}",
-                                followup_qa="",
-                                memo="데이터 업로드(코멘트)로 등록",
-                                author_role=current_role,
-                            )
-                            doc_id = db.add_reference_doc(
-                                crypto,
-                                title=final_title,
-                                doc_type="코멘트",
-                                filename=f"comment_archive_{new_cid}.txt",
-                                content=extracted,
-                                uploaded_by=current_role,
-                                media_outlet=du_media.strip(),
-                                doc_date=du_date.strftime("%Y-%m-%d"),
-                                reporter=du_reporter.strip(),
-                                attachments=doc_atts or None,
-                            )
-                        else:
-                            doc_id = db.add_reference_doc(
-                                crypto,
-                                title=final_title,
-                                doc_type=du_type,
-                                filename=fname,
-                                content=extracted,
-                                uploaded_by=current_role,
-                                media_outlet=du_media.strip(),
-                                doc_date=du_date.strftime("%Y-%m-%d"),
-                                reporter=du_reporter.strip(),
-                                attachments=doc_atts or None,
-                            )
-                        _set_upload_progress(60)
-                        sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
+                    final_title = du_title.strip() or default_title
+                    _set_upload_progress(45)
+                    if du_type == "코멘트":
+                        new_cid = db.add_qa_archive(
+                            crypto,
+                            query=final_title,
+                            issue_tag="기타",
+                            tone="중립",
+                            status="팀 공식 확정",
+                            basic_comment=extracted,
+                            short_comment="",
+                            risk_comment="",
+                            checkpoints="",
+                            citations=f"- 업로드 파일: {fname}",
+                            followup_qa="",
+                            memo="데이터 업로드(코멘트)로 등록",
+                            author_role=current_role,
+                        )
+                        doc_id = db.add_reference_doc(
+                            crypto,
+                            title=final_title,
+                            doc_type="코멘트",
+                            filename=f"comment_archive_{new_cid}.txt",
+                            content=extracted,
+                            uploaded_by=current_role,
+                            media_outlet=du_media.strip(),
+                            doc_date=du_date.strftime("%Y-%m-%d"),
+                            reporter=du_reporter.strip(),
+                            attachments=doc_atts or None,
+                        )
+                    else:
+                        doc_id = db.add_reference_doc(
+                            crypto,
+                            title=final_title,
+                            doc_type=du_type,
+                            filename=fname,
+                            content=extracted,
+                            uploaded_by=current_role,
+                            media_outlet=du_media.strip(),
+                            doc_date=du_date.strftime("%Y-%m-%d"),
+                            reporter=du_reporter.strip(),
+                            attachments=doc_atts or None,
+                        )
+                    _set_upload_progress(60)
+                    sync_vault_after_mutation(f"upload ref_doc #{doc_id}")
 
-                        notice_msg = f"'{final_title}' ({len(extracted):,}자) 암호화 저장 완료."
-                        if _vision_notes:
-                            notice_msg += " " + " / ".join(_vision_notes)
-                        if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
-                            _set_upload_progress(75)
-                            _, br_meta = run_briefing_for_item(
-                                item_key=f"upload:{doc_id}",
-                                report_nm=f"[업로드 자료] {final_title}",
-                                rcept_dt=today_kst_yyyymmdd,
-                                pblntf_ty=du_type,
-                                watch_reason="신규 업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 분석 및 4대 매체 타사 유사 이슈 비교",
-                                dart_url="",
-                                excerpt_text=extracted[:7500],
-                            )
-                            st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
-                            notice_msg += (
-                                f" 네이버뉴스 {br_meta.get('naver_count', 0)}건 · "
-                                f"4대 매체 {br_meta.get('peer_count', 0)}건 대조 · "
-                                f"예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
-                            )
-                        _set_upload_progress(100)
-                        st.session_state["last_bulk_upload_notice"] = notice_msg
-                        st.session_state["tab5_du_staged_files"] = []
-                        st.session_state["tab6_upload_form_ver"] = _up_ver + 1
-                        st.rerun()
+                    att_cnt_msg = f" · 첨부 {len(doc_atts)}개" if doc_atts else ""
+                    notice_msg = f"'{final_title}' ({len(extracted):,}자{att_cnt_msg}) 암호화 저장 완료."
+                    if _vision_notes:
+                        notice_msg += " " + " / ".join(_vision_notes)
+                    if du_auto_brief and secrets.gemini_api_key and not cost_tracker.is_hard_capped():
+                        _set_upload_progress(75)
+                        _, br_meta = run_briefing_for_item(
+                            item_key=f"upload:{doc_id}",
+                            report_nm=f"[업로드 자료] {final_title}",
+                            rcept_dt=today_kst_yyyymmdd,
+                            pblntf_ty=du_type,
+                            watch_reason="신규 업로드 자료 사전 쟁점 검토 — 네이버뉴스 동일 키워드·이슈 분석 및 4대 매체 타사 유사 이슈 비교",
+                            dart_url="",
+                            excerpt_text=extracted[:7500],
+                        )
+                        st.session_state["last_upload_briefing_key"] = f"upload:{doc_id}"
+                        notice_msg += (
+                            f" 네이버뉴스 {br_meta.get('naver_count', 0)}건 · "
+                            f"4대 매체 {br_meta.get('peer_count', 0)}건 대조 · "
+                            f"예상 Q&A 작성 완료 (${br_meta['cost_usd']:.4f})"
+                        )
+                    _set_upload_progress(100)
+                    st.session_state["last_bulk_upload_notice"] = notice_msg
+                    st.session_state["tab5_du_staged_files"] = []
+                    st.session_state["tab6_upload_form_ver"] = _up_ver + 1
+                    st.rerun()
                 except BudgetHardCapError as exc:
                     st.error(str(exc))
                 except Exception as exc:
@@ -7704,7 +7678,7 @@ with tab_memo:
         new_memo_body = st.text_area(
             "내용",
             placeholder="내용",
-            height="content",
+            height=266,
             key=f"tab9_new_body_{_memo_ver}",
             label_visibility="collapsed",
         )
@@ -8531,29 +8505,29 @@ with tab_stats:
                     copy_key="tab9_stats_report_copy",
                 )
                 def _short_issue_date(dt_raw: str) -> str:
-                    s = _re_mod.sub(r"\s+", "", dt_raw)
-                    m_rng = _re_mod.match(r"^(?:\d{2})?(\d{2}-\d{2}-\d{2})~(?:(?:\d{2})?(\d{2})-)?(\d{2}-\d{2})$", s)
+                    s = _re_mod.sub(r"\s+", "", dt_raw).replace("-", ".")
+                    m_rng = _re_mod.match(r"^(?:\d{2})?(\d{2}\.\d{2}\.\d{2})~(?:(?:\d{2})?(\d{2})\.)?(\d{2}\.\d{2})$", s)
                     if m_rng:
                         d1, y2, md2 = m_rng.group(1), m_rng.group(2), m_rng.group(3)
                         if y2 and y2 != d1[:2]:
-                            return f"{d1}~{y2}-{md2}"
+                            return f"{d1}~{y2}.{md2}"
                         return f"{d1}~{md2}"
-                    m_one = _re_mod.match(r"^(?:\d{2})?(\d{2}-\d{2}-\d{2})$", s)
+                    m_one = _re_mod.match(r"^(?:\d{2})?(\d{2}\.\d{2}\.\d{2})$", s)
                     if m_one:
                         return m_one.group(1)
                     return s
 
                 def _fmt_issue_line(raw_issue: Any) -> str:
-                    """이슈 발생일을 '내용 (YY-MM-DD)' 형식으로 문장 끝에 표기합니다."""
+                    """이슈 발생일을 '내용 (YY.MM.DD)' 형식으로 문장 끝에 표기합니다."""
                     txt = str(raw_issue or "").strip()
                     m_lead = _re_mod.match(
-                        r"^\[?(\d{2,4}-\d{2}-\d{2}(?:\s*~\s*(?:\d{2,4}-)?\d{2}-\d{2})?)\]?\s*[|\-:·]?\s*(.+)$",
+                        r"^\[?(\d{2,4}[-.]\d{2}[-.]\d{2}(?:\s*~\s*(?:\d{2,4}[-.])?\d{2}[-.]\d{2})?)\]?\s*[|\-:·]?\s*(.+)$",
                         txt,
                     )
                     if m_lead:
                         return f"- {m_lead.group(2).strip()} ({_short_issue_date(m_lead.group(1))})"
                     m_trail = _re_mod.match(
-                        r"^(.+?)\s*[\[(]?(\d{2,4}-\d{2}-\d{2}(?:\s*~\s*(?:\d{2,4}-)?\d{2}-\d{2})?)[\])]?$",
+                        r"^(.+?)\s*[\[(]?(\d{2,4}[-.]\d{2}[-.]\d{2}(?:\s*~\s*(?:\d{2,4}[-.])?\d{2}[-.]\d{2})?)[\])]?$",
                         txt,
                     )
                     if m_trail:

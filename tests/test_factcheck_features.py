@@ -348,6 +348,53 @@ def main() -> None:
         )
         assert corrupt_meta["pages"] == 1 and "54.3" in corrupt_txt
 
+        # 4-5) 질의응답 기본형 Q1/A1 문답형 포맷 옵션 및 단락 보존 검증
+        captured_prompts: list[tuple[str, str, dict]] = []
+
+        class _CaptureCommentProvider(BaseAIProvider):
+            provider_name = "mock-capture-comment"
+
+            def generate_text(self, *, model, system_instruction, user_prompt):  # type: ignore[override]
+                return AIResponse(text="ok", input_tokens=1, output_tokens=1, model_id=model, provider=self.provider_name)
+
+            def generate_json(self, *, model, system_instruction, user_prompt, json_schema):  # type: ignore[override]
+                captured_prompts.append((system_instruction, user_prompt, json_schema))
+                resp = AIResponse(text="{}", input_tokens=20, output_tokens=20, model_id=model, provider=self.provider_name)
+                resp.parsed_json = {
+                    "basic_comment": "Q1. 질문입니다.\nA1. 답변입니다.",
+                    "short_comment": "축약형입니다.",
+                    "risk_comment": "리스크 방어형입니다.",
+                    "risk_checkpoints": ["점검 1"],
+                    "citations": [],
+                }
+                return resp
+
+        cap_engine = PREngine(db=db, secrets=_make_secrets(key), provider=_CaptureCommentProvider())
+        cap_engine.generate_pr_comments(
+            query="수주 현황 알려주세요",
+            issue_tag="수주",
+            tone="중립",
+            context_bundle=bundle,
+            guidelines={},
+            qa_format_basic=True,
+        )
+        cap_engine.generate_pr_comments(
+            query="원보이스 대응",
+            issue_tag="기타",
+            tone="중립",
+            context_bundle=bundle,
+            guidelines={},
+            qa_format_basic=False,
+        )
+        assert "[기본형 코멘트(basic_comment) 문답형 출력 형식" in captured_prompts[0][0]
+        assert "Q1. 질문" in captured_prompts[0][1] and "Q1." in captured_prompts[0][2]["properties"]["basic_comment"]["description"]
+        assert "[기본형 코멘트(basic_comment) 문답형 출력 형식" not in captured_prompts[1][0] and "Q1. 질문" not in captured_prompts[1][1]
+
+        from ui_components import format_body_paragraphs
+
+        qa_sample = "Q1. 질문1\nA1. 답변1\n\nQ2. 질문2\nA2. 답변2"
+        assert format_body_paragraphs(qa_sample) == qa_sample
+
     # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성
     broken_body = (
         "2026년 12월 15일\n"

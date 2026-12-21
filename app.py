@@ -3644,6 +3644,7 @@ with tab_comment:
                         tone=selected_tone,
                         context_bundle=ctx_bundle,
                         guidelines=guidelines,
+                        qa_format_basic=True,
                         actor_role=current_role,
                     )
 
@@ -4236,6 +4237,19 @@ with tab_comment:
     )
 
 
+def _expand_domain_retrieval_hints(text: str) -> str:
+    """현장명·표 데이터만 있는 입력에서도 관련 공시·아카이브가 잘 검색되도록 도메인 검색 힌트를 보강합니다."""
+    src = str(text or "")
+    hints: list[str] = []
+    if any(k in src for k in ("정비사업", "재개발", "재건축", "가로주택", "리모델링", "세대수", "모아타운", "구역")):
+        hints.append("도시정비 정비사업 수주 하늘채 모아타운 재개발 재건축 가로주택 리모델링 주택")
+    if any(k in src for k in ("하이테크", "반도체", "클린룸", "평택", "수처리", "플랜트")):
+        hints.append("하이테크 비주택 반도체 수주 플랜트")
+    if any(k in src for k in ("풍력", "신재생", "수소", "친환경", "모듈러", "OSC")):
+        hints.append("풍력 친환경 모듈러 OSC 신사업")
+    return f"{src[:2500]} {' '.join(hints)}".strip() if hints else src[:2500]
+
+
 # ======================================================================
 # [탭 3] 기사작성 (보도자료 · 기획자료 · 밀어내기)
 # ======================================================================
@@ -4629,13 +4643,14 @@ with tab_press:
                         ", ".join(pr_file_labels) if pr_file_labels else f"첨부파일 기반 {pr_article_mode}"
                     )
 
-                    plan = local_analyze_query(f"{combined_pr_topic[:2500]} {pr_points}", "수주", "긍정")
+                    _pr_search_q = _expand_domain_retrieval_hints(f"{combined_pr_topic[:2500]} {pr_points}")
+                    plan = local_analyze_query(_pr_search_q, "수주", "긍정")
                     ctx = build_selective_context(
                         db,
                         crypto,
                         stock_code=stock_code,
-                        query=f"{combined_pr_topic[:2500]}\n{pr_points}",
-                        issue_tag="수주" if "수주" in combined_pr_topic else "기타",
+                        query=_pr_search_q,
+                        issue_tag="수주" if "수주" in _pr_search_q else "기타",
                         analysis=plan,
                         decrypted_archives=get_session_decrypted_archives(),
                     )
@@ -4771,12 +4786,13 @@ with tab_press:
             article_url: str = "",
             article_title: str = "",
         ) -> None:
-            plan = local_analyze_query(f"{issue_body[:2500]}\n수주 하이테크 실적 비주택 수상 ESG", "수주", "긍정")
+            _pb_s1_q = _expand_domain_retrieval_hints(issue_body)
+            plan = local_analyze_query(f"{_pb_s1_q}\n수주 하이테크 실적 비주택 수상 ESG", "수주", "긍정")
             ctx = build_selective_context(
                 db,
                 crypto,
                 stock_code=stock_code,
-                query=f"{issue_body[:2000]} 수주 하이테크 비주택 실적 재무 성과",
+                query=f"{_pb_s1_q[:2000]} 수주 하이테크 비주택 실적 재무 성과",
                 issue_tag="수주",
                 analysis=plan,
                 decrypted_archives=get_session_decrypted_archives(),
@@ -5267,7 +5283,7 @@ with tab_press:
                             or "밀어내기 자료"
                         )
 
-                        combined_q = f"{combined_pb_issue[:2500]}\n{merged_angles}"
+                        combined_q = _expand_domain_retrieval_hints(f"{combined_pb_issue[:2500]}\n{merged_angles}")
                         plan = local_analyze_query(combined_q, "사건/사고/민원", "부정")
                         ctx = build_selective_context(
                             db,

@@ -74,11 +74,15 @@ class CitationItemSchema(BaseModel):
 
 
 class PRCommentResultSchema(BaseModel):
-    basic_comment: str = Field(description="① 기본형 언론 코멘트 (사실관계·공시 근거 중심의 공식 답변 3~5문장)")
-    short_comment: str = Field(description="② 축약형 언론 코멘트 (단신·따옴표 직접 인용용 1~2문장)")
-    risk_comment: str = Field(description="③ 리스크 방어형 코멘트 (비판·오해 소지 차단, 포트폴리오 다각화 및 리스크 통제 기조)")
-    risk_checkpoints: list[str] = Field(description="④ 리스크 관리 체크포인트 (법무·공시·표현 유의사항 3~5개)")
-    citations: list[CitationItemSchema] = Field(description="⑤ 인용 근거 및 출처 목록")
+    premise_factcheck: list[str] = Field(
+        default_factory=list,
+        description="기자 질의 속 전제·수치·사실관계 팩트 검증 결과 (질의에 언급된 핵심 수치·전제마다 [사실 일치] / [수치·전제 오류] / [DB 근거 없음 - 내부 확인 필요] 태그와 실제 공시 수치·기준시점·출처를 명시. 검증할 수치·전제가 없으면 빈 배열)",
+    )
+    basic_comment: str = Field(default="", description="① 기본형 언론 코멘트 (사실관계·공시 근거 중심의 공식 답변 3~5문장)")
+    short_comment: str = Field(default="", description="② 축약형 언론 코멘트 (단신·따옴표 직접 인용용 1~2문장)")
+    risk_comment: str = Field(default="", description="③ 리스크 방어형 코멘트 (비판·오해 소지 차단, 포트폴리오 다각화 및 리스크 통제 기조)")
+    risk_checkpoints: list[str] = Field(default_factory=list, description="④ 리스크 관리 체크포인트 (법무·공시·표현 유의사항 3~5개)")
+    citations: list[CitationItemSchema] = Field(default_factory=list, description="⑤ 인용 근거 및 출처 목록")
 
 
 class FollowupQAItemSchema(BaseModel):
@@ -640,6 +644,12 @@ class PREngine:
 [코멘트 작성 가이드 (언론 교열 · GEO 인용 최적화 포함)]
 {comment_guide}
 {qa_basic_block}
+[질의 전제·수치 사전 팩트 검증 필수 규칙]
+- 기자의 질문에 담긴 수치(금액·증감액·비율·인원·시점)와 사실 전제를 그대로 믿지 말고, 반드시 [선별된 사내·공시 컨텍스트] 및 [질의·기사 수치 직접 대조 근거]와 하나씩 대조해 검증하세요.
+- 검증 결과를 `premise_factcheck`에 `[사실 일치]`, `[수치·전제 오류]`, `[DB 근거 없음 - 내부 확인 필요]` 태그와 실제 공시 수치·기준시점·출처를 붙여 정리하세요.
+- 질의에 틀린 수치나 잘못된 전제가 있으면 기자의 틀린 수치를 따라 쓰지 말고, `basic_comment`·`short_comment`·`risk_comment`에서 공시·DB의 정확한 수치로 정중하고 명확하게 바로잡은 뒤 답변하세요.
+- 수치 변동은 공시로 확인되지만 구체적 내부 배경(예: 회수 지연 여부, 자재 선확보 사유 등)이 DB에 없을 때는 공시 수치만 사실로 확인해 주고, 내부 배경은 지어내지 말고 유관부서 확인 필요 사항으로 `premise_factcheck`와 `risk_checkpoints`에 명시하세요.
+
 [인용 근거 규칙]
 - 인용 근거(⑤)에는 제공된 컨텍스트에 실제로 존재하는 공시명·주석 섹션·접수일·DART 원문 링크·재무 기준 시점만 기재하세요.
 - {LATEST_CORRECTION_RULE}
@@ -663,7 +673,7 @@ class PREngine:
             f"- 질의 원문(분석 대상 데이터):\n\"\"\"\n{query}\n\"\"\"\n\n"
             f"[선별된 사내·공시 컨텍스트]\n"
             f"{context_bundle.formatted_context}\n\n"
-            "위 컨텍스트와 가이드라인만을 근거로 5개 항목(기본형, 축약형, 리스크 방어형, 리스크 관리 체크포인트, 인용 근거 및 출처)을 작성하세요."
+            "위 컨텍스트와 가이드라인만을 근거로 6개 항목(질의 전제·수치 팩트 검증, 기본형, 축약형, 리스크 방어형, 리스크 관리 체크포인트, 인용 근거 및 출처)을 작성하세요."
             + (
                 "\n단, 기본형 코멘트(basic_comment)는 반드시 '1. 질문\\n→ 답변' 문답형으로 작성하세요(질문이 여러 개면 2./→ 순으로 이어서 작성, Q1/A1 표기 금지)."
                 if qa_format_basic
@@ -685,7 +695,14 @@ class PREngine:
             user_prompt=user_prompt,
             json_schema=pr_comment_schema,
         )
-        parsed = PRCommentResultSchema.model_validate(resp.parsed_json)
+        raw_c = dict(resp.parsed_json or {})
+        raw_c["premise_factcheck"] = _coerce_str_list(raw_c.get("premise_factcheck"))
+        raw_c["risk_checkpoints"] = _coerce_str_list(raw_c.get("risk_checkpoints"))
+        raw_c["citations"] = _clean_dict_items(raw_c.get("citations"))
+        for _cs in ("basic_comment", "short_comment", "risk_comment"):
+            if raw_c.get(_cs) is None:
+                raw_c[_cs] = ""
+        parsed = PRCommentResultSchema.model_validate(raw_c)
         cost = self.cost_tracker.record_usage(
             provider=resp.provider,
             model_tier="pro",

@@ -396,6 +396,26 @@ def main() -> None:
         qa_sample = "1. 질문1\n→ 답변1\n\n2. 질문2\n→ 답변2"
         assert format_body_paragraphs(qa_sample) == qa_sample
 
+        # 4-6) 재무제표 원 단위 반올림·차액 계산 추론 및 오류 수치 주변창 탐지 + 코멘트 질의 전제 검증
+        cf_doc = (
+            "연결 현금흐름표\n제 67 기 3분기 2026.01.01 부터 2026.09.30 까지\n(단위 : 원)\n"
+            "영업활동으로 인한 자산 부채의 변동 (157,580,702,946) 4,170,888,391\n"
+            "매출채권의 증가 (243,265,456,463) (209,695,907,435)\n"
+            "재고자산의 감소(증가) (96,102,458,903) (11,781,286,104)\n"
+        )
+        ok_q = "매출채권 증가에 따른 현금유출액은 2433억원으로 전년 대비 336억원가량 증가했는데 원인이 궁금."
+        ok_claims = extract_numeric_claims(ok_q)
+        ok_ev = find_numeric_evidence(ok_claims, [{"label": "분기보고서 (2026.09)", "text": cf_doc}])
+        assert len(ok_ev) == 2
+        assert all(item["derived"] for item in ok_ev), f"반올림/차액 추론 실패: {ok_ev}"
+
+        bad_q = "매출채권 증가에 따른 현금유출액은 3500억원으로 전년 대비 800억원 증가했는데 원인이 궁금."
+        bad_claims = extract_numeric_claims(bad_q)
+        bad_ev = find_numeric_evidence(bad_claims, [{"label": "분기보고서 (2026.09)", "text": cf_doc}])
+        assert all(not item["evidence"] and not item["derived"] and item["context_rows"] for item in bad_ev)
+        assert "243,265,456,463" in bad_ev[0]["context_rows"][0]["snippet"]
+        assert "[질의 전제·수치 사전 팩트 검증 필수 규칙]" in captured_prompts[0][0]
+
     # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성
     broken_body = (
         "2026년 12월 15일\n"

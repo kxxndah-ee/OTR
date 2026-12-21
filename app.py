@@ -3600,6 +3600,11 @@ with tab_comment:
                         tone=selected_tone,
                         actor_role=current_role,
                     )
+                    analysis.keywords = extract_factcheck_keywords(
+                        effective_query_text,
+                        extra_keywords=analysis.keywords,
+                        max_keywords=36,
+                    )
 
                     _render_busy_progress(tab1_btn_slot, "작성", 50)
                     ctx_bundle = build_selective_context(
@@ -3611,6 +3616,8 @@ with tab_comment:
                         analysis=analysis,
                         decrypted_archives=all_archives,
                         compact_mode=bool(st.session_state.get("tab1_compact_mode", False)),
+                        fact_check_mode=True,
+                        dart_client=dart_client,
                     )
                     if tab1_extra_ref_block:
                         ctx_bundle.formatted_context = (
@@ -3629,6 +3636,8 @@ with tab_comment:
                             analysis=analysis,
                             decrypted_archives=all_archives,
                             compact_mode=True,
+                            fact_check_mode=True,
+                            dart_client=dart_client,
                         )
                         if tab1_extra_ref_block:
                             ctx_bundle.formatted_context = (
@@ -3649,7 +3658,13 @@ with tab_comment:
                     )
 
                     # 생성된 코멘트를 아카이브에 자동 암호화 저장
+                    _premise_fc_md = format_checkpoints_text(gen_result.get("premise_factcheck", []))
                     auto_checkpoints_md = format_checkpoints_text(gen_result.get("risk_checkpoints", []))
+                    if _premise_fc_md:
+                        auto_checkpoints_md = (
+                            f"[질의 전제·수치 팩트 검증]\n{_premise_fc_md}"
+                            + (f"\n\n{auto_checkpoints_md}" if auto_checkpoints_md else "")
+                        )
                     auto_citations_md = format_citations_text(gen_result.get("citations", []))
                     auto_memo = (
                         f"코멘트 생성 시 자동 저장 (첨부 참고자료: {', '.join(tab1_ref_labels)})"
@@ -3728,6 +3743,16 @@ with tab_comment:
                 f"모델: `{meta.get('model_id')}` · 입력 {meta.get('input_tokens', 0):,} / "
                 f"출력 {meta.get('output_tokens', 0):,} 토큰 · 추정 비용 ${total_req_cost:.4f}"
             )
+
+            if res.get("premise_factcheck"):
+                render_comment_card(
+                    title="질의 전제·수치 팩트 검증",
+                    subtitle="기자 질문 속 수치·사실의 공시·DB 사전 대조 결과",
+                    body=format_checkpoints_text(res.get("premise_factcheck", [])),
+                    variant="match",
+                    copy_label="질의 검증 결과 복사",
+                    copy_key="gen_premise_fc",
+                )
 
             render_comment_card(
                 title="1. 기본형 코멘트",
@@ -4057,6 +4082,11 @@ with tab_comment:
                         tone=ov_tone,
                         actor_role=current_role,
                     )
+                    ov_analysis.keywords = extract_factcheck_keywords(
+                        ov_issue_text,
+                        extra_keywords=ov_analysis.keywords,
+                        max_keywords=36,
+                    )
                     _render_busy_progress(ov_btn_slot, "실행", 45, secondary=True)
                     ov_ctx = build_selective_context(
                         db,
@@ -4067,6 +4097,8 @@ with tab_comment:
                         analysis=ov_analysis,
                         decrypted_archives=ov_all_archives,
                         compact_mode=False,
+                        fact_check_mode=True,
+                        dart_client=dart_client,
                     )
                     if ov_file_block:
                         ov_ctx.formatted_context = (
@@ -4094,7 +4126,13 @@ with tab_comment:
                         actor_role=current_role,
                     )
                     ov_qa_text = format_followup_qa_text(ov_qa_items)
+                    _ov_premise_md = format_checkpoints_text(ov_res.get("premise_factcheck", []))
                     ov_chk_md = format_checkpoints_text(ov_res.get("risk_checkpoints", []))
+                    if _ov_premise_md:
+                        ov_chk_md = (
+                            f"[질의·이슈 전제 팩트 검증]\n{_ov_premise_md}"
+                            + (f"\n\n{ov_chk_md}" if ov_chk_md else "")
+                        )
                     ov_cite_md = format_citations_text(ov_res.get("citations", []))
                     ov_saved_query = f"[원보이스] {ov_title_label or ov_issue_text[:80]}"
                     if ov_issue_text:
@@ -4176,6 +4214,15 @@ with tab_comment:
                 f"성향: {last_ov.get('tone', '-')} · 태그: {last_ov.get('tag', '-')} · "
                 f"모델: `{ov_pm.get('model_id', '')}` · 추정 비용 ${ov_total_usd:.4f}"
             )
+            if ov_res.get("premise_factcheck"):
+                render_comment_card(
+                    title="질의·이슈 전제 팩트 검증",
+                    subtitle="기사·질의 속 수치·사실의 공시·DB 사전 대조 결과",
+                    body=format_checkpoints_text(ov_res.get("premise_factcheck", [])),
+                    variant="match",
+                    copy_label="전제 검증 결과 복사",
+                    copy_key="ov_premise_fc",
+                )
             render_comment_card(
                 title="공식 원보이스 입장문",
                 subtitle="전사 통일 대응 기준안 (온더레코드)",

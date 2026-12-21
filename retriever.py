@@ -1684,7 +1684,7 @@ def extract_numeric_claims(article_text: str, max_claims: int = 28) -> list[dict
             ctx_text = f"{prev_sent} {sent}"
             sent_kws = [
                 k for k in tokenize_korean_query(ctx_text)
-                if k not in _FACTCHECK_NOISE_WORDS and k not in _STOPWORDS and not re.fullmatch(r"[\d,.]+\S{0,3}", k)
+                if k not in _FACTCHECK_NOISE_WORDS and k not in _STOPWORDS and not re.fullmatch(r"[\d,.]+\S{0,6}", k)
             ]
             claims.append(
                 {
@@ -1764,6 +1764,23 @@ def _extract_series_numbers(window: str, limit: int = 16) -> list[float]:
     return nums
 
 
+_UNIT_SCALE_MAP: dict[str, tuple[float, str]] = {
+    "원": (1.0, "원"),
+    "천원": (1e3, "천원"),
+    "백만원": (1e6, "백만원"),
+    "억원": (1e8, "억원"),
+}
+
+
+def _infer_table_unit_scale(text: str, pos: int) -> tuple[float, str] | None:
+    """표·재무제표 주변(직전 4,000자~직후 200자)에서 '단위 : 원/천원/백만원/억원'을 찾아 환산 배율을 반환합니다."""
+    head = text[max(0, pos - 4000) : min(len(text), pos + 200)]
+    matches = list(re.finditer(r"단위\s*[:：]\s*(원|천원|백만원|억원)", head))
+    if not matches:
+        return None
+    return _UNIT_SCALE_MAP.get(matches[-1].group(1))
+
+
 def _derive_ratio_matches(
     text: str,
     claim: dict[str, Any],
@@ -1831,6 +1848,128 @@ def _derive_ratio_matches(
     return out
 
 
+def _derive_monetary_matches(
+    text: str,
+    claim: dict[str, Any],
+    kws: list[str],
+) -> list[tuple[int, str, str]]:
+    """
+    재무제표·공시 원문의 반올림 금액(예: 243,265,456,463원 -> 2,433억원)이나
+    전년 대비 증감 차액(예: |243,265,456,463 - 209,695,907,435| -> 약 336억원)을 추론합니다.
+    """
+    unit = str(claim.get("unit", ""))
+    mult_map = {"억원": 1e8, "억": 1e8, "조원": 1e12, "조": 1e12, "백만원": 1e6, "만원": 1e4}
+    if unit not in mult_map:
+        return []
+    try:
+        target = float(str(claim.get("num", "0")).replace(",", ""))
+    except ValueError:
+        return []
+    if target <= 0:
+        return []
+    target_won = target * mult_map[unit]
+
+    eff = [k.lower() for k in kws if k]
+    if not eff:
+        return []
+    min_hits = 2 if len(eff) >= 3 else 1
+    low = text.lower()
+    if sum(1 for k in eff if k in low) < min_hits:
+        return []
+
+    cands: list[tuple[int, int]] = []
+    win, step = 720, 280
+    for start in range(0, max(1, len(text) - 80), step):
+        w = low[start : start + win]
+        hit = sum(1 for k in eff if k in w)
+        if hit >= min_hits:
+            cands.append((hit, start))
+    cands.sort(reverse=True)
+
+    out: list[tuple[int, str, str]] = []
+    for hit, start in cands[:14]:
+        window = text[start : start + win]
+        nums = _extract_series_numbers(window, limit=24)
+        if not nums:
+            continue
+        inferred = _infer_table_unit_scale(text, start)
+        scale_cands = [inferred] if inferred is not None else [(1.0, "원"), (1e6, "백만원"), (1e8, "억원")]
+        calc = ""
+        for scale, u_lbl in scale_cands:
+            for n in nums:
+                if inferred is None:
+                    if u_lbl == "원" and n < 1e7:
+                        continue
+                    if u_lbl == "백만원" and n < 10:
+                        continue
+                    if u_lbl == "억원" and n < 1:
+                        continue
+                if abs(n * scale - target_won) <= max(0.6e8, target_won * 0.015):
+                    calc = f"{n:,.0f}({u_lbl}) = 약 {n * scale / 1e8:,.2f}억원"
+                    break
+            if calc:
+                break
+            for i in range(len(nums)):
+                for j in range(i + 1, len(nums)):
+                    a, b = nums[i], nums[j]
+                    if inferred is None and u_lbl == "원" and (a < 1e7 or b < 1e7):
+                        continue
+                    if inferred is None and u_lbl == "백만원" and (a < 10 or b < 10):
+                        continue
+                    diff_val = abs(a - b)
+                    diff_won = diff_val * scale
+                    if diff_won > 0 and abs(diff_won - target_won) <= max(0.6e8, target_won * 0.02):
+                        calc = f"|{a:,.0f} - {b:,.0f}|({u_lbl}) = {diff_val:,.0f} (약 {diff_won / 1e8:,.2f}억원)"
+                        break
+                if calc:
+                    break
+            if calc:
+                break
+        if calc:
+            snippet = re.sub(r"\s+", " ", window).strip()[:320]
+            out.append((hit, snippet, calc))
+        if len(out) >= 2:
+            break
+    return out
+
+
+_HAS_CONTEXT_NUM_RE = re.compile(r"\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?\s*(?:%|억원|백만원|조원|명)")
+
+
+def _find_context_numeric_windows(text: str, kws: list[str]) -> list[tuple[int, str]]:
+    """질의의 수치가 직접 일치하지 않을 때, 동일 항목의 실제 DB 수치가 담긴 주변 창을 반환합니다."""
+    eff = [k.lower() for k in kws if k]
+    if not eff:
+        return []
+    min_hits = 2 if len(eff) >= 3 else 1
+    low = text.lower()
+    if sum(1 for k in eff if k in low) < min_hits:
+        return []
+
+    cands: list[tuple[int, int]] = []
+    win, step = 560, 260
+    for start in range(0, max(1, len(text) - 80), step):
+        w = low[start : start + win]
+        hit = sum(1 for k in eff if k in w)
+        if hit >= min_hits and _HAS_CONTEXT_NUM_RE.search(text[start : start + win]):
+            cands.append((hit, start))
+    cands.sort(reverse=True)
+
+    out: list[tuple[int, str]] = []
+    used_pos: list[int] = []
+    for hit, start in cands[:6]:
+        if any(abs(start - u) < 350 for u in used_pos):
+            continue
+        used_pos.append(start)
+        unit_info = _infer_table_unit_scale(text, start)
+        unit_prefix = f"(단위 : {unit_info[1]}) " if unit_info is not None else ""
+        snippet = unit_prefix + re.sub(r"\s+", " ", text[start : start + win]).strip()[:320]
+        out.append((hit, snippet))
+        if len(out) >= 2:
+            break
+    return out
+
+
 def find_numeric_evidence(
     claims: list[dict[str, Any]],
     sources: Iterable[dict[str, str]],
@@ -1852,6 +1991,7 @@ def find_numeric_evidence(
                 "kws": [k.lower() for k in claim.get("kws", [])],
                 "found": [],
                 "derived": [],
+                "context_fallback": [],
             }
         )
     searched = 0
@@ -1891,20 +2031,30 @@ def find_numeric_evidence(
                 pc["found"].append((score, label, snippet))
                 if len(used) >= 2:
                     break
-            # 직접 표기가 없는 증감률·배수 주장: 자료 속 이전/이후 수치로 계산 추론
-            if not best_here and len(pc["derived"]) < 3 and claim.get("unit") in ("%", "배"):
-                for hit, snippet, calc in _derive_ratio_matches(text, claim, kws):
-                    pc["derived"].append((hit, label, snippet, calc))
+            # 직접 표기가 없는 증감률·배수·반올림 금액·차액 주장: 자료 속 수치로 계산 추론
+            if not best_here and len(pc["derived"]) < 3:
+                c_unit = claim.get("unit")
+                if c_unit in ("%", "배"):
+                    for hit, snippet, calc in _derive_ratio_matches(text, claim, kws):
+                        pc["derived"].append((hit, label, snippet, calc))
+                elif c_unit in ("억원", "억", "조원", "조", "백만원", "만원"):
+                    for hit, snippet, calc in _derive_monetary_matches(text, claim, kws):
+                        pc["derived"].append((hit, label, snippet, calc))
+            if not best_here and not pc["derived"] and len(pc["context_fallback"]) < 6 and searched <= 40:
+                for hit, snippet in _find_context_numeric_windows(text, kws):
+                    pc["context_fallback"].append((hit, label, snippet))
     results: list[dict[str, Any]] = []
     for pc in prepared:
         found = sorted(pc["found"], key=lambda t: t[0], reverse=True)[:per_claim]
         derived = sorted(pc["derived"], key=lambda t: t[0], reverse=True)[:2]
+        ctx_rows = sorted(pc["context_fallback"], key=lambda t: t[0], reverse=True)[:2]
         results.append(
             {
                 "raw": pc["claim"]["raw"],
                 "sentence": pc["claim"]["sentence"],
                 "evidence": [{"source": lbl, "snippet": snip} for _, lbl, snip in found],
                 "derived": [{"source": lbl, "snippet": snip, "calc": calc} for _, lbl, snip, calc in derived],
+                "context_rows": [{"source": lbl, "snippet": snip} for _, lbl, snip in ctx_rows],
                 "searched": searched,
             }
         )
@@ -1915,21 +2065,26 @@ def format_numeric_evidence_block(results: list[dict[str, Any]]) -> list[str]:
     if not results:
         return []
     lines: list[str] = [
-        "### [기사 수치 직접 대조 근거 (업로드 IR·보도자료 + 공시 주석·원문 전문 전수 검색 결과)]",
+        "### [질의·기사 수치 직접 대조 근거 (업로드 IR·보도자료 + 공시 주석·원문 전문 전수 검색 결과)]",
         "(아래 '근거 있음' 수치는 DB에서 동일 수치가 실제 확인된 것이므로 `DB 근거 미확인`으로 분류하지 말고, 문맥(기간·항목)이 기사와 일치하는지만 판단하세요. "
-        "'계산 추론'은 자료에 해당 표현이 없어도 이전·이후 수치로 계산해 기사 주장과 일치함을 확인한 것입니다.)",
+        "'계산 추론'은 자료에 해당 표현이 없어도 반올림·차액·비율 계산으로 실제 공시·자료 수치와 일치함을 확인한 것입니다. "
+        "반면 '동일 수치 미확인' 항목에 '실제 DB 관련 항목'이 제시되면 질의·기사 숫자가 잘못됐을 수 있으므로 실제 DB 수치와 반드시 대조하세요.)",
     ]
     for r in results:
         if r["evidence"]:
-            lines.append(f"- 기사 수치 '{r['raw']}' (문장: {r['sentence']}) -> 근거 있음:")
+            lines.append(f"- 주장 수치 '{r['raw']}' (문장: {r['sentence']}) -> 근거 있음:")
             for ev in r["evidence"]:
                 lines.append(f"    · [{ev['source']}] ...{ev['snippet']}...")
         elif r.get("derived"):
-            lines.append(f"- 기사 수치 '{r['raw']}' (문장: {r['sentence']}) -> 직접 표기는 없으나 계산 추론 가능:")
+            lines.append(f"- 주장 수치 '{r['raw']}' (문장: {r['sentence']}) -> 직접 표기는 없으나 계산 추론 가능:")
             for dv in r["derived"]:
                 lines.append(f"    · [계산 추론: {dv['calc']}] [{dv['source']}] ...{dv['snippet']}...")
+        elif r.get("context_rows"):
+            lines.append(f"- 주장 수치 '{r['raw']}' (문장: {r['sentence']}) -> 동일 수치 미확인 (아래 관련 항목의 실제 DB 수치와 대조해 수치 오류 여부 판정 필수):")
+            for cr in r["context_rows"]:
+                lines.append(f"    · [실제 DB 관련 항목] [{cr['source']}] ...{cr['snippet']}...")
         else:
-            lines.append(f"- 기사 수치 '{r['raw']}' (문장: {r['sentence']}) -> 전수 검색 {r['searched']}건에서 동일 수치·계산 추론 근거 확인 안 됨")
+            lines.append(f"- 주장 수치 '{r['raw']}' (문장: {r['sentence']}) -> 전수 검색 {r['searched']}건에서 동일 수치·계산 추론 근거 확인 안 됨")
     lines.append("")
     return lines
 

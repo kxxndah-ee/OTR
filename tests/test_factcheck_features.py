@@ -348,7 +348,7 @@ def main() -> None:
         )
         assert corrupt_meta["pages"] == 1 and "54.3" in corrupt_txt
 
-        # 4-5) 질의응답 기본형 Q1/A1 문답형 포맷 옵션 및 단락 보존 검증
+        # 4-5) 질의응답 기본형 1./→ 문답형 포맷 옵션 및 단락 보존 검증
         captured_prompts: list[tuple[str, str, dict]] = []
 
         class _CaptureCommentProvider(BaseAIProvider):
@@ -361,7 +361,7 @@ def main() -> None:
                 captured_prompts.append((system_instruction, user_prompt, json_schema))
                 resp = AIResponse(text="{}", input_tokens=20, output_tokens=20, model_id=model, provider=self.provider_name)
                 resp.parsed_json = {
-                    "basic_comment": "Q1. 질문입니다.\nA1. 답변입니다.",
+                    "basic_comment": "1. 질문입니다.\n→ 답변입니다.",
                     "short_comment": "축약형입니다.",
                     "risk_comment": "리스크 방어형입니다.",
                     "risk_checkpoints": ["점검 1"],
@@ -387,12 +387,13 @@ def main() -> None:
             qa_format_basic=False,
         )
         assert "[기본형 코멘트(basic_comment) 문답형 출력 형식" in captured_prompts[0][0]
-        assert "Q1. 질문" in captured_prompts[0][1] and "Q1." in captured_prompts[0][2]["properties"]["basic_comment"]["description"]
-        assert "[기본형 코멘트(basic_comment) 문답형 출력 형식" not in captured_prompts[1][0] and "Q1. 질문" not in captured_prompts[1][1]
+        assert "1. 질문" in captured_prompts[0][1] and "→ 답변" in captured_prompts[0][1]
+        assert "1. 질문" in captured_prompts[0][2]["properties"]["basic_comment"]["description"]
+        assert "[기본형 코멘트(basic_comment) 문답형 출력 형식" not in captured_prompts[1][0] and "→ 답변" not in captured_prompts[1][1]
 
         from ui_components import format_body_paragraphs
 
-        qa_sample = "Q1. 질문1\nA1. 답변1\n\nQ2. 질문2\nA2. 답변2"
+        qa_sample = "1. 질문1\n→ 답변1\n\n2. 질문2\n→ 답변2"
         assert format_body_paragraphs(qa_sample) == qa_sample
 
     # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성

@@ -263,7 +263,7 @@ def _is_list_or_label_line(line: str) -> bool:
     if not s:
         return False
     return bool(
-        re.match(r"^(?:[-·•]\s|\d+[\.\)]\s|[QA]\d+[\.\):]\s|부제\s*\d+\s*:|\[(?:메인 제목|헤드라인|부제|기획 각도|팩트 근거|추천 배포))", s)
+        re.match(r"^(?:[-·•]\s|\d+[\.\)]\s|(?:→|->)\s*|[QA]\d+[\.\):]\s|부제\s*\d+\s*:|\[(?:메인 제목|헤드라인|부제|기획 각도|팩트 근거|추천 배포))", s)
     )
 
 

@@ -2047,6 +2047,34 @@ def _escape_btn_label(text: str) -> str:
     return _re_mod.sub(r"([\\*_`$~\[\]])", r"\\\1", s)
 
 
+def _render_media_reporter_cell_html(outlet: str, reporter: str) -> str:
+    """표의 매체 칸에 매체명과 기자명을(있으면 2줄로) 가운데 정렬 HTML로 렌더링합니다."""
+    o_clean = str(outlet or "").strip()
+    if o_clean == "-":
+        o_clean = ""
+    r_clean = str(reporter or "").strip()
+    if r_clean == "-":
+        r_clean = ""
+    if o_clean and r_clean:
+        return (
+            "<div style='text-align:center;line-height:1.26;word-break:keep-all;'>"
+            f"<div style='font-size:0.84rem;color:#334155;'>{_html_mod.escape(o_clean)}</div>"
+            f"<div style='font-size:0.74rem;color:#64748B;'>{_html_mod.escape(r_clean)}</div>"
+            "</div>"
+        )
+    if o_clean:
+        return (
+            f"<div style='text-align:center;font-size:0.84rem;color:#334155;word-break:keep-all;'>"
+            f"{_html_mod.escape(o_clean)}</div>"
+        )
+    if r_clean:
+        return (
+            f"<div style='text-align:center;font-size:0.80rem;color:#64748B;word-break:keep-all;'>"
+            f"{_html_mod.escape(r_clean)}</div>"
+        )
+    return "<div style='text-align:center;font-size:0.84rem;color:#94A3B8;'>-</div>"
+
+
 def render_accumulated_history_table(
     items: list[dict[str, Any]],
     *,
@@ -2120,6 +2148,7 @@ def render_accumulated_history_table(
                         outlet_disp = _m_ext_med.group(1).strip()
                 if not outlet_disp:
                     outlet_disp = "-"
+                reporter_disp = str(it.get("reporter") or "").strip()
                 _title_btn_lbl = _escape_btn_label(
                     f"[고정] {title_line}" if it.get("is_pinned") else title_line
                 )
@@ -2141,8 +2170,7 @@ def render_accumulated_history_table(
                         unsafe_allow_html=True,
                     )
                     r4.markdown(
-                        f"<div style='text-align:center;font-size:0.84rem;color:#334155;word-break:keep-all;'>"
-                        f"{_html_mod.escape(outlet_disp)}</div>",
+                        _render_media_reporter_cell_html(outlet_disp, reporter_disp),
                         unsafe_allow_html=True,
                     )
                     if r5.button(
@@ -2259,8 +2287,7 @@ def render_accumulated_history_table(
                     unsafe_allow_html=True,
                 )
                 fr4.markdown(
-                    f"<div style='text-align:center;font-size:0.84rem;color:#334155;word-break:keep-all;'>"
-                    f"{_html_mod.escape(media_lbl)}</div>",
+                    _render_media_reporter_cell_html(media_lbl, str(it.get("reporter") or "").strip()),
                     unsafe_allow_html=True,
                 )
                 if fr5.button(
@@ -7031,9 +7058,9 @@ with tab_search:
                                 f"{_html_mod.escape(rd_type_clean) if rd_type_clean else '-'}</div>",
                                 unsafe_allow_html=True,
                             )
+                            rd_reporter = str(rd.get("reporter") or "").strip()
                             r4.markdown(
-                                f"<div style='text-align:center;font-size:0.86rem;color:{'#0F172A' if rd_outlet else '#94A3B8'};word-break:keep-all;'>"
-                                f"{_html_mod.escape(rd_outlet) if rd_outlet else '-'}</div>",
+                                _render_media_reporter_cell_html(rd_outlet, rd_reporter),
                                 unsafe_allow_html=True,
                             )
                             if r5.button(

@@ -230,6 +230,54 @@ def main() -> None:
         assert "2개 사업지" in xlsx_txt and "7,282" in xlsx_txt
         assert "98.0%" in xlsx_txt and "100.0%" in xlsx_txt and "Unnamed:" not in xlsx_txt
 
+        # 4-3) 표·이미지 기반 밀어내기 아이템 제안 및 자료 작성 (부분/None 필드 방어 포함)
+        class _PartialPushbackProvider(BaseAIProvider):
+            provider_name = "mock-partial-pushback"
+
+            def generate_text(self, *, model, system_instruction, user_prompt):  # type: ignore[override]
+                return AIResponse(text="ok", input_tokens=1, output_tokens=1, model_id=model, provider=self.provider_name)
+
+            def generate_json(self, *, model, system_instruction, user_prompt, json_schema):  # type: ignore[override]
+                resp = AIResponse(text="{}", input_tokens=40, output_tokens=30, model_id=model, provider=self.provider_name)
+                if "proposals" in (json_schema.get("properties") or {}):
+                    resp.parsed_json = {
+                        "article_risk_assessment": None,
+                        "neutral_target_keywords": ["코오롱글로벌", "정비사업"],
+                        "proposals": None,
+                    }
+                else:
+                    resp.parsed_json = {
+                        "strategy_summary": "표 수치 기반 성과 전환",
+                        "target_keywords": None,
+                        "headlines": ["[포털 SEO용] 코오롱글로벌 정비사업 40곳 확대"],
+                        "body": "리드문입니다.\n\n본문입니다.",
+                        "key_facts": None,
+                        "defense_qa": None,
+                        "risk_warnings": None,
+                    }
+                return resp
+
+        pb_engine = PREngine(db=db, secrets=_make_secrets(key), provider=_PartialPushbackProvider())
+        prop_out, _ = pb_engine.propose_pushback_items(
+            negative_issue="[기사 파일: 사업지목록.pdf]\n지역 사업방식 사업지명 세대수",
+            target_media="종합경제지",
+            positive_angles="",
+            context_bundle=bundle,
+            guidelines={},
+        )
+        assert prop_out["article_risk_assessment"] == "" and prop_out["proposals"] == []
+        pb_out, _ = pb_engine.generate_pushback_material(
+            negative_issue="[기사 파일: 사업지목록.png]\n지역 사업방식 사업지명 세대수",
+            material_type="긍정 성과 확산형 (포지티브 기획기사·보도자료)",
+            target_media="종합경제지",
+            positive_angles="",
+            context_bundle=bundle,
+            media_study_context="",
+            guidelines={},
+        )
+        assert pb_out["headlines"] == ["[포털 SEO용] 코오롱글로벌 정비사업 40곳 확대"]
+        assert pb_out["key_facts"] == [] and pb_out["defense_qa"] == []
+
     # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성
     broken_body = (
         "2026년 12월 15일\n"

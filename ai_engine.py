@@ -198,31 +198,42 @@ class PushbackProposalItemSchema(BaseModel):
 
 class PushbackProposalResultSchema(BaseModel):
     article_risk_assessment: str = Field(
+        default="",
         description=(
             "입력된 부정 기사의 핵심 쟁점 및 위기 유형 안전가드 진단 (2~3문장). "
             "인명사고·중대재해·수사·행정처분 등 긍정 홍보성 밀어내기가 역효과를 낼 수 있는 사안이면 반드시 경고를 명시."
-        )
+        ),
     )
     neutral_target_keywords: list[str] = Field(
-        description="부정 기사에서 추출한 중립 검색 키워드 및 대체 긍정 앵커 키워드 4~6개 (부정 자극어 제외)"
+        default_factory=list,
+        description="부정 기사에서 추출한 중립 검색 키워드 및 대체 긍정 앵커 키워드 4~6개 (부정 자극어 제외)",
     )
     proposals: list[PushbackProposalItemSchema] = Field(
-        description="당사 DB 팩트에 기반해 부정 기사를 상쇄·밀어낼 수 있는 추천 홍보 아이템 및 간략 초안 3~4건"
+        default_factory=list,
+        description="당사 DB 팩트에 기반해 부정 기사를 상쇄·밀어낼 수 있는 추천 홍보 아이템 및 간략 초안 3~4건",
     )
 
 
 class PushbackMaterialSchema(BaseModel):
-    strategy_summary: str = Field(description="부정 이슈 상쇄 및 포털 SEO·GEO 검색 상위 노출(밀어내기) 프레임 전환 전략 요약 (2~4문장)")
-    target_keywords: list[str] = Field(description="부정 기사보다 상단에 노출하기 위해 제목·리드문에 배치할 핵심 중립 검색·대체 긍정 키워드 5~8개 (부정 자극어 제외)")
+    strategy_summary: str = Field(
+        default="",
+        description="부정 이슈 상쇄 및 포털 SEO·GEO 검색 상위 노출(밀어내기) 프레임 전환 전략 요약 (2~4문장)",
+    )
+    target_keywords: list[str] = Field(
+        default_factory=list,
+        description="부정 기사보다 상단에 노출하기 위해 제목·리드문에 배치할 핵심 중립 검색·대체 긍정 키워드 5~8개 (부정 자극어 제외)",
+    )
     headlines: list[str] = Field(
+        default_factory=list,
         description=(
             "밀어내기 기사화용 제목 후보 3종 (26~38자, 따옴표 최대 1회, 특수문자 남발 금지): "
             "1) '[포털 SEO용] ...' (첫 15자 이내 핵심 기업명+중립 키워드 전진 배치), "
             "2) '[지면/헤드라인용] ...' (성과 임팩트 압축형), "
             "3) '[GEO AI 최적화용] ...' (브랜드·검증 수치·전문성 완결형)"
-        )
+        ),
     )
     body: str = Field(
+        default="",
         description=(
             "타깃 매체와 자료 성격에 맞춘 완성형 밀어내기 자료 본문 (800~1,300자, 50~60자 단문·서술어 연속 중복 금지). "
             "반드시 [1문단(리드문)] 전체 내용의 핵심 요약 또는 전체 내용이 갖는 의미를 한 문장(100자 이내)으로 담은 단독 리드문으로 시작하며 리드문에만 '코오롱글로벌(대표이사 사장 정항기)' 표기(리드문에 타기업 언급 시 '모듈러 전문업체 금강공업'처럼 기업명 앞에 간결한 업종·역할 설명 병기). "
@@ -231,7 +242,7 @@ class PushbackMaterialSchema(BaseModel):
             "굵은 소제목 1~2개(**소제목** 형식)와 전략적 임원 인용구를 포함하며, "
             "반드시 모든 문단과 소제목 사이를 빈 줄(\\n\\n)로 명확히 구분해 한 덩어리로 붙지 않게 작성. "
             "배포일시·바이라인·문의처·'[본문 1:]' 메타 라벨 일체 제외."
-        )
+        ),
     )
     verification_and_additions: list[str] = Field(
         default_factory=list,
@@ -249,9 +260,15 @@ class PushbackMaterialSchema(BaseModel):
             "(부정 이슈와의 실질적 해소 연결고리, 검증 가능한 비교 수치, 현장·재무 디테일 공백 등)"
         ),
     )
-    key_facts: list[str] = Field(description="기자 설득용 핵심 팩트 불릿 3~5개")
-    defense_qa: list[FollowupQAItemSchema] = Field(description="밀어내기 자료 전달 시 기자가 던질 수 있는 예상 반문 및 방어 Q&A 2~4건")
-    risk_warnings: list[str] = Field(description="위기 유형별 안전가드(중대재해/수사 시 물타기 금지)·역효과·공정공시·과장 방지 체크포인트 2~4개")
+    key_facts: list[str] = Field(default_factory=list, description="기자 설득용 핵심 팩트 불릿 3~5개")
+    defense_qa: list[FollowupQAItemSchema] = Field(
+        default_factory=list,
+        description="밀어내기 자료 전달 시 기자가 던질 수 있는 예상 반문 및 방어 Q&A 2~4건",
+    )
+    risk_warnings: list[str] = Field(
+        default_factory=list,
+        description="위기 유형별 안전가드(중대재해/수사 시 물타기 금지)·역효과·공정공시·과장 방지 체크포인트 2~4개",
+    )
 
 
 class FactCheckItemSchema(BaseModel):
@@ -898,7 +915,7 @@ class PREngine:
 배포일시, 지역 바이라인(서울=연합뉴스 등), 홍보실 문의처, 이모지·이모티콘은 일체 작성하지 마세요.
 {VETERAN_JOURNALIST_STYLE_RULE}
 [직접 입력 초안 텍스트]와 [첨부파일 원문]이 함께 제공되면 두 자료의 핵심 팩트·수치·방향을 빠짐없이 모두 종합 반영하세요.
-직접 입력 초안 문장 없이 엑셀 표·사업지 목록·통계 데이터만 첨부된 경우에도 작성 불가로 거절하지 말고, 표의 수치(총 건수·합계·지역별/유형별 비중·최대 규모 사업지·집중 권역 클러스터 등)를 정확히 분석·인용하고 당사 DB 컨텍스트(브랜드·선별 수주·수익성·공시 팩트)를 결합해 완성형 기획기사/보도자료를 직접 기획·작성하세요. 표와 DB에 없는 배경 수치나 일정만 `[내부 확인 필요]`로 표기하세요.
+직접 입력 초안 문장 없이 PDF 표·이미지 캡처·엑셀 표·사업지 목록·통계 데이터만 첨부된 경우에도 작성 불가로 거절하지 말고, 표의 수치(총 건수·합계·지역별/유형별 비중·최대 규모 사업지·집중 권역 클러스터 등)를 정확히 분석·인용하고 당사 DB 컨텍스트(브랜드·선별 수주·수익성·공시 팩트)를 결합해 완성형 기획기사/보도자료를 직접 기획·작성하세요. 표와 DB에 없는 배경 수치나 일정만 `[내부 확인 필요]`로 표기하세요.
 본문(`body`) 도입부 필수 규칙: (1) 1문단(리드문)은 반드시 전체 내용의 핵심 요약 또는 전체 내용이 갖는 전략적·산업적 의미를 한 문장(100자 이내)으로 담은 단독 리드문으로 시작하고, 리드문에만 "{company_name}(대표이사 사장 정항기)"으로 표기하며(2문단 이후 본문에는 '(대표이사 사장 정항기)'·'㈜' 표기 금지, '{company_name}'로만 통일), 리드문에 타기업을 언급할 때는 '모듈러 전문업체 금강공업'처럼 기업명 앞에 간결한 업종·역할 설명을 붙이세요. (2) 바로 다음 2문단(본문 1)은 반드시 "{company_name}은 OO일(초안에 날짜 없으면 [일자]) ~했다/~밝혔다" 구조로 시작하되, 1문단 리드문에 사용한 핵심 단어·구절·표현을 2문단 첫 문장에서 그대로 반복(동어반복)하지 말고 리드문은 전체 요약 또는 핵심 의미, 2문단은 일자·대상·구체적 사실 중심으로 어휘를 명확히 차별화하세요.
 본문(`body`)은 반드시 문단별({structure_hint})로 빈 줄(\n\n)을 넣어 한 덩어리로 붙지 않게 명확히 구분하세요.
 작성 후에는 초안·첨부파일·DB를 대조해 실제로 빠진 필수 팩트(`[누락 팩트]`), 유관부서·발주처와 배포 전 확인해야 할 사항(`[내부·외부 확인]`), 기사 채택률·포털·GEO 노출을 높이기 위해 보강하면 좋은 요소(`[완성도·노출 보강]`)를 `verification_and_additions`에 3~6개 구체적으로 도출하세요.
@@ -999,6 +1016,7 @@ class PREngine:
 4. {LATEST_CORRECTION_RULE}
 5. 3~4건의 아이템은 서로 겹치지 않는 다양한 각도(예: ① 수주·신사업 성과 전환형, ② 재무·포트폴리오 건전성 전환형, ③ 공시·주석 기반 팩트 오해 해소형, ④ 기술·ESG·수상 긍정 확산형)로 구성하세요.
 6. 각 아이템의 `draft_preview`는 반드시 (1) 전체 내용의 핵심 요약 또는 전체 내용이 갖는 의미를 한 문장으로 담은 단독 리드문(1문단, 리드문에만 "{company_name}(대표이사 사장 정항기)" 표기, 타기업 언급 시 앞에 업종·역할 설명 병기)으로 시작하고, (2) 2문단은 '(대표이사 사장 정항기)' 없이 "{company_name}은 OO일(날짜 미정 시 [일자]) ~했다/~밝혔다" 구조로 시작하되 리드문과 단어·표현이 중복되지 않게 작성해 빈 줄(\\n\\n)로 구분하세요.
+7. 업로드된 자료가 부정 기사가 아니라 PDF 표·이미지 캡처·엑셀 사업지 목록·통계 자료만 있는 경우에도 작성 불가로 거절하지 말고, 표·이미지의 핵심 수치와 당사 DB 팩트를 결합해 포털 상위 노출에 효과적인 긍정 홍보·밀어내기 아이템 3~4건과 초안을 적극 제안하세요.
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -1029,7 +1047,13 @@ class PREngine:
             user_prompt=user_prompt,
             json_schema=PushbackProposalResultSchema.model_json_schema(),
         )
-        parsed = PushbackProposalResultSchema.model_validate(resp.parsed_json)
+        raw_prop = dict(resp.parsed_json or {})
+        for _pf_list in ("neutral_target_keywords", "proposals"):
+            if raw_prop.get(_pf_list) is None:
+                raw_prop[_pf_list] = []
+        if raw_prop.get("article_risk_assessment") is None:
+            raw_prop["article_risk_assessment"] = ""
+        parsed = PushbackProposalResultSchema.model_validate(raw_prop)
         cost = self.cost_tracker.record_usage(
             provider=resp.provider,
             model_tier="flash",
@@ -1080,6 +1104,7 @@ class PREngine:
 배포일시, 지역 바이라인(서울=연합뉴스 등), 홍보실 문의처, '[본문 1:]' 메타 라벨, 이모지·이모티콘은 일체 작성하지 마세요.
 {VETERAN_JOURNALIST_STYLE_RULE}
 [직접 입력 이슈·초안]과 [첨부파일 원문]이 함께 제공되면 두 자료의 핵심 팩트·이슈·강조 내용을 빠짐없이 모두 종합 반영하세요.
+별도 서술형 초안이나 부정 기사 없이 PDF 표·이미지 캡처·엑셀 사업지 목록·통계 데이터만 첨부된 경우에도 작성 불가로 거절하지 말고, 표·이미지의 수치(총 건수·합계·비중·대표 사업지 등)와 당사 DB 강점을 결합해 완성형 밀어내기 기사 자료를 직접 작성하세요(표와 DB에 없는 배경 수치나 일정만 `[내부 확인 필요]` 표기).
 본문(`body`) 도입부 필수 규칙: (1) 1문단(리드문)은 반드시 전체 내용의 핵심 요약 또는 전체 내용이 갖는 전략적·산업적 의미를 한 문장(100자 이내)으로 담은 단독 리드문으로 시작하고, 리드문에만 "{company_name}(대표이사 사장 정항기)"으로 표기하며(2문단 이후 본문에는 '(대표이사 사장 정항기)'·'㈜' 표기 금지, '{company_name}'로만 통일), 리드문에 타기업을 언급할 때는 '모듈러 전문업체 금강공업'처럼 기업명 앞에 간결한 업종·역할 설명을 붙이세요. (2) 바로 다음 2문단(본문 1)은 반드시 "{company_name}은 OO일(초안에 날짜 없으면 [일자]) ~했다/~밝혔다" 구조로 시작하되, 1문단 리드문에 사용한 핵심 단어·구절·표현을 2문단 첫 문장에서 그대로 반복(동어반복)하지 말고 리드문은 전체 요약 또는 핵심 의미, 2문단은 일자·대상·구체적 사실 중심으로 어휘를 명확히 차별화하세요.
 본문(`body`)은 반드시 문단별(전체 요약 1줄 리드문 / 리드문과 중복 없는 "{company_name}은 OO일 ~했다/밝혔다" 본문 1 / **굵은 소제목** / 본문 2 / 본문 3 / 임원·관계자 코멘트 / 향후 계획)로 빈 줄(\n\n)을 넣어 한 덩어리로 붙지 않게 명확히 구분하세요.
 작성 후에는 초안·첨부파일·DB를 대조해 실제로 빠진 필수 팩트(`[누락 팩트]`), 법무·IR·사업부 등 내부 확인이 필요한 사항(`[내부·외부 확인]`), 포털 상위 노출·기사화 확률을 높이기 위해 보강하면 좋은 시각자료·근거(`[완성도·노출 보강]`)를 `verification_and_additions`에 3~6개 구체적으로 도출하세요.
@@ -1127,7 +1152,22 @@ class PREngine:
             user_prompt=user_prompt,
             json_schema=PushbackMaterialSchema.model_json_schema(),
         )
-        parsed = PushbackMaterialSchema.model_validate(resp.parsed_json)
+        raw_pb = dict(resp.parsed_json or {})
+        for _pb_list in (
+            "target_keywords",
+            "headlines",
+            "verification_and_additions",
+            "reporter_reporting_gaps",
+            "key_facts",
+            "defense_qa",
+            "risk_warnings",
+        ):
+            if raw_pb.get(_pb_list) is None:
+                raw_pb[_pb_list] = []
+        for _pb_str in ("strategy_summary", "body"):
+            if raw_pb.get(_pb_str) is None:
+                raw_pb[_pb_str] = ""
+        parsed = PushbackMaterialSchema.model_validate(raw_pb)
         cost = self.cost_tracker.record_usage(
             provider=resp.provider,
             model_tier="pro",

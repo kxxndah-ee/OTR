@@ -760,7 +760,12 @@ def _extract_upload_text(
     except Exception:
         n_pages = 1
     density = len(base.strip()) / n_pages
-    need_vision = (not base.strip()) or (str(doc_type) == "IR 자료") or density < 350
+    _page_blocks = [b.strip() for b in _re_mod.split(r"(?:^|\n)\[p\.\d+\]\s*", base) if b.strip()]
+    _has_sparse_page = (
+        n_pages <= 15
+        and (len(_page_blocks) < n_pages or any(len(b) < 150 for b in _page_blocks))
+    )
+    need_vision = (not base.strip()) or (str(doc_type) == "IR 자료") or density < 350 or _has_sparse_page
     if not need_vision:
         return base
     cache: dict[Any, Any] = st.session_state.setdefault("_pdf_vision_cache", {})
@@ -4889,8 +4894,8 @@ with tab_press:
             if _cur_pbi:
                 _first_pb_f = _cur_pbi[0]
                 _pb_fmt_all = "\n\n".join(
-                    f"[기사 파일: {it['name']}]\n\n{it['text'][:3500]}" for it in _cur_pbi
-                )[:7000]
+                    f"[기사 파일: {it['name']}]\n\n{it['text'][:12000]}" for it in _cur_pbi
+                )[:20000]
                 st.session_state["pb_neg_title"] = Path(_first_pb_f["name"]).stem
                 st.session_state["pb_neg_url"] = ""
                 st.session_state["pb_neg_text"] = _pb_fmt_all
@@ -4899,6 +4904,8 @@ with tab_press:
             st.session_state["pb_iss_uploader_nonce"] = _pb_iss_up_nonce + 1
             if _pbi_warns:
                 st.session_state["pb_iss_warnings"] = _pbi_warns
+            else:
+                st.session_state.pop("pb_iss_warnings", None)
             st.rerun()
 
         if pb_replace_files:
@@ -4916,8 +4923,8 @@ with tab_press:
             if _new_pbi:
                 _first_pb_f = _new_pbi[0]
                 _pb_fmt_all = "\n\n".join(
-                    f"[기사 파일: {it['name']}]\n\n{it['text'][:3500]}" for it in _new_pbi
-                )[:7000]
+                    f"[기사 파일: {it['name']}]\n\n{it['text'][:12000]}" for it in _new_pbi
+                )[:20000]
                 st.session_state["pb_neg_title"] = Path(_first_pb_f["name"]).stem
                 st.session_state["pb_neg_url"] = ""
                 st.session_state["pb_neg_text"] = _pb_fmt_all
@@ -4926,10 +4933,12 @@ with tab_press:
             st.session_state["pb_iss_replace_nonce"] = _pb_iss_rep_nonce + 1
             if _pbi_rwarns:
                 st.session_state["pb_iss_warnings"] = _pbi_rwarns
+            else:
+                st.session_state.pop("pb_iss_warnings", None)
             st.rerun()
 
         for _piw in st.session_state.pop("pb_iss_warnings", []) or []:
-            st.warning(_piw)
+            st.error(_piw)
 
         if pb_analyze_clicked:
             if not secrets.gemini_api_key:
@@ -4937,7 +4946,12 @@ with tab_press:
             else:
                 try:
                     _render_busy_progress(pb_analyze_btn_slot, "실행", 0, secondary=True)
-                    target_issue_body = str(st.session_state.get("pb_neg", "") or st.session_state.get("pb_neg_text", "")).strip()
+                    target_issue_body = str(
+                        st.session_state.get("_pb_pending_neg")
+                        or st.session_state.get("pb_neg")
+                        or st.session_state.get("pb_neg_text")
+                        or ""
+                    ).strip()
                     target_url = pb_url.strip() or st.session_state.get("pb_neg_url", "")
                     target_title = st.session_state.get("pb_neg_title", "")
 
@@ -5130,6 +5144,8 @@ with tab_press:
                 st.session_state["pb_ref_uploader_nonce"] = _pb_up_nonce + 1
                 if _pb_ref_warns:
                     st.session_state["pb_ref_warnings"] = _pb_ref_warns
+                else:
+                    st.session_state.pop("pb_ref_warnings", None)
                 st.rerun()
 
             if pb_ref_replaced:
@@ -5149,18 +5165,20 @@ with tab_press:
                 st.session_state["pb_ref_replace_nonce"] = _pb_rep_nonce + 1
                 if _pb_rep_warns:
                     st.session_state["pb_ref_warnings"] = _pb_rep_warns
+                else:
+                    st.session_state.pop("pb_ref_warnings", None)
                 st.rerun()
 
             for _pw in st.session_state.pop("pb_ref_warnings", []) or []:
-                st.warning(_pw)
+                st.error(_pw)
 
             pb_ref_parts: list[str] = []
             for _pf in _pb_ref_list:
                 _pf_name = str(_pf.get("name") or "참고파일")
                 _pf_txt = str(_pf.get("text") or "").strip()
                 if _pf_txt:
-                    pb_ref_parts.append(f"[첨부파일 원문: {_pf_name}]\n{_pf_txt[:9000]}")
-            pb_ref_files_block = "\n\n".join(pb_ref_parts)[:14_000]
+                    pb_ref_parts.append(f"[첨부파일 원문: {_pf_name}]\n{_pf_txt[:14000]}")
+            pb_ref_files_block = "\n\n".join(pb_ref_parts)[:24_000]
 
             pb_msg_col, pb_auto_col = st.columns([3.0, 1.1], vertical_alignment="center")
             with pb_msg_col:

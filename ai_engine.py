@@ -120,15 +120,20 @@ class ReporterGapItemSchema(BaseModel):
 
 class PressReleaseSchema(BaseModel):
     headlines: list[str] = Field(
+        default_factory=list,
         description=(
             "메인 제목 후보 3종 — 각 항목에 용도 태그를 붙여 작성: "
             "1) '[포털 SEO용] ...' (첫 15자 이내 핵심 기업명+산업 키워드 전진 배치, 따옴표 최대 1회), "
             "2) '[지면/헤드라인용] ...' (임팩트 중심 압축형), "
             "3) '[GEO AI 최적화용] ...' (브랜드·핵심 수치·카테고리 전문성 완결형)"
-        )
+        ),
     )
-    subheadlines: list[str] = Field(description="핵심 팩트와 전략적 의미를 담은 부제 3줄 (부제 1, 부제 2, 부제 3)")
+    subheadlines: list[str] = Field(
+        default_factory=list,
+        description="핵심 팩트와 전략적 의미를 담은 부제 3줄 (부제 1, 부제 2, 부제 3)",
+    )
     body: str = Field(
+        default="",
         description=(
             "포털 SEO 및 GEO(생성형 AI 검색 최적화) 기반 역피라미드 완성형 보도자료 본문. "
             "반드시 [1문단(리드문)] 전체 내용의 핵심 요약 또는 전체 내용이 갖는 의미를 한 문장(100자 이내)으로 담은 단독 리드문으로 시작하며 리드문에만 '코오롱글로벌(대표이사 사장 정항기)' 표기(리드문에 타기업 언급 시 '모듈러 전문업체 금강공업'처럼 기업명 앞에 간결한 업종·역할 설명 병기). "
@@ -138,7 +143,7 @@ class PressReleaseSchema(BaseModel):
             "전략적 임원/관계자 코멘트 -> 향후 계획 순으로 작성. "
             "반드시 모든 문단과 소제목 사이를 빈 줄(\\n\\n)로 명확히 구분해 한 덩어리로 붙지 않게 작성. "
             "배포일시·바이라인·문의처·'[본문 1:]' 메타 라벨 일체 제외."
-        )
+        ),
     )
     verification_and_additions: list[str] = Field(
         default_factory=list,
@@ -156,8 +161,14 @@ class PressReleaseSchema(BaseModel):
             "추가 취재가 필요한 부분 3~5건 (비교 수치 공백, 본계약·매출 인식 시점, 적용 규모·비용 부담, 기존 사업과의 차별점 등)"
         ),
     )
-    risk_checklist: list[str] = Field(description="배포 전 공정공시(공시 선후 관계)·표시광고법·표현 리스크 점검 항목 3~5개")
-    citations: list[CitationItemSchema] = Field(description="본문에 인용한 공시·재무·참고자료 출처")
+    risk_checklist: list[str] = Field(
+        default_factory=list,
+        description="배포 전 공정공시(공시 선후 관계)·표시광고법·표현 리스크 점검 항목 3~5개",
+    )
+    citations: list[CitationItemSchema] = Field(
+        default_factory=list,
+        description="본문에 인용한 공시·재무·참고자료 출처",
+    )
 
 
 class PushbackProposalItemSchema(BaseModel):
@@ -920,7 +931,20 @@ class PREngine:
             user_prompt=user_prompt,
             json_schema=PressReleaseSchema.model_json_schema(),
         )
-        parsed = PressReleaseSchema.model_validate(resp.parsed_json)
+        raw_json = dict(resp.parsed_json or {})
+        for _lf in (
+            "headlines",
+            "subheadlines",
+            "verification_and_additions",
+            "reporter_reporting_gaps",
+            "risk_checklist",
+            "citations",
+        ):
+            if raw_json.get(_lf) is None:
+                raw_json[_lf] = []
+        if raw_json.get("body") is None:
+            raw_json["body"] = ""
+        parsed = PressReleaseSchema.model_validate(raw_json)
         cost = self.cost_tracker.record_usage(
             provider=resp.provider,
             model_tier="pro",
@@ -1567,6 +1591,11 @@ class PREngine:
             raise RuntimeError("현재 AI 제공자는 PDF 이미지 판독을 지원하지 않습니다.")
 
         reader = PdfReader(io.BytesIO(pdf_bytes))
+        if getattr(reader, "is_encrypted", False):
+            try:
+                reader.decrypt("")
+            except Exception:
+                pass
         total_pages = min(len(reader.pages), max_pages)
         system_instruction = (
             f"{PROMPT_INJECTION_DEFENSE_RULES}\n\n"
@@ -1578,13 +1607,25 @@ class PREngine:
         calls = 0
         for start in range(0, total_pages, pages_per_call):
             end = min(total_pages, start + pages_per_call)
-            writer = PdfWriter()
-            for pi in range(start, end):
-                writer.add_page(reader.pages[pi])
-            buf = io.BytesIO()
-            writer.write(buf)
+            chunk_bytes: bytes | None = None
+            chunk_label = f"{start + 1}~{end}쪽"
+            whole_fallback = False
+            try:
+                writer = PdfWriter()
+                for pi in range(start, end):
+                    writer.add_page(reader.pages[pi])
+                buf = io.BytesIO()
+                writer.write(buf)
+                chunk_bytes = buf.getvalue()
+            except Exception:
+                if len(pdf_bytes) <= 20 * 1024 * 1024:
+                    chunk_bytes = pdf_bytes
+                    chunk_label = f"전체(1~{total_pages}쪽)"
+                    whole_fallback = True
+                else:
+                    raise
             prompt = (
-                f"첨부 PDF는 원본 문서의 {start + 1}~{end}쪽입니다. 각 쪽마다 '[{filename or '문서'} p.N]' 머리표를 붙이고 다음을 빠짐없이 전사하세요.\n"
+                f"첨부 PDF는 원본 문서의 {chunk_label}입니다. 각 쪽마다 '[{filename or '문서'} p.N]' 머리표를 붙이고 다음을 빠짐없이 전사하세요.\n"
                 "1) 제목·본문·각주의 모든 글자 (원문 그대로)\n"
                 "2) 표는 행·열 구조를 유지한 마크다운 표로, 단위(억원·%·명 등)와 기준 시점(연도·분기)을 함께 표기\n"
                 "3) 차트·그래프·도형 안의 모든 수치(데이터 라벨·축·범례)를 '항목: 값 (기간)' 형태로 나열하고 증감률 표기가 있으면 함께 적기\n"
@@ -1595,7 +1636,7 @@ class PREngine:
                 model=flash_model,
                 system_instruction=system_instruction,
                 user_prompt=prompt,
-                file_bytes=buf.getvalue(),
+                file_bytes=chunk_bytes,
                 mime_type="application/pdf",
             )
             cost = self.cost_tracker.record_usage(
@@ -1614,15 +1655,61 @@ class PREngine:
             calls += 1
             if progress_cb is not None:
                 try:
-                    progress_cb(end, total_pages)
+                    progress_cb(total_pages if whole_fallback else end, total_pages)
                 except Exception:
                     pass
+            if whole_fallback:
+                break
         return "\n\n".join(p for p in parts if p), {
             "pages": total_pages,
             "calls": calls,
             "input_tokens": total_in,
             "output_tokens": total_out,
             "cost_usd": round(total_cost, 6),
+        }
+
+    def transcribe_image_file(
+        self,
+        *,
+        image_bytes: bytes,
+        mime_type: str,
+        filename: str = "",
+        actor_role: str = "member",
+    ) -> tuple[str, dict[str, Any]]:
+        """업로드된 이미지(참고자료·도표·캡처 등)에서 텍스트·표·수치를 전사합니다."""
+        self.cost_tracker.assert_within_budget()
+        flash_model, _ = self.get_models()
+        provider = self._get_provider()
+        if not hasattr(provider, "generate_text_with_file"):
+            raise RuntimeError("현재 AI 제공자는 이미지 판독을 지원하지 않습니다.")
+        system_instruction = (
+            f"{PROMPT_INJECTION_DEFENSE_RULES}\n\n"
+            "당신은 기업 홍보·IR·기획 참고 이미지의 모든 텍스트와 표·수치를 정확히 전사하는 판독기입니다. 출력에 이모지를 쓰지 마세요."
+        )
+        user_prompt = (
+            f"첨부 이미지({filename or 'image'})에 포함된 제목·본문·표·차트 수치·각주를 빠짐없이 원문 그대로 전사하세요.\n"
+            "표는 행·열 구조를 유지하고, 차트·그래프 수치는 '항목: 값 (기준)' 형태로 정리하세요."
+        )
+        resp = provider.generate_text_with_file(
+            model=flash_model,
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            file_bytes=image_bytes,
+            mime_type=mime_type,
+        )
+        cost = self.cost_tracker.record_usage(
+            provider=resp.provider,
+            model_tier="flash",
+            model_id=resp.model_id,
+            task_type="image_ocr",
+            input_tokens=resp.input_tokens,
+            output_tokens=resp.output_tokens,
+            actor_role=actor_role,
+        )
+        return resp.text.strip(), {
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "cost_usd": round(cost, 6),
         }
 
     def extract_article_from_image(

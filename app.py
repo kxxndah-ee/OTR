@@ -698,7 +698,44 @@ def _extract_upload_text(
     업로드 파일 텍스트 추출. PDF는 글자 추출(pypdf) 후, 글자가 없는 스캔형 PDF이거나 IR 자료·저밀도 PDF이면
     Gemini 멀티모달로 슬라이드·차트·표 이미지를 판독해 전사본을 함께 저장합니다. (동일 파일 재판독 방지 캐시)
     """
-    is_pdf = str(filename).lower().endswith(".pdf")
+    img_mimes = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+        ".bmp": "image/bmp",
+    }
+    ext = Path(str(filename)).suffix.lower()
+    if ext in img_mimes:
+        img_cache: dict[Any, Any] = st.session_state.setdefault("_img_vision_cache", {})
+        ck_img = (filename, len(raw))
+        if ck_img in img_cache:
+            cached_txt, cached_note = img_cache[ck_img]
+            if notice is not None and cached_note:
+                notice.append(cached_note)
+            if not str(cached_txt or "").strip():
+                raise ValueError(cached_note or "이미지에서 텍스트를 추출하지 못했습니다.")
+            return cached_txt
+        if not secrets.gemini_api_key or cost_tracker.is_hard_capped() or len(raw) > 18 * 1024 * 1024:
+            raise ValueError(f"{filename}: 이미지 판독을 실행할 수 없습니다 (API 키 없음·예산 잠금·18MB 초과).")
+        with st.spinner(f"{Path(filename).name} 이미지를 AI로 판독하는 중..."):
+            vis_img, img_meta = pr_engine.transcribe_image_file(
+                image_bytes=raw,
+                mime_type=img_mimes[ext],
+                filename=Path(filename).name,
+                actor_role=current_role,
+            )
+        sync_usage_to_vault_silently("record image ocr api usage")
+        if not vis_img.strip():
+            raise ValueError(f"{filename}: 이미지에서 추출 가능한 텍스트가 없습니다.")
+        img_note = f"{filename}: 이미지 판독 완료 (추가 비용 ${img_meta['cost_usd']:.4f})"
+        img_cache[ck_img] = (vis_img, img_note)
+        if notice is not None:
+            notice.append(img_note)
+        return vis_img
+
+    is_pdf = ext == ".pdf"
     base = ""
     pdf_base_err = ""
     if is_pdf:
@@ -713,7 +750,13 @@ def _extract_upload_text(
     try:
         from pypdf import PdfReader as _PdfReaderV
 
-        n_pages = max(1, len(_PdfReaderV(io.BytesIO(raw)).pages))
+        _r_v = _PdfReaderV(io.BytesIO(raw))
+        if getattr(_r_v, "is_encrypted", False):
+            try:
+                _r_v.decrypt("")
+            except Exception:
+                pass
+        n_pages = max(1, len(_r_v.pages))
     except Exception:
         n_pages = 1
     density = len(base.strip()) / n_pages
@@ -729,8 +772,8 @@ def _extract_upload_text(
         if not str(cached_text or "").strip():
             raise ValueError(cached_note or pdf_base_err or "PDF에서 추출 가능한 텍스트가 없습니다.")
         return cached_text
-    if not secrets.gemini_api_key or cost_tracker.is_hard_capped() or len(raw) > 18 * 1024 * 1024:
-        skip_msg = f"{filename}: 이미지 판독을 건너뛰었습니다 (API 키 없음·예산 잠금·18MB 초과)."
+    if not secrets.gemini_api_key or cost_tracker.is_hard_capped() or len(raw) > 45 * 1024 * 1024:
+        skip_msg = f"{filename}: 이미지 판독을 건너뛰었습니다 (API 키 없음·예산 잠금·45MB 초과)."
         if notice is not None:
             notice.append(skip_msg)
         if not base.strip():
@@ -4480,6 +4523,8 @@ with tab_press:
             st.session_state["pr_uploader_nonce"] = _pr_up_nonce + 1
             if _ingest_errors:
                 st.session_state["pr_attach_warnings"] = _ingest_errors
+            else:
+                st.session_state.pop("pr_attach_warnings", None)
             st.rerun()
 
         if pr_replace_files:
@@ -4502,7 +4547,7 @@ with tab_press:
             st.rerun()
 
         for _aw in st.session_state.pop("pr_attach_warnings", []) or []:
-            st.warning(_aw)
+            st.error(_aw)
 
         pr_file_parts: list[str] = []
         pr_file_labels: list[str] = []
@@ -4510,9 +4555,9 @@ with tab_press:
             _af_name = str(_af.get("name") or "첨부파일")
             _af_txt = str(_af.get("text") or "").strip()
             if _af_txt:
-                pr_file_parts.append(f"[첨부파일 원문: {_af_name}]\n{_af_txt[:9000]}")
+                pr_file_parts.append(f"[첨부파일 원문: {_af_name}]\n{_af_txt[:14000]}")
                 pr_file_labels.append(f"{_af_name} ({len(_af_txt):,}자)")
-        pr_files_block = "\n\n".join(pr_file_parts)[:14_000]
+        pr_files_block = "\n\n".join(pr_file_parts)[:24_000]
 
         pr_points = st.text_area(
             "작성 가이드",
@@ -4522,7 +4567,12 @@ with tab_press:
             label_visibility="collapsed",
         )
 
-        pr_has_input = bool(pr_topic.strip() or pr_files_block)
+        pr_has_input = bool(
+            pr_topic.strip()
+            or pr_files_block
+            or pr_points.strip()
+            or (pr_selected_disc != disc_options[0])
+        )
         pr_act_l, pr_act_r = st.columns([4.6, 0.85], vertical_alignment="center")
         with pr_act_l:
             pr_btn_slot = st.empty()
@@ -4561,6 +4611,11 @@ with tab_press:
                         pr_topic_parts.append(f"[직접 입력 초안 텍스트]\n{pr_topic.strip()}")
                     if pr_files_block:
                         pr_topic_parts.append(pr_files_block)
+                    if not pr_topic_parts:
+                        if extra_excerpt:
+                            pr_topic_parts.append(f"[선택 공시 기반 작성]\n{extra_excerpt[:6000]}")
+                        elif pr_points.strip():
+                            pr_topic_parts.append(f"[작성 가이드 기반 요청]\n{pr_points.strip()}")
                     combined_pr_topic = "\n\n".join(pr_topic_parts)
                     pr_display_title = pr_topic.strip() or (
                         ", ".join(pr_file_labels) if pr_file_labels else f"첨부파일 기반 {pr_article_mode}"

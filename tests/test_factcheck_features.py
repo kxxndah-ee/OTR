@@ -134,6 +134,76 @@ def main() -> None:
         assert len(fc["claims"]) == 2 and len(fc["items"]) == 1 and fc["items"][0]["severity"] == "수치·사실 오류"
         assert count_verdicts(fc["claims"])["불일치"] == 1
 
+        # 4-1) PPTX 텍스트 추출 + 소유자 암호화 PDF 판독 + 이미지 전사 + 기획자료 스키마 관용 파싱
+        import zipfile
+        from doc_parser import extract_text_from_bytes
+
+        pptx_buf = io.BytesIO()
+        with zipfile.ZipFile(pptx_buf, "w") as zf:
+            zf.writestr(
+                "ppt/slides/slide1.xml",
+                '<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><p:cSld><p:spTree><p:sp><p:txBody>'
+                "<a:p><a:r><a:t>코오롱글로벌 기획자료</a:t></a:r></a:p>"
+                "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+            )
+            zf.writestr(
+                "ppt/slides/slide2.xml",
+                '<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><p:cSld><p:spTree><p:sp><p:txBody>'
+                "<a:p><a:r><a:t>하이테크 수주 확대</a:t></a:r></a:p>"
+                "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>",
+            )
+            zf.writestr(
+                "ppt/notesSlides/notesSlide1.xml",
+                '<p:notes xmlns:p="urn:p" xmlns:a="urn:a"><p:cSld><p:spTree><p:sp><p:txBody>'
+                "<a:p><a:r><a:t>발표자 참고 메모</a:t></a:r></a:p>"
+                "</p:txBody></p:sp></p:spTree></p:cSld></p:notes>",
+            )
+        pptx_txt = extract_text_from_bytes("plan.pptx", pptx_buf.getvalue())
+        assert "[슬라이드 1]" in pptx_txt and "코오롱글로벌 기획자료" in pptx_txt
+        assert "발표자 참고 메모" in pptx_txt and "[슬라이드 2]" in pptx_txt
+
+        enc_w = PdfWriter()
+        enc_w.add_blank_page(width=200, height=200)
+        enc_w.encrypt("", "owner_pw")
+        enc_buf = io.BytesIO()
+        enc_w.write(enc_buf)
+        enc_txt, enc_meta = engine.transcribe_pdf_visuals(pdf_bytes=enc_buf.getvalue(), filename="locked.pdf")
+        assert enc_meta["pages"] == 1 and "54.3" in enc_txt
+
+        img_txt, img_meta = engine.transcribe_image_file(
+            image_bytes=b"\x89PNG\r\n\x1a\n", mime_type="image/png", filename="chart.png"
+        )
+        assert "54.3" in img_txt and img_meta["cost_usd"] > 0
+
+        class _PartialPressProvider(BaseAIProvider):
+            provider_name = "mock-partial-press"
+
+            def generate_text(self, *, model, system_instruction, user_prompt):  # type: ignore[override]
+                return AIResponse(text="ok", input_tokens=1, output_tokens=1, model_id=model, provider=self.provider_name)
+
+            def generate_json(self, *, model, system_instruction, user_prompt, json_schema):  # type: ignore[override]
+                resp = AIResponse(text="{}", input_tokens=50, output_tokens=40, model_id=model, provider=self.provider_name)
+                resp.parsed_json = {
+                    "headlines": ["[포털 SEO용] 테스트 제목"],
+                    "subheadlines": None,
+                    "body": "리드문입니다.\n\n본문입니다.",
+                    "risk_checklist": None,
+                }
+                return resp
+
+        partial_engine = PREngine(db=db, secrets=_make_secrets(key), provider=_PartialPressProvider())
+        pr_out, _ = partial_engine.generate_press_release(
+            category="자동 판별",
+            topic="첨부 기반 기획기사",
+            key_points="",
+            embargo_note="",
+            context_bundle=bundle,
+            guidelines={},
+            article_type="기획자료",
+        )
+        assert pr_out["headlines"] == ["[포털 SEO용] 테스트 제목"]
+        assert pr_out["subheadlines"] == [] and pr_out["risk_checklist"] == [] and pr_out["citations"] == []
+
     # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성
     broken_body = (
         "2026년 12월 15일\n"

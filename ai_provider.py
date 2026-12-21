@@ -244,18 +244,56 @@ class GeminiProvider(BaseAIProvider):
         user_prompt: str,
         json_schema: dict[str, Any],
     ) -> AIResponse:
-        resp = self._call_interactions(
-            model=model,
-            system_instruction=system_instruction,
-            user_prompt=user_prompt,
-            response_format={
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": json_schema,
-            },
-        )
-        resp.parsed_json = _extract_json_safely(resp.text)
-        return resp
+        try:
+            resp = self._call_interactions(
+                model=model,
+                system_instruction=system_instruction,
+                user_prompt=user_prompt,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": json_schema,
+                },
+            )
+            resp.parsed_json = _extract_json_safely(resp.text)
+            return resp
+        except BillingOrCreditError:
+            raise
+        except Exception as exc:
+            from google.genai import types
+
+            client = self._get_client()
+            try:
+                gc_resp = client.models.generate_content(
+                    model=model,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        response_mime_type="application/json",
+                        response_json_schema=json_schema,
+                    ),
+                )
+            except Exception as exc2:
+                translated = translate_provider_error(exc2)
+                if translated is not None:
+                    raise translated from exc2
+                raise RuntimeError(f"AI JSON 생성 실패: {exc} / 폴백 오류: {exc2}") from exc2
+
+            text = (getattr(gc_resp, "text", None) or "").strip()
+            in_tok, out_tok = _extract_usage_tokens(
+                gc_resp,
+                fallback_input=f"{system_instruction}\n{user_prompt}",
+                fallback_output=text,
+            )
+            resp = AIResponse(
+                text=text,
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                model_id=model,
+                provider=self.provider_name,
+            )
+            resp.parsed_json = _extract_json_safely(text)
+            return resp
 
     def generate_text_with_file(
         self,

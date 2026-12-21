@@ -46,6 +46,47 @@ def _extract_docx_text(raw_bytes: bytes) -> str:
     return "\n".join(paragraphs)
 
 
+def _extract_pptx_text(raw_bytes: bytes) -> str:
+    """표준 라이브러리(zipfile + XML)만으로 .pptx 슬라이드 및 발표자 노트를 추출합니다."""
+    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+        names = zf.namelist()
+        slide_pairs: list[tuple[int, str]] = []
+        for n in names:
+            m = re.match(r"^ppt/slides/slide(\d+)\.xml$", n, flags=re.I)
+            if m:
+                slide_pairs.append((int(m.group(1)), n))
+        slide_pairs.sort(key=lambda t: t[0])
+        if not slide_pairs:
+            raise ValueError("유효한 PPTX 문서(ppt/slides/slide*.xml)가 아닙니다.")
+
+        def _xml_paragraphs(xml_data: bytes) -> list[str]:
+            root = ET.fromstring(xml_data)
+            out: list[str] = []
+            for p in root.iter():
+                if p.tag.endswith("}p") or p.tag == "p":
+                    texts = [
+                        el.text
+                        for el in p.iter()
+                        if (el.tag.endswith("}t") or el.tag == "t") and el.text
+                    ]
+                    line = "".join(texts).strip()
+                    if line:
+                        out.append(line)
+            return out
+
+        parts: list[str] = []
+        for s_num, s_name in slide_pairs:
+            s_lines = _xml_paragraphs(zf.read(s_name))
+            note_name = f"ppt/notesSlides/notesSlide{s_num}.xml"
+            n_lines = _xml_paragraphs(zf.read(note_name)) if note_name in names else []
+            block_lines = s_lines + ([f"[노트] {' '.join(n_lines)}"] if n_lines else [])
+            if block_lines:
+                parts.append(f"[슬라이드 {s_num}]\n" + "\n".join(block_lines))
+    if not parts:
+        raise ValueError("PPTX 파일에서 추출 가능한 텍스트가 없습니다.")
+    return "\n\n".join(parts)
+
+
 def _extract_hwpx_text(raw_bytes: bytes) -> str:
     """표준 라이브러리(zipfile + XML)만으로 .hwpx(KS X 6101) 본문 및 표 텍스트를 추출합니다."""
     with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
@@ -369,6 +410,9 @@ def extract_text_from_bytes(filename: str, raw_bytes: bytes) -> str:
     if ext == ".docx":
         return _clean_text(_extract_docx_text(raw_bytes))
 
+    if ext == ".pptx":
+        return _clean_text(_extract_pptx_text(raw_bytes))
+
     if ext == ".hwp":
         return _clean_text(_extract_hwp_text(raw_bytes))
 
@@ -422,7 +466,7 @@ def extract_text_from_bytes(filename: str, raw_bytes: bytes) -> str:
             raise ValueError("엑셀 파일에 비어 있지 않은 시트가 없습니다.")
         return _clean_text("\n\n".join(parts))
 
-    raise ValueError(f"지원하지 않는 파일 형식입니다: {ext} (지원: PDF, DOCX, HWP, HWPX, TXT, MD, CSV, XLSX)")
+    raise ValueError(f"지원하지 않는 파일 형식입니다: {ext} (지원: PDF, DOCX, PPTX, HWP, HWPX, TXT, MD, CSV, XLSX, 이미지)")
 
 
 def _dataframe_to_text(df: pd.DataFrame, max_rows: int = 2000) -> str:

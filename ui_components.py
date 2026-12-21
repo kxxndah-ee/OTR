@@ -256,6 +256,9 @@ def render_copy_button(text: str, label: str = "원터치 복사", key: str = "c
 _LIST_LINE_RE = re.compile(r"^(?:[-·•*]|\d+[\.\)]|부제\s*\d+\s*:|\[.+?\])$")
 _SUBHEAD_LINE_RE = re.compile(r"^\*\*([^*\n]{2,60})\*\*$")
 _INLINE_BOLD_RE = re.compile(r"\*\*([^*\n]+)\*\*")
+_QA_BOLD_NUM_RE = re.compile(r"^\*\*\d+[\.\)]\s")
+_QA_NUM_LINE_RE = re.compile(r"^(?:\*\*)?(\d+[\.\)]\s+.+?)(?:\*\*)?$")
+_QA_ARROW_LINE_RE = re.compile(r"^(?:→|->)\s*")
 
 
 def _is_list_or_label_line(line: str) -> bool:
@@ -263,7 +266,7 @@ def _is_list_or_label_line(line: str) -> bool:
     if not s:
         return False
     return bool(
-        re.match(r"^(?:[-·•]\s|\d+[\.\)]\s|(?:→|->)\s*|[QA]\d+[\.\):]\s|부제\s*\d+\s*:|\[(?:메인 제목|헤드라인|부제|기획 각도|팩트 근거|추천 배포))", s)
+        re.match(r"^(?:[-·•]\s|(?:\*\*)?\d+[\.\)]\s|(?:→|->)\s*|[QA]\d+[\.\):]\s|부제\s*\d+\s*:|\[(?:메인 제목|헤드라인|부제|기획 각도|팩트 근거|추천 배포))", s)
     )
 
 
@@ -297,7 +300,7 @@ def format_body_paragraphs(text: str) -> str:
                 continue
             buf: list[str] = []
             for ln in sub_lines:
-                is_subhead = bool(_SUBHEAD_LINE_RE.match(ln))
+                is_subhead = bool(_SUBHEAD_LINE_RE.match(ln)) and not bool(_QA_BOLD_NUM_RE.match(ln))
                 if is_subhead:
                     if buf:
                         refined.append("\n".join(buf))
@@ -366,14 +369,21 @@ def _render_paragraphs_html(body: str) -> str:
         if not blk:
             continue
         m_sub = _SUBHEAD_LINE_RE.match(blk)
-        if m_sub:
+        if m_sub and not _QA_BOLD_NUM_RE.match(blk):
             html_parts.append(f'<div class="otr-card-subhead-line">{html.escape(m_sub.group(1).strip())}</div>')
             continue
-        escaped = html.escape(blk)
-        # **굵은 강조** 안전 변환 (이미 html.escape 처리된 문자열에만 적용)
-        escaped = _INLINE_BOLD_RE.sub(r'<strong class="otr-card-subhead">\1</strong>', escaped)
-        escaped = escaped.replace("\n", "<br>")
-        html_parts.append(f'<p class="otr-card-para">{escaped}</p>')
+        blk_lines = blk.split("\n")
+        rendered_lines: list[str] = []
+        for idx, raw_ln in enumerate(blk_lines):
+            m_q = _QA_NUM_LINE_RE.match(raw_ln.strip())
+            has_next_arrow = (idx + 1 < len(blk_lines)) and bool(_QA_ARROW_LINE_RE.match(blk_lines[idx + 1].strip()))
+            if m_q and has_next_arrow:
+                rendered_lines.append(f'<strong class="otr-card-subhead">{html.escape(m_q.group(1).strip())}</strong>')
+            else:
+                esc_ln = html.escape(raw_ln)
+                esc_ln = _INLINE_BOLD_RE.sub(r'<strong class="otr-card-subhead">\1</strong>', esc_ln)
+                rendered_lines.append(esc_ln)
+        html_parts.append(f'<p class="otr-card-para">{"<br>".join(rendered_lines)}</p>')
     return "".join(html_parts)
 
 

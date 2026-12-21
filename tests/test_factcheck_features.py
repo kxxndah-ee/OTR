@@ -391,10 +391,17 @@ def main() -> None:
         assert "1. 질문" in captured_prompts[0][2]["properties"]["basic_comment"]["description"]
         assert "[기본형 코멘트(basic_comment) 문답형 출력 형식" not in captured_prompts[1][0] and "→ 답변" not in captured_prompts[1][1]
 
-        from ui_components import format_body_paragraphs
+        from ui_components import _render_paragraphs_html, format_body_paragraphs
 
         qa_sample = "1. 질문1\n→ 답변1\n\n2. 질문2\n→ 답변2"
         assert format_body_paragraphs(qa_sample) == qa_sample
+        qa_bold_sample = "**1. 질문1**\n→ 답변1\n\n**2. 질문2**\n→ 답변2"
+        assert format_body_paragraphs(qa_bold_sample) == qa_bold_sample
+        for _sample in (qa_sample, qa_bold_sample):
+            _rendered = _render_paragraphs_html(_sample)
+            assert '<strong class="otr-card-subhead">1. 질문1</strong><br>→ 답변1' in _rendered
+            assert '<strong class="otr-card-subhead">2. 질문2</strong><br>→ 답변2' in _rendered
+            assert "otr-card-subhead-line" not in _rendered and "**" not in _rendered
 
         # 4-6) 재무제표 원 단위 반올림·차액 계산 추론 및 오류 수치 주변창 탐지 + 코멘트 질의 전제 검증
         cf_doc = (

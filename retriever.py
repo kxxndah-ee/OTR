@@ -743,7 +743,7 @@ def _expand_compound_token(tok: str) -> list[str]:
 
 def extract_factcheck_keywords(
     article_title: str,
-    article_body: str,
+    article_body: str = "",
     focus_request: str = "",
     *,
     extra_keywords: list[str] | None = None,

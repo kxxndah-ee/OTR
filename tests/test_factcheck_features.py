@@ -422,6 +422,10 @@ def main() -> None:
         assert all(not item["evidence"] and not item["derived"] and item["context_rows"] for item in bad_ev)
         assert "243,265,456,463" in bad_ev[0]["context_rows"][0]["snippet"]
         assert "[질의 전제·수치 사전 팩트 검증 필수 규칙]" in captured_prompts[0][0]
+        from retriever import extract_factcheck_keywords
+
+        assert "매출채권" in extract_factcheck_keywords("", ok_q, max_keywords=16)
+        assert "매출채권" in extract_factcheck_keywords(ok_q, max_keywords=16)
 
     # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성
     broken_body = (

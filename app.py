@@ -3601,6 +3601,7 @@ with tab_comment:
                         actor_role=current_role,
                     )
                     analysis.keywords = extract_factcheck_keywords(
+                        "",
                         effective_query_text,
                         extra_keywords=analysis.keywords,
                         max_keywords=36,
@@ -4083,6 +4084,7 @@ with tab_comment:
                         actor_role=current_role,
                     )
                     ov_analysis.keywords = extract_factcheck_keywords(
+                        ov_title_label,
                         ov_issue_text,
                         extra_keywords=ov_analysis.keywords,
                         max_keywords=36,

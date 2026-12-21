@@ -2059,7 +2059,7 @@ def _render_media_reporter_cell_html(outlet: str, reporter: str) -> str:
         return (
             "<div style='text-align:center;line-height:1.26;word-break:keep-all;'>"
             f"<div style='font-size:0.84rem;color:#334155;'>{_html_mod.escape(o_clean)}</div>"
-            f"<div style='font-size:0.74rem;color:#64748B;'>{_html_mod.escape(r_clean)}</div>"
+            f"<div style='font-size:0.84rem;color:#334155;'>{_html_mod.escape(r_clean)}</div>"
             "</div>"
         )
     if o_clean:
@@ -2069,7 +2069,7 @@ def _render_media_reporter_cell_html(outlet: str, reporter: str) -> str:
         )
     if r_clean:
         return (
-            f"<div style='text-align:center;font-size:0.80rem;color:#64748B;word-break:keep-all;'>"
+            f"<div style='text-align:center;font-size:0.84rem;color:#334155;word-break:keep-all;'>"
             f"{_html_mod.escape(r_clean)}</div>"
         )
     return "<div style='text-align:center;font-size:0.84rem;color:#94A3B8;'>-</div>"

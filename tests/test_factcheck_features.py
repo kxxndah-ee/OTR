@@ -15,8 +15,14 @@ from pypdf import PdfReader, PdfWriter  # noqa: E402
 
 import dart_fulltext  # noqa: E402
 import fx_rate  # noqa: E402
-from ai_engine import PREngine  # noqa: E402
-from ai_provider import AIResponse, BaseAIProvider  # noqa: E402
+from ai_engine import (  # noqa: E402
+    PREngine,
+    PressReleaseSchema,
+    PushbackMaterialSchema,
+    PushbackProposalResultSchema,
+    _schema_with_required,
+)
+from ai_provider import AIResponse, BaseAIProvider, _is_empty_or_missing_core_json  # noqa: E402
 from database import OTRDatabase  # noqa: E402
 from factcheck_report import (  # noqa: E402
     build_factcheck_report_html,
@@ -277,6 +283,70 @@ def main() -> None:
         )
         assert pb_out["headlines"] == ["[포털 SEO용] 코오롱글로벌 정비사업 40곳 확대"]
         assert pb_out["key_facts"] == [] and pb_out["defense_qa"] == []
+
+        # 4-4) 스키마 required 강제, 빈 JSON 방어, 중첩 래퍼 언래핑 및 손상 PDF 폴백
+        pr_sch = _schema_with_required(PressReleaseSchema)
+        pb_prop_sch = _schema_with_required(PushbackProposalResultSchema)
+        pb_mat_sch = _schema_with_required(PushbackMaterialSchema)
+        assert "body" in (pr_sch.get("required") or []) and "headlines" in (pr_sch.get("required") or [])
+        assert "proposals" in (pb_prop_sch.get("required") or [])
+        assert "body" in (pb_mat_sch.get("required") or [])
+        assert _is_empty_or_missing_core_json({}, pr_sch) is True
+        assert _is_empty_or_missing_core_json({"body": ""}, pr_sch) is True
+        assert _is_empty_or_missing_core_json({"body": "본문"}, pr_sch) is False
+
+        class _NestedAndEmptyProvider(BaseAIProvider):
+            provider_name = "mock-nested-empty"
+
+            def __init__(self, payload: dict) -> None:
+                self.payload = payload
+
+            def generate_text(self, *, model, system_instruction, user_prompt):  # type: ignore[override]
+                return AIResponse(text="ok", input_tokens=1, output_tokens=1, model_id=model, provider=self.provider_name)
+
+            def generate_json(self, *, model, system_instruction, user_prompt, json_schema):  # type: ignore[override]
+                resp = AIResponse(text="{}", input_tokens=20, output_tokens=10, model_id=model, provider=self.provider_name)
+                resp.parsed_json = self.payload
+                return resp
+
+        nested_engine = PREngine(
+            db=db,
+            secrets=_make_secrets(key),
+            provider=_NestedAndEmptyProvider(
+                {"press_release": {"headlines": ["[포털 SEO용] 테스트"], "body": "리드문입니다.\n\n본문입니다."}}
+            ),
+        )
+        nested_out, _ = nested_engine.generate_press_release(
+            category="자동 판별",
+            topic="첨부 기반 기획기사",
+            key_points="",
+            embargo_note="",
+            context_bundle=bundle,
+            guidelines={},
+            article_type="기획자료",
+        )
+        assert nested_out["headlines"] == ["[포털 SEO용] 테스트"] and "본문입니다." in nested_out["body"]
+
+        empty_engine = PREngine(db=db, secrets=_make_secrets(key), provider=_NestedAndEmptyProvider({}))
+        empty_raised = False
+        try:
+            empty_engine.generate_press_release(
+                category="자동 판별",
+                topic="첨부 기반 기획기사",
+                key_points="",
+                embargo_note="",
+                context_bundle=bundle,
+                guidelines={},
+                article_type="기획자료",
+            )
+        except RuntimeError:
+            empty_raised = True
+        assert empty_raised, "빈 JSON 본문 응답 시 RuntimeError가 발생해야 함"
+
+        corrupt_txt, corrupt_meta = engine.transcribe_pdf_visuals(
+            pdf_bytes=b"%PDF-1.7\ncorrupt-stream", filename="corrupt.pdf"
+        )
+        assert corrupt_meta["pages"] == 1 and "54.3" in corrupt_txt
 
     # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성
     broken_body = (

@@ -68,9 +68,9 @@ class FlashQueryPlanSchema(BaseModel):
 
 
 class CitationItemSchema(BaseModel):
-    source_name: str = Field(description="인용한 공시명, 재무제표 기준 시점, 또는 참고자료 제목")
-    date_or_period: str = Field(description="접수일(YYYY-MM-DD) 또는 재무 기준 시점")
-    url_or_note: str = Field(description="DART 원문 링크(제공된 경우 그대로 기재) 또는 출처 구분")
+    source_name: str = Field(default="", description="인용한 공시명, 재무제표 기준 시점, 또는 참고자료 제목")
+    date_or_period: str = Field(default="", description="접수일(YYYY-MM-DD) 또는 재무 기준 시점")
+    url_or_note: str = Field(default="", description="DART 원문 링크(제공된 경우 그대로 기재) 또는 출처 구분")
 
 
 class PRCommentResultSchema(BaseModel):
@@ -82,9 +82,9 @@ class PRCommentResultSchema(BaseModel):
 
 
 class FollowupQAItemSchema(BaseModel):
-    question: str = Field(description="기자가 추가로 물어볼 가능성이 높은 날카로운 후속 질문")
-    recommended_answer: str = Field(description="공시 팩트와 PR 가드레일에 기반한 권장 답변")
-    caution: str = Field(description="대응 시 주의할 표현 또는 내부 확인 필요 사항")
+    question: str = Field(default="", description="기자가 추가로 물어볼 가능성이 높은 날카로운 후속 질문")
+    recommended_answer: str = Field(default="", description="공시 팩트와 PR 가드레일에 기반한 권장 답변")
+    caution: str = Field(default="", description="대응 시 주의할 표현 또는 내부 확인 필요 사항")
 
 
 class FollowupQAResultSchema(BaseModel):
@@ -107,14 +107,15 @@ class DisclosureBriefingSchema(BaseModel):
 
 
 class ReporterGapItemSchema(BaseModel):
-    gap_topic: str = Field(description="출입기자·데스크가 초안에서 취재 공백으로 짚을 핵심 항목 (예: MOU 본계약 전환 시점·매출 기여 시기 부재)")
-    reporter_question: str = Field(description="기자가 기사화 전 전화로 바로 물어볼 구체적 추가 취재 질문 1문장")
-    why_needed: str = Field(description="데스크 채택·기사 완성도·팩트 검증을 위해 기자가 이 내용을 확인해야 하는 이유 1문장")
+    gap_topic: str = Field(default="", description="출입기자·데스크가 초안에서 취재 공백으로 짚을 핵심 항목 (예: MOU 본계약 전환 시점·매출 기여 시기 부재)")
+    reporter_question: str = Field(default="", description="기자가 기사화 전 전화로 바로 물어볼 구체적 추가 취재 질문 1문장")
+    why_needed: str = Field(default="", description="데스크 채택·기사 완성도·팩트 검증을 위해 기자가 이 내용을 확인해야 하는 이유 1문장")
     prep_guidance: str = Field(
+        default="",
         description=(
             "홍보팀 사전 대응 가이드 — 배포 전 본문에 미리 한 줄 보태면 좋은 팩트인지, "
             "문의 시 백그라운드 구두 대응(또는 내부 확인 필요)으로 선을 그을지 구체적으로 기재"
-        )
+        ),
     )
 
 
@@ -171,28 +172,42 @@ class PressReleaseSchema(BaseModel):
     )
 
 
+_VALID_PUSHBACK_TYPES = (
+    "긍정 성과 확산형 (포지티브 기획기사·보도자료)",
+    "팩트 중심 오해 해소형 (설명·반론 자료)",
+    "기자 백그라운드 브리핑 노트형",
+)
+
+
 class PushbackProposalItemSchema(BaseModel):
     item_title: str = Field(
-        description="포털 SEO 키워드 전진 배치(첫 15자 이내 기업명+중립·긍정 키워드)를 반영한 밀어내기 추천 기사 제목 (26~38자)"
+        default="",
+        description="포털 SEO 키워드 전진 배치(첫 15자 이내 기업명+중립·긍정 키워드)를 반영한 밀어내기 추천 기사 제목 (26~38자)",
     )
     recommended_type: Literal[
         "긍정 성과 확산형 (포지티브 기획기사·보도자료)",
         "팩트 중심 오해 해소형 (설명·반론 자료)",
         "기자 백그라운드 브리핑 노트형",
-    ] = Field(description="이 아이템에 가장 적합한 밀어내기 자료 성격")
+    ] = Field(
+        default="긍정 성과 확산형 (포지티브 기획기사·보도자료)",
+        description="이 아이템에 가장 적합한 밀어내기 자료 성격",
+    )
     pushback_rationale: str = Field(
-        description="이 아이템이 부정 기사보다 상단에 노출되거나 프레임을 전환하는 데 효과적인 이유 (1~2문장)"
+        default="",
+        description="이 아이템이 부정 기사보다 상단에 노출되거나 프레임을 전환하는 데 효과적인 이유 (1~2문장)",
     )
     db_evidence_facts: list[str] = Field(
-        description="당사 DB(최신 공시·수주·재무·주석·업로드 자료)에서 실제 확인된 핵심 근거 팩트 2~3개 (DB 외 수치 창작 금지)"
+        default_factory=list,
+        description="당사 DB(최신 공시·수주·재무·주석·업로드 자료)에서 실제 확인된 핵심 근거 팩트 2~3개 (DB 외 수치 창작 금지)",
     )
     draft_preview: str = Field(
+        default="",
         description=(
             "홍보팀이 선택 전 바로 검토할 수 있는 간략 기사 초안 (260~420자, 문단 간 빈 줄(\\n\\n) 구분). "
             "반드시 [1문단] 전체 내용의 핵심 요약 또는 전체 내용이 갖는 의미를 한 문장으로 담은 단독 리드문(리드문에만 '코오롱글로벌(대표이사 사장 정항기)' 표기, 타기업 언급 시 앞에 업종·역할 설명 병기)으로 시작하고, "
             "[2문단]은 '(대표이사 사장 정항기)' 없이 '코오롱글로벌은 OO일(날짜 미정 시 [일자]) ~했다/~밝혔다' 구조로 시작하되 "
             "리드문과 단어·표현이 중복되지 않게 작성 (베테랑 기자 기준·쉬운 단문·비유/사족 금지)."
-        )
+        ),
     )
 
 
@@ -405,6 +420,52 @@ class ImageArticleExtractSchema(BaseModel):
     title: str = Field(description="이미지 속 기사 제목 (없으면 빈 문자열)")
     media: str = Field(description="이미지 속 매체명·언론사명 (로고·바이라인·워터마크 포함, 없으면 빈 문자열)")
     body: str = Field(description="이미지 속 기사 본문 전체 텍스트 (원문 충실 판독, 문단 구분 유지)")
+
+
+def _schema_with_required(schema_cls: type[BaseModel], required: list[str] | None = None) -> dict[str, Any]:
+    """Pydantic JSON 스키마에 최상위 및 $defs required 목록을 명시해 AI 빈 객체({}) 응답을 차단합니다."""
+    schema = schema_cls.model_json_schema()
+    props = schema.get("properties") or {}
+    schema["required"] = list(required) if required is not None else list(props.keys())
+    defs = schema.get("$defs")
+    if isinstance(defs, dict):
+        for defn in defs.values():
+            if isinstance(defn, dict) and isinstance(defn.get("properties"), dict) and not defn.get("required"):
+                defn["required"] = list(defn["properties"].keys())
+    return schema
+
+
+def _unwrap_nested_json(raw: dict[str, Any], expected_keys: tuple[str, ...]) -> dict[str, Any]:
+    """AI가 최상위를 단일 래퍼 키(예: {'press_release': {...}})로 감싼 경우 내부 객체를 풀어냅니다."""
+    if not isinstance(raw, dict):
+        return {}
+    if any(k in raw for k in expected_keys):
+        return raw
+    if len(raw) == 1:
+        sole = next(iter(raw.values()))
+        if isinstance(sole, dict) and any(k in sole for k in expected_keys):
+            return sole
+    return raw
+
+
+def _coerce_str_list(val: Any) -> list[str]:
+    if val is None:
+        return []
+    if isinstance(val, str):
+        return [val.strip()] if val.strip() else []
+    if isinstance(val, list):
+        return [str(x).strip() for x in val if x is not None and str(x).strip()]
+    return []
+
+
+def _clean_dict_items(val: Any) -> list[dict[str, Any]]:
+    if not isinstance(val, list):
+        return []
+    cleaned: list[dict[str, Any]] = []
+    for item in val:
+        if isinstance(item, dict):
+            cleaned.append({k: ("" if v is None else v) for k, v in item.items()})
+    return cleaned
 
 
 class PREngine:
@@ -916,6 +977,7 @@ class PREngine:
 {VETERAN_JOURNALIST_STYLE_RULE}
 [직접 입력 초안 텍스트]와 [첨부파일 원문]이 함께 제공되면 두 자료의 핵심 팩트·수치·방향을 빠짐없이 모두 종합 반영하세요.
 직접 입력 초안 문장 없이 PDF 표·이미지 캡처·엑셀 표·사업지 목록·통계 데이터만 첨부된 경우에도 작성 불가로 거절하지 말고, 표의 수치(총 건수·합계·지역별/유형별 비중·최대 규모 사업지·집중 권역 클러스터 등)를 정확히 분석·인용하고 당사 DB 컨텍스트(브랜드·선별 수주·수익성·공시 팩트)를 결합해 완성형 기획기사/보도자료를 직접 기획·작성하세요. 표와 DB에 없는 배경 수치나 일정만 `[내부 확인 필요]`로 표기하세요.
+첨부 표·PDF·이미지에 기업명이 생략되어 있거나 표 하단 합계와 표시된 일부 행의 합이 다른 경우(발췌표·누적 합계 등)에도 고민하거나 빈 응답을 내지 말고, 당사({company_name}) 내부 현황 자료로 간주해 표에 적힌 수치·사업지명·하단 합계 그대로를 인용해 기사를 완성하세요(합계 차이·집계 기준 확인 필요 사항만 verification_and_additions에 [내부 확인 필요]로 1줄 기록).
 본문(`body`) 도입부 필수 규칙: (1) 1문단(리드문)은 반드시 전체 내용의 핵심 요약 또는 전체 내용이 갖는 전략적·산업적 의미를 한 문장(100자 이내)으로 담은 단독 리드문으로 시작하고, 리드문에만 "{company_name}(대표이사 사장 정항기)"으로 표기하며(2문단 이후 본문에는 '(대표이사 사장 정항기)'·'㈜' 표기 금지, '{company_name}'로만 통일), 리드문에 타기업을 언급할 때는 '모듈러 전문업체 금강공업'처럼 기업명 앞에 간결한 업종·역할 설명을 붙이세요. (2) 바로 다음 2문단(본문 1)은 반드시 "{company_name}은 OO일(초안에 날짜 없으면 [일자]) ~했다/~밝혔다" 구조로 시작하되, 1문단 리드문에 사용한 핵심 단어·구절·표현을 2문단 첫 문장에서 그대로 반복(동어반복)하지 말고 리드문은 전체 요약 또는 핵심 의미, 2문단은 일자·대상·구체적 사실 중심으로 어휘를 명확히 차별화하세요.
 본문(`body`)은 반드시 문단별({structure_hint})로 빈 줄(\n\n)을 넣어 한 덩어리로 붙지 않게 명확히 구분하세요.
 작성 후에는 초안·첨부파일·DB를 대조해 실제로 빠진 필수 팩트(`[누락 팩트]`), 유관부서·발주처와 배포 전 확인해야 할 사항(`[내부·외부 확인]`), 기사 채택률·포털·GEO 노출을 높이기 위해 보강하면 좋은 요소(`[완성도·노출 보강]`)를 `verification_and_additions`에 3~6개 구체적으로 도출하세요.
@@ -947,22 +1009,20 @@ class PREngine:
             model=pro_model,
             system_instruction=system_instruction,
             user_prompt=user_prompt,
-            json_schema=PressReleaseSchema.model_json_schema(),
+            json_schema=_schema_with_required(PressReleaseSchema),
         )
-        raw_json = dict(resp.parsed_json or {})
-        for _lf in (
-            "headlines",
-            "subheadlines",
-            "verification_and_additions",
-            "reporter_reporting_gaps",
-            "risk_checklist",
-            "citations",
-        ):
-            if raw_json.get(_lf) is None:
-                raw_json[_lf] = []
+        raw_json = _unwrap_nested_json(dict(resp.parsed_json or {}), ("body", "headlines"))
+        for _lf in ("headlines", "subheadlines", "verification_and_additions", "risk_checklist"):
+            raw_json[_lf] = _coerce_str_list(raw_json.get(_lf))
+        raw_json["reporter_reporting_gaps"] = _clean_dict_items(raw_json.get("reporter_reporting_gaps"))
+        raw_json["citations"] = _clean_dict_items(raw_json.get("citations"))
         if raw_json.get("body") is None:
             raw_json["body"] = ""
         parsed = PressReleaseSchema.model_validate(raw_json)
+        if not parsed.body.strip() and not parsed.headlines:
+            raise RuntimeError(
+                "AI가 기사 본문을 생성하지 못했습니다. 잠시 후 다시 시도하거나 작성 가이드를 간단히 입력해 주세요."
+            )
         cost = self.cost_tracker.record_usage(
             provider=resp.provider,
             model_tier="pro",
@@ -1016,7 +1076,7 @@ class PREngine:
 4. {LATEST_CORRECTION_RULE}
 5. 3~4건의 아이템은 서로 겹치지 않는 다양한 각도(예: ① 수주·신사업 성과 전환형, ② 재무·포트폴리오 건전성 전환형, ③ 공시·주석 기반 팩트 오해 해소형, ④ 기술·ESG·수상 긍정 확산형)로 구성하세요.
 6. 각 아이템의 `draft_preview`는 반드시 (1) 전체 내용의 핵심 요약 또는 전체 내용이 갖는 의미를 한 문장으로 담은 단독 리드문(1문단, 리드문에만 "{company_name}(대표이사 사장 정항기)" 표기, 타기업 언급 시 앞에 업종·역할 설명 병기)으로 시작하고, (2) 2문단은 '(대표이사 사장 정항기)' 없이 "{company_name}은 OO일(날짜 미정 시 [일자]) ~했다/~밝혔다" 구조로 시작하되 리드문과 단어·표현이 중복되지 않게 작성해 빈 줄(\\n\\n)로 구분하세요.
-7. 업로드된 자료가 부정 기사가 아니라 PDF 표·이미지 캡처·엑셀 사업지 목록·통계 자료만 있는 경우에도 작성 불가로 거절하지 말고, 표·이미지의 핵심 수치와 당사 DB 팩트를 결합해 포털 상위 노출에 효과적인 긍정 홍보·밀어내기 아이템 3~4건과 초안을 적극 제안하세요.
+7. 업로드된 자료가 부정 기사가 아니라 PDF 표·이미지 캡처·엑셀 사업지 목록·통계 자료만 있는 경우에도 작성 불가로 거절하지 말고, 표·이미지의 핵심 수치와 당사 DB 팩트를 결합해 포털 상위 노출에 효과적인 긍정 홍보·밀어내기 아이템 3~4건과 초안을 적극 제안하세요. 첨부 표·PDF·이미지에 기업명이 생략되어 있거나 표 하단 합계와 표시 행의 합이 다른 경우에도 당사({company_name}) 내부 현황 자료로 간주해 표기된 수치 그대로를 인용해 아이템을 도출하세요.
 
 [회사 홍보 가이드라인]
 - 금지 표현:
@@ -1045,12 +1105,22 @@ class PREngine:
             model=flash_model,
             system_instruction=system_instruction,
             user_prompt=user_prompt,
-            json_schema=PushbackProposalResultSchema.model_json_schema(),
+            json_schema=_schema_with_required(PushbackProposalResultSchema),
         )
-        raw_prop = dict(resp.parsed_json or {})
-        for _pf_list in ("neutral_target_keywords", "proposals"):
-            if raw_prop.get(_pf_list) is None:
-                raw_prop[_pf_list] = []
+        raw_prop = _unwrap_nested_json(dict(resp.parsed_json or {}), ("proposals", "article_risk_assessment"))
+        raw_prop["neutral_target_keywords"] = _coerce_str_list(raw_prop.get("neutral_target_keywords"))
+        cleaned_props = _clean_dict_items(raw_prop.get("proposals"))
+        for _p_it in cleaned_props:
+            _p_it["db_evidence_facts"] = _coerce_str_list(_p_it.get("db_evidence_facts"))
+            _rt = str(_p_it.get("recommended_type") or "").strip()
+            if _rt not in _VALID_PUSHBACK_TYPES:
+                if "해소" in _rt or "반론" in _rt or "팩트" in _rt:
+                    _p_it["recommended_type"] = _VALID_PUSHBACK_TYPES[1]
+                elif "브리핑" in _rt or "백그라운드" in _rt:
+                    _p_it["recommended_type"] = _VALID_PUSHBACK_TYPES[2]
+                else:
+                    _p_it["recommended_type"] = _VALID_PUSHBACK_TYPES[0]
+        raw_prop["proposals"] = cleaned_props
         if raw_prop.get("article_risk_assessment") is None:
             raw_prop["article_risk_assessment"] = ""
         parsed = PushbackProposalResultSchema.model_validate(raw_prop)
@@ -1105,6 +1175,7 @@ class PREngine:
 {VETERAN_JOURNALIST_STYLE_RULE}
 [직접 입력 이슈·초안]과 [첨부파일 원문]이 함께 제공되면 두 자료의 핵심 팩트·이슈·강조 내용을 빠짐없이 모두 종합 반영하세요.
 별도 서술형 초안이나 부정 기사 없이 PDF 표·이미지 캡처·엑셀 사업지 목록·통계 데이터만 첨부된 경우에도 작성 불가로 거절하지 말고, 표·이미지의 수치(총 건수·합계·비중·대표 사업지 등)와 당사 DB 강점을 결합해 완성형 밀어내기 기사 자료를 직접 작성하세요(표와 DB에 없는 배경 수치나 일정만 `[내부 확인 필요]` 표기).
+첨부 표·PDF·이미지에 기업명이 생략되어 있거나 표 하단 합계와 표시 행의 합이 다른 경우에도 고민하거나 빈 응답을 내지 말고, 당사({company_name}) 내부 현황 자료로 간주해 표기된 수치·사업지명·하단 합계 그대로를 인용해 완성하세요.
 본문(`body`) 도입부 필수 규칙: (1) 1문단(리드문)은 반드시 전체 내용의 핵심 요약 또는 전체 내용이 갖는 전략적·산업적 의미를 한 문장(100자 이내)으로 담은 단독 리드문으로 시작하고, 리드문에만 "{company_name}(대표이사 사장 정항기)"으로 표기하며(2문단 이후 본문에는 '(대표이사 사장 정항기)'·'㈜' 표기 금지, '{company_name}'로만 통일), 리드문에 타기업을 언급할 때는 '모듈러 전문업체 금강공업'처럼 기업명 앞에 간결한 업종·역할 설명을 붙이세요. (2) 바로 다음 2문단(본문 1)은 반드시 "{company_name}은 OO일(초안에 날짜 없으면 [일자]) ~했다/~밝혔다" 구조로 시작하되, 1문단 리드문에 사용한 핵심 단어·구절·표현을 2문단 첫 문장에서 그대로 반복(동어반복)하지 말고 리드문은 전체 요약 또는 핵심 의미, 2문단은 일자·대상·구체적 사실 중심으로 어휘를 명확히 차별화하세요.
 본문(`body`)은 반드시 문단별(전체 요약 1줄 리드문 / 리드문과 중복 없는 "{company_name}은 OO일 ~했다/밝혔다" 본문 1 / **굵은 소제목** / 본문 2 / 본문 3 / 임원·관계자 코멘트 / 향후 계획)로 빈 줄(\n\n)을 넣어 한 덩어리로 붙지 않게 명확히 구분하세요.
 작성 후에는 초안·첨부파일·DB를 대조해 실제로 빠진 필수 팩트(`[누락 팩트]`), 법무·IR·사업부 등 내부 확인이 필요한 사항(`[내부·외부 확인]`), 포털 상위 노출·기사화 확률을 높이기 위해 보강하면 좋은 시각자료·근거(`[완성도·노출 보강]`)를 `verification_and_additions`에 3~6개 구체적으로 도출하세요.
@@ -1150,24 +1221,25 @@ class PREngine:
             model=pro_model,
             system_instruction=system_instruction,
             user_prompt=user_prompt,
-            json_schema=PushbackMaterialSchema.model_json_schema(),
+            json_schema=_schema_with_required(PushbackMaterialSchema),
         )
-        raw_pb = dict(resp.parsed_json or {})
+        raw_pb = _unwrap_nested_json(dict(resp.parsed_json or {}), ("body", "headlines", "strategy_summary"))
         for _pb_list in (
             "target_keywords",
             "headlines",
             "verification_and_additions",
-            "reporter_reporting_gaps",
             "key_facts",
-            "defense_qa",
             "risk_warnings",
         ):
-            if raw_pb.get(_pb_list) is None:
-                raw_pb[_pb_list] = []
+            raw_pb[_pb_list] = _coerce_str_list(raw_pb.get(_pb_list))
+        raw_pb["reporter_reporting_gaps"] = _clean_dict_items(raw_pb.get("reporter_reporting_gaps"))
+        raw_pb["defense_qa"] = _clean_dict_items(raw_pb.get("defense_qa"))
         for _pb_str in ("strategy_summary", "body"):
             if raw_pb.get(_pb_str) is None:
                 raw_pb[_pb_str] = ""
         parsed = PushbackMaterialSchema.model_validate(raw_pb)
+        if not parsed.body.strip() and not parsed.headlines:
+            raise RuntimeError("AI가 밀어내기 본문을 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.")
         cost = self.cost_tracker.record_usage(
             provider=resp.provider,
             model_tier="pro",
@@ -1631,13 +1703,21 @@ class PREngine:
         if not hasattr(provider, "generate_text_with_file"):
             raise RuntimeError("현재 AI 제공자는 PDF 이미지 판독을 지원하지 않습니다.")
 
-        reader = PdfReader(io.BytesIO(pdf_bytes))
-        if getattr(reader, "is_encrypted", False):
-            try:
-                reader.decrypt("")
-            except Exception:
-                pass
-        total_pages = min(len(reader.pages), max_pages)
+        reader = None
+        try:
+            reader = PdfReader(io.BytesIO(pdf_bytes))
+            if getattr(reader, "is_encrypted", False):
+                try:
+                    reader.decrypt("")
+                except Exception:
+                    pass
+            total_pages = min(len(reader.pages), max_pages)
+        except Exception:
+            if len(pdf_bytes) <= 20 * 1024 * 1024:
+                reader = None
+                total_pages = 1
+            else:
+                raise
         system_instruction = (
             f"{PROMPT_INJECTION_DEFENSE_RULES}\n\n"
             "당신은 기업 IR·보고 자료 PDF를 정확하게 전사하는 문서 판독기입니다. 출력에 이모지를 쓰지 마세요."
@@ -1652,6 +1732,8 @@ class PREngine:
             chunk_label = f"{start + 1}~{end}쪽"
             whole_fallback = False
             try:
+                if reader is None:
+                    raise RuntimeError("pypdf_unreadable")
                 writer = PdfWriter()
                 for pi in range(start, end):
                     writer.add_page(reader.pages[pi])
@@ -1661,7 +1743,7 @@ class PREngine:
             except Exception:
                 if len(pdf_bytes) <= 20 * 1024 * 1024:
                     chunk_bytes = pdf_bytes
-                    chunk_label = f"전체(1~{total_pages}쪽)"
+                    chunk_label = "전체 문서" if reader is None else f"전체(1~{total_pages}쪽)"
                     whole_fallback = True
                 else:
                     raise

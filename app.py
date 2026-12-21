@@ -741,7 +741,7 @@ def _extract_upload_text(
     if is_pdf:
         try:
             base = extract_text_from_bytes(filename, raw)
-        except ValueError as exc:
+        except Exception as exc:
             base = ""
             pdf_base_err = str(exc)
     else:
@@ -765,7 +765,10 @@ def _extract_upload_text(
         n_pages <= 15
         and (len(_page_blocks) < n_pages or any(len(b) < 150 for b in _page_blocks))
     )
-    need_vision = (not base.strip()) or (str(doc_type) == "IR 자료") or density < 350 or _has_sparse_page
+    _is_garbled_pdf = ("\ufffd" in base) or (
+        sum(1 for ch in base if 0xE000 <= ord(ch) <= 0xF8FF) > max(5, len(base) * 0.05)
+    )
+    need_vision = (not base.strip()) or (str(doc_type) == "IR 자료") or density < 350 or _has_sparse_page or _is_garbled_pdf
     if not need_vision:
         return base
     cache: dict[Any, Any] = st.session_state.setdefault("_pdf_vision_cache", {})

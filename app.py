@@ -2067,7 +2067,7 @@ def _render_media_reporter_cell_html(outlet: str, reporter: str) -> str:
         r_clean = ""
     if o_clean and r_clean:
         return (
-            "<div style='text-align:center;line-height:1.26;word-break:keep-all;'>"
+            "<div style='text-align:center;line-height:1.89;word-break:keep-all;'>"
             f"<div style='font-size:0.84rem;color:#334155;'>{_html_mod.escape(o_clean)}</div>"
             f"<div style='font-size:0.84rem;color:#334155;'>{_html_mod.escape(r_clean)}</div>"
             "</div>"

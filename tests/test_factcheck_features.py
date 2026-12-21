@@ -204,6 +204,32 @@ def main() -> None:
         assert pr_out["headlines"] == ["[포털 SEO용] 테스트 제목"]
         assert pr_out["subheadlines"] == [] and pr_out["risk_checklist"] == [] and pr_out["citations"] == []
 
+        # 4-2) 엑셀 수식(SUM/COUNTA/COUNTIF/SUMIF/비율) 및 다중 요약 시트 추출
+        import openpyxl
+
+        wb = openpyxl.Workbook()
+        ws1 = wb.active
+        ws1.title = "사업지 목록"
+        ws1.append(["지역", "사업방식", "사업지명", "세대수"])
+        ws1.append(["창원", "리모델링", "성원토월그랜드타운", 7136])
+        ws1.append(["서울", "가로주택", "번동1구역", 146])
+        ws1.append(["합계", "", '=COUNTA(C2:C3)&"개 사업지"', "=SUM(D2:D3)"])
+        ws1["D4"].number_format = "#,##0"
+        ws2 = wb.create_sheet("요약 통계")
+        ws2["A1"] = "정비사업 지역별·사업방식별 요약"
+        ws2["A3"] = "1. 지역별 현황"
+        ws2.append(["지역", "사업지 수", "세대수 합계", "세대수 비중"])
+        ws2.append(["창원", "=COUNTIF('사업지 목록'!$A$2:$A$3, A5)", "=SUMIF('사업지 목록'!$A$2:$A$3, A5, '사업지 목록'!$D$2:$D$3)", "=C5/$C$7"])
+        ws2.append(["서울", "=COUNTIF('사업지 목록'!$A$2:$A$3, A6)", "=SUMIF('사업지 목록'!$A$2:$A$3, A6, '사업지 목록'!$D$2:$D$3)", "=C6/$C$7"])
+        ws2.append(["합계", "=SUM(B5:B6)", "=SUM(C5:C6)", "=SUM(D5:D6)"])
+        for rr in (5, 6, 7):
+            ws2[f"D{rr}"].number_format = "0.0%"
+        xlsx_buf = io.BytesIO()
+        wb.save(xlsx_buf)
+        xlsx_txt = extract_text_from_bytes("정비사업.xlsx", xlsx_buf.getvalue())
+        assert "2개 사업지" in xlsx_txt and "7,282" in xlsx_txt
+        assert "98.0%" in xlsx_txt and "100.0%" in xlsx_txt and "Unnamed:" not in xlsx_txt
+
     # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성
     broken_body = (
         "2026년 12월 15일\n"

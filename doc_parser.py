@@ -456,7 +456,13 @@ def extract_text_from_bytes(filename: str, raw_bytes: bytes) -> str:
             raise ValueError("CSV 파일을 읽을 수 없습니다. 인코딩(UTF-8/CP949)을 확인하세요.")
         return _clean_text(_dataframe_to_text(df))
 
-    if ext in (".xlsx", ".xls"):
+    if ext in (".xlsx", ".xlsm"):
+        try:
+            return _clean_text(_extract_xlsx_text(raw_bytes))
+        except Exception:
+            pass
+
+    if ext in (".xlsx", ".xlsm", ".xls"):
         sheets = pd.read_excel(io.BytesIO(raw_bytes), sheet_name=None)
         parts: list[str] = []
         for sheet_name, df in sheets.items():
@@ -467,6 +473,292 @@ def extract_text_from_bytes(filename: str, raw_bytes: bytes) -> str:
         return _clean_text("\n\n".join(parts))
 
     raise ValueError(f"지원하지 않는 파일 형식입니다: {ext} (지원: PDF, DOCX, PPTX, HWP, HWPX, TXT, MD, CSV, XLSX, 이미지)")
+
+
+def _safe_eval_arith(expr: str) -> float | None:
+    """ast 기반으로 사칙연산(+,-,*,/) 수식만 안전하게 계산합니다."""
+    import ast
+    import operator
+
+    ops = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.UAdd: operator.pos,
+        ast.USub: operator.neg,
+    }
+
+    def _eval_node(node: ast.AST) -> float:
+        if isinstance(node, ast.Expression):
+            return _eval_node(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return float(node.value)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in ops:
+            return float(ops[type(node.op)](_eval_node(node.operand)))
+        if isinstance(node, ast.BinOp) and type(node.op) in ops:
+            right = _eval_node(node.right)
+            if isinstance(node.op, ast.Div) and right == 0:
+                return 0.0
+            return float(ops[type(node.op)](_eval_node(node.left), right))
+        raise ValueError("unsupported")
+
+    try:
+        tree = ast.parse(expr.strip(), mode="eval")
+        return _eval_node(tree)
+    except Exception:
+        return None
+
+
+def _extract_xlsx_text(raw_bytes: bytes, max_rows_per_sheet: int = 2000) -> str:
+    """openpyxl로 캐시 값과 수식(SUM/COUNTA/COUNTIF/SUMIF/비율/문자열결합)을 평가해 시트 표 원문을 추출합니다."""
+    import openpyxl
+    from openpyxl.utils import column_index_from_string
+
+    wb_val = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+    wb_fml = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=False)
+    cache: dict[tuple[str, int, int], Any] = {}
+
+    _CELL_REF_RE = re.compile(
+        r"(?:(?:'([^']+)'|([A-Za-z0-9_가-힣]+))!)?\$?([A-Z]{1,3})\$?(\d+)"
+    )
+    _RANGE_REF_RE = re.compile(
+        r"(?:(?:'([^']+)'|([A-Za-z0-9_가-힣]+))!)?\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)"
+    )
+
+    def _split_top_args(arg_str: str) -> list[str]:
+        args: list[str] = []
+        buf: list[str] = []
+        depth = 0
+        in_dq = False
+        in_sq = False
+        for ch in arg_str:
+            if ch == '"' and not in_sq:
+                in_dq = not in_dq
+                buf.append(ch)
+            elif ch == "'" and not in_dq:
+                in_sq = not in_sq
+                buf.append(ch)
+            elif not in_dq and not in_sq:
+                if ch == "(":
+                    depth += 1
+                    buf.append(ch)
+                elif ch == ")":
+                    depth = max(0, depth - 1)
+                    buf.append(ch)
+                elif ch == "," and depth == 0:
+                    args.append("".join(buf).strip())
+                    buf = []
+                else:
+                    buf.append(ch)
+            else:
+                buf.append(ch)
+        if buf or args:
+            args.append("".join(buf).strip())
+        return args
+
+    def _split_top_concat(expr: str) -> list[str]:
+        parts_c: list[str] = []
+        buf: list[str] = []
+        depth = 0
+        in_dq = False
+        in_sq = False
+        for ch in expr:
+            if ch == '"' and not in_sq:
+                in_dq = not in_dq
+                buf.append(ch)
+            elif ch == "'" and not in_dq:
+                in_sq = not in_sq
+                buf.append(ch)
+            elif not in_dq and not in_sq:
+                if ch == "(":
+                    depth += 1
+                    buf.append(ch)
+                elif ch == ")":
+                    depth = max(0, depth - 1)
+                    buf.append(ch)
+                elif ch == "&" and depth == 0:
+                    parts_c.append("".join(buf).strip())
+                    buf = []
+                else:
+                    buf.append(ch)
+            else:
+                buf.append(ch)
+        if buf:
+            parts_c.append("".join(buf).strip())
+        return parts_c
+
+    def _iter_range_coords(ref_str: str, default_sheet: str) -> list[tuple[str, int, int]]:
+        m = _RANGE_REF_RE.fullmatch(ref_str.strip())
+        if not m:
+            m1 = _CELL_REF_RE.fullmatch(ref_str.strip())
+            if not m1:
+                return []
+            sh = m1.group(1) or m1.group(2) or default_sheet
+            c = column_index_from_string(m1.group(3))
+            r = int(m1.group(4))
+            return [(sh, r, c)]
+        sh = m.group(1) or m.group(2) or default_sheet
+        c1 = column_index_from_string(m.group(3))
+        r1 = int(m.group(4))
+        c2 = column_index_from_string(m.group(5))
+        r2 = int(m.group(6))
+        coords: list[tuple[str, int, int]] = []
+        for rr in range(min(r1, r2), max(r1, r2) + 1):
+            for cc in range(min(c1, c2), max(c1, c2) + 1):
+                coords.append((sh, rr, cc))
+        return coords
+
+    def _to_num(v: Any) -> float | None:
+        if isinstance(v, bool) or v is None:
+            return None
+        if isinstance(v, (int, float)):
+            return float(v)
+        try:
+            return float(str(v).replace(",", "").strip())
+        except Exception:
+            return None
+
+    def _matches_criteria(cell_val: Any, crit: Any) -> bool:
+        if cell_val is None:
+            cell_s = ""
+        else:
+            cell_s = str(cell_val).strip()
+        if crit is None:
+            return cell_s == ""
+        crit_s = str(crit).strip()
+        if cell_s == crit_s:
+            return True
+        cn = _to_num(cell_val)
+        kn = _to_num(crit)
+        return cn is not None and kn is not None and cn == kn
+
+    def _eval_expr(expr: str, sheet_name: str, depth: int) -> Any:
+        s = expr.strip()
+        if not s:
+            return ""
+        if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+            return s[1:-1]
+        concat_parts = _split_top_concat(s)
+        if len(concat_parts) > 1:
+            out_s: list[str] = []
+            for cp in concat_parts:
+                v = _eval_expr(cp, sheet_name, depth + 1)
+                if isinstance(v, float) and v.is_integer():
+                    out_s.append(str(int(v)))
+                elif v is not None:
+                    out_s.append(str(v))
+            return "".join(out_s)
+
+        m_fn = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)\((.*)\)", s, flags=re.S)
+        if m_fn:
+            fname = m_fn.group(1).upper()
+            args = _split_top_args(m_fn.group(2))
+            if fname in ("SUM", "AVERAGE", "COUNTA", "COUNT"):
+                vals: list[Any] = []
+                for a in args:
+                    coords = _iter_range_coords(a, sheet_name)
+                    if coords:
+                        vals.extend(_get_cell_val(sh, rr, cc, depth + 1) for sh, rr, cc in coords)
+                    else:
+                        vals.append(_eval_expr(a, sheet_name, depth + 1))
+                if fname == "SUM":
+                    return sum(n for v in vals if (n := _to_num(v)) is not None)
+                if fname == "AVERAGE":
+                    nums = [n for v in vals if (n := _to_num(v)) is not None]
+                    return (sum(nums) / len(nums)) if nums else 0.0
+                if fname == "COUNTA":
+                    return sum(1 for v in vals if v is not None and str(v).strip() != "")
+                return sum(1 for v in vals if _to_num(v) is not None)
+            if fname == "COUNTIF" and len(args) >= 2:
+                coords = _iter_range_coords(args[0], sheet_name)
+                crit_v = _eval_expr(args[1], sheet_name, depth + 1)
+                return sum(
+                    1 for sh, rr, cc in coords if _matches_criteria(_get_cell_val(sh, rr, cc, depth + 1), crit_v)
+                )
+            if fname == "SUMIF" and len(args) >= 2:
+                c_coords = _iter_range_coords(args[0], sheet_name)
+                crit_v = _eval_expr(args[1], sheet_name, depth + 1)
+                s_coords = _iter_range_coords(args[2], sheet_name) if len(args) >= 3 else c_coords
+                total = 0.0
+                for idx_c, (sh, rr, cc) in enumerate(c_coords):
+                    if _matches_criteria(_get_cell_val(sh, rr, cc, depth + 1), crit_v) and idx_c < len(s_coords):
+                        ssh, srr, scc = s_coords[idx_c]
+                        nv = _to_num(_get_cell_val(ssh, srr, scc, depth + 1))
+                        if nv is not None:
+                            total += nv
+                return total
+
+        m_cell = _CELL_REF_RE.fullmatch(s)
+        if m_cell:
+            sh = m_cell.group(1) or m_cell.group(2) or sheet_name
+            return _get_cell_val(sh, int(m_cell.group(4)), column_index_from_string(m_cell.group(3)), depth + 1)
+
+        def _subst_cell(m: re.Match[str]) -> str:
+            sh = m.group(1) or m.group(2) or sheet_name
+            v = _get_cell_val(sh, int(m.group(4)), column_index_from_string(m.group(3)), depth + 1)
+            nv = _to_num(v)
+            return str(nv if nv is not None else 0.0)
+
+        # 함수가 아닌 산술식 내 셀 참조 치환 후 ast 산술 평가
+        if any(op in s for op in ("+", "-", "*", "/")):
+            arith_s = _CELL_REF_RE.sub(_subst_cell, s)
+            res = _safe_eval_arith(arith_s)
+            if res is not None:
+                return res
+        nv_lit = _to_num(s)
+        return nv_lit if nv_lit is not None else s
+
+    def _get_cell_val(sheet_name: str, row: int, col: int, depth: int = 0) -> Any:
+        key = (sheet_name, row, col)
+        if key in cache:
+            return cache[key]
+        if depth > 12 or sheet_name not in wb_val.sheetnames:
+            return None
+        v = wb_val[sheet_name].cell(row=row, column=col).value
+        if v is None:
+            raw_f = wb_fml[sheet_name].cell(row=row, column=col).value
+            if isinstance(raw_f, str) and raw_f.startswith("="):
+                v = _eval_expr(raw_f[1:], sheet_name, depth + 1)
+        cache[key] = v
+        return v
+
+    def _fmt_cell(val: Any, num_fmt: str) -> str:
+        if val is None:
+            return ""
+        if isinstance(val, bool):
+            return "TRUE" if val else "FALSE"
+        if isinstance(val, (int, float)):
+            fval = float(val)
+            if "%" in (num_fmt or ""):
+                return f"{fval * 100:.1f}%"
+            if fval.is_integer():
+                return f"{int(round(fval)):,}"
+            return f"{fval:,.2f}".rstrip("0").rstrip(".")
+        return str(val).strip()
+
+    parts: list[str] = []
+    for sh_name in wb_val.sheetnames:
+        ws_v = wb_val[sh_name]
+        ws_f = wb_fml[sh_name]
+        max_r = min(ws_v.max_row or 0, max_rows_per_sheet)
+        max_c = min(ws_v.max_column or 0, 50)
+        rows_out: list[str] = []
+        for r_idx in range(1, max_r + 1):
+            row_cells: list[str] = []
+            for c_idx in range(1, max_c + 1):
+                val = _get_cell_val(sh_name, r_idx, c_idx)
+                nfmt = str(ws_f.cell(row=r_idx, column=c_idx).number_format or "")
+                row_cells.append(_fmt_cell(val, nfmt))
+            while row_cells and not row_cells[-1]:
+                row_cells.pop()
+            if any(row_cells):
+                rows_out.append(" | ".join(c if c else "-" for c in row_cells))
+        if rows_out:
+            parts.append(f"### 시트: {sh_name}\n" + "\n".join(rows_out))
+    if not parts:
+        raise ValueError("엑셀 파일에 비어 있지 않은 시트가 없습니다.")
+    return "\n\n".join(parts)
 
 
 def _dataframe_to_text(df: pd.DataFrame, max_rows: int = 2000) -> str:

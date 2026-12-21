@@ -433,6 +433,15 @@ if not st.session_state.get("_otr_startup_migrations_done"):
         if upgraded_g > 0 and st.session_state.get("_vault_pull_ok", True):
             vault_sync.auto_push_if_enabled("refine lead rule to summary or overall meaning across Tab 2 & 3 guides")
 
+    if db.get_setting("guides_feature_v14_migrated_20261221", "") != "1":
+        upgraded_fg = db.upgrade_system_default_guidelines(
+            crypto,
+            {"guide_feature_article": DEFAULT_GUIDE_FEATURE_ARTICLE},
+        )
+        db.set_setting("guides_feature_v14_migrated_20261221", "1")
+        if upgraded_fg > 0 and st.session_state.get("_vault_pull_ok", True):
+            vault_sync.auto_push_if_enabled("upgrade default feature article guide to major-media box/feature structure")
+
     if db.get_setting("fix_2020_ir_doctype_20261214", "") != "1":
         fixed_ir_ids = db.update_reference_doc_type_by_pattern(
             year_tokens=["2020", "20년"],

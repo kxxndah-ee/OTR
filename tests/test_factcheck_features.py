@@ -427,6 +427,47 @@ def main() -> None:
         assert "매출채권" in extract_factcheck_keywords("", ok_q, max_keywords=16)
         assert "매출채권" in extract_factcheck_keywords(ok_q, max_keywords=16)
 
+        # 4-7) 기획자료(5대 메이저 매체 박스·기획기사 구조, 발표체 금지) vs 보도자료(2단 도입 유지) 분리 검증
+        captured_articles: list[tuple[str, str, dict]] = []
+
+        class _CaptureArticleProvider(BaseAIProvider):
+            provider_name = "mock-capture-article"
+
+            def generate_text(self, *, model, system_instruction, user_prompt):  # type: ignore[override]
+                return AIResponse(text="ok", input_tokens=1, output_tokens=1, model_id=model, provider=self.provider_name)
+
+            def generate_json(self, *, model, system_instruction, user_prompt, json_schema):  # type: ignore[override]
+                captured_articles.append((system_instruction, user_prompt, json_schema))
+                resp = AIResponse(text="{}", input_tokens=30, output_tokens=30, model_id=model, provider=self.provider_name)
+                resp.parsed_json = {"headlines": ["[포털 SEO용] 테스트"], "body": "리드문입니다.\n\n본문입니다."}
+                return resp
+
+        art_engine = PREngine(db=db, secrets=_make_secrets(key), provider=_CaptureArticleProvider())
+        art_engine.generate_press_release(
+            category="자동 판별",
+            topic="도시정비 사업지 목록",
+            key_points="",
+            embargo_note="",
+            context_bundle=bundle,
+            guidelines={},
+            article_type="기획자료",
+        )
+        art_engine.generate_press_release(
+            category="자동 판별",
+            topic="수주 공시",
+            key_points="",
+            embargo_note="",
+            context_bundle=bundle,
+            guidelines={},
+            article_type="보도자료",
+        )
+        feat_sys, _, feat_sch = captured_articles[0]
+        pr_sys, _, pr_sch_out = captured_articles[1]
+        assert "조선일보" in feat_sys and "너트그래프" in feat_sys
+        assert "발표 구조를 절대 쓰지 마세요" in feat_sys or "발표체 절대 금지" in feat_sch["properties"]["body"]["description"]
+        assert "대표이사 사장 정항기" in pr_sch_out["properties"]["body"]["description"]
+        assert "코오롱글로벌(대표이사 사장 정항기)" in pr_sys
+
     # 5) 리포트 HTML + 본문 줄바꿈 재결합 + 양쪽정렬 + PDF 생성
     broken_body = (
         "2026년 12월 15일\n"

@@ -1245,7 +1245,7 @@ div[data-testid="stTextArea"] textarea {
 }
 
 [data-testid="stDialog"] [role="dialog"]:has(.otr-no-title-dialog) > div:last-child {
-    padding-top: 0.7rem !important;
+    padding-top: 0.85rem !important;
 }
 
 /* 날짜 선택 달력 헤더의 월·년 아래화살표 아이콘만 숨기고 월·년 클릭 드롭다운 기능은 유지 */
@@ -1271,6 +1271,11 @@ div[data-testid="stTextArea"] textarea {
     font-weight: 700 !important;
     line-height: 1.35 !important;
     color: #0F2942 !important;
+}
+
+[data-testid="stHorizontalBlock"] .otr-dlg-top-title {
+    padding-right: 0 !important;
+    white-space: nowrap !important;
 }
 
 @media (min-width: 1180px) {

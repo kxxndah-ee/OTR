@@ -962,7 +962,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     """외부 대응 리스트(코멘트) [수정] 버튼 클릭 시 제목·이슈를 분리해 수정 및 삭제를 제공합니다."""
     aid = int(item["id"])
     init_title, init_issue = _split_comment_title_and_issue(str(item.get("query") or ""))
-    ce_h1, ce_h2 = st.columns([3.6, 1.0], vertical_alignment="center")
+    ce_h1, ce_h2, ce_h3 = st.columns([2.8, 0.9, 0.9], vertical_alignment="center")
     with ce_h1:
         st.markdown(
             '<div class="otr-no-title-dialog"></div>'
@@ -970,6 +970,8 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             unsafe_allow_html=True,
         )
     with ce_h2:
+        ce_save_clicked = st.button("저장", type="primary", use_container_width=True, key=f"dlg_ce_save_{aid}")
+    with ce_h3:
         if st.button("삭제", use_container_width=True, key=f"dlg_ce_del_{aid}"):
             _delete_comment_everywhere(aid)
             db.log_audit(
@@ -980,6 +982,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             )
             sync_vault_after_mutation(f"delete comment #{aid}")
             st.rerun()
+    ce_err_slot = st.empty()
     e_title = st.text_input("제목", value=init_title, placeholder="제목", key=f"dlg_ce_title_{aid}", label_visibility="collapsed")
     em1, em2, em3 = st.columns(3)
     with em1:
@@ -1043,14 +1046,14 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     e_memo = st.text_input("내부 메모", value=_init_memo, key=f"dlg_ce_memo_{aid}") if _init_memo.strip() else ""
     e_pin = st.checkbox("상단 고정", value=bool(item.get("is_pinned")), key=f"dlg_ce_pin_{aid}")
 
-    if st.button("변경 저장", type="primary", use_container_width=True, key=f"dlg_ce_save_{aid}"):
+    if ce_save_clicked:
         combined_query = (
             f"[제목] {e_title.strip()}\n\n{e_issue.strip()}"
             if e_title.strip() and e_issue.strip()
             else (e_title.strip() or e_issue.strip())
         )
         if not combined_query or not e_basic.strip():
-            st.error("제목(또는 이슈)과 1. 기본형 코멘트는 필수입니다.")
+            ce_err_slot.error("제목(또는 이슈)과 1. 기본형 코멘트는 필수입니다.")
         else:
             _ce_old_time = str(item.get("created_at") or "")[11:19] or "00:00:00"
             _ce_new_created = f"{e_date.strftime('%Y-%m-%d')} {_ce_old_time}"
@@ -1141,7 +1144,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
     """팩트체크 외부 대응 리스트 [수정] 클릭 시 제목·요약·정정 문안 수정 및 삭제를 제공합니다."""
     fid = int(item["id"])
     raw_title = str(item.get("query") or "").replace("[팩트체크]", "").strip()
-    fce_h1, fce_h2 = st.columns([3.6, 1.0], vertical_alignment="center")
+    fce_h1, fce_h2, fce_h3 = st.columns([2.8, 0.9, 0.9], vertical_alignment="center")
     with fce_h1:
         st.markdown(
             '<div class="otr-no-title-dialog"></div>'
@@ -1149,6 +1152,8 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
             unsafe_allow_html=True,
         )
     with fce_h2:
+        fce_save_clicked = st.button("저장", type="primary", use_container_width=True, key=f"dlg_fce_save_{fid}")
+    with fce_h3:
         if st.button("삭제", use_container_width=True, key=f"dlg_fce_del_{fid}"):
             db.delete_qa_archive(fid)
             db.log_audit(
@@ -1159,6 +1164,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
             )
             sync_vault_after_mutation(f"delete factcheck #{fid}")
             st.rerun()
+    fce_err_slot = st.empty()
     fe_title = st.text_input("기사 제목", value=raw_title, key=f"dlg_fce_title_{fid}")
     _fce_init_outlet = str(item.get("media_outlet") or "").strip()
     if not _fce_init_outlet:
@@ -1215,9 +1221,9 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
     fe_corr = st.text_area("정정 및 사실 보완 요청 문안", value=str(item.get("basic_comment") or ""), height="content", key=f"dlg_fce_corr_{fid}")
     fe_cite = st.text_input("출처", value=str(item.get("citations") or ""), key=f"dlg_fce_cite_{fid}")
 
-    if st.button("변경 저장", type="primary", use_container_width=True, key=f"dlg_fce_save_{fid}"):
+    if fce_save_clicked:
         if not fe_title.strip():
-            st.error("기사 제목을 입력하세요.")
+            fce_err_slot.error("기사 제목을 입력하세요.")
         else:
             _fce_old_time = str(item.get("created_at") or "")[11:19] or "00:00:00"
             _fce_new_created = f"{fe_date.strftime('%Y-%m-%d')} {_fce_old_time}"
@@ -1342,7 +1348,7 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
         live_rd.get("title", ""), live_rd.get("filename", "")
     )
 
-    rde_h1, rde_h2 = st.columns([3.6, 1.0], vertical_alignment="center")
+    rde_h1, rde_h2, rde_h3 = st.columns([2.8, 0.9, 0.9], vertical_alignment="center")
     with rde_h1:
         st.markdown(
             '<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>'
@@ -1350,6 +1356,8 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
             unsafe_allow_html=True,
         )
     with rde_h2:
+        rde_save_clicked = st.button("저장", type="primary", key=f"dlg_save_ref_{rd_id}", use_container_width=True)
+    with rde_h3:
         if st.button("삭제", key=f"dlg_del_ref_{rd_id}", use_container_width=True):
             _rf_del_name = str(rd.get("filename") or "")
             _m_ca = _re_mod.match(r"^comment_archive_(\d+)\.txt$", _rf_del_name)
@@ -1364,6 +1372,7 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
             )
             sync_vault_after_mutation(f"delete ref_doc #{rd_id}")
             st.rerun()
+    rde_err_slot = st.empty()
 
     dc1, dc2 = st.columns([2.0, 1.0])
     with dc1:
@@ -1412,7 +1421,7 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
             if _rep_extracted:
                 d_replace_text = _rep_extracted
                 d_replace_name = d_replace_file.name
-                st.caption(f"교체 예정 파일: {d_replace_name} ({len(_rep_extracted):,}자 추출 완료 — 아래 '변경 저장'을 누르면 반영됩니다)")
+                st.caption(f"교체 예정 파일: {d_replace_name} ({len(_rep_extracted):,}자 추출 완료 — 상단 '저장'을 누르면 반영됩니다)")
             else:
                 st.warning("선택한 파일에서 추출할 텍스트가 없습니다.")
         except Exception as _rep_exc:
@@ -1420,58 +1429,56 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
     _body_default = d_replace_text if d_replace_text is not None else str(live_rd.get("content") or "")
     d_body = st.text_area("본문 내용", value=_body_default, placeholder="본문 내용", height="content", key=f"dlg_edit_body_{rd_id}", label_visibility="collapsed")
 
-    db1, db2 = st.columns([1.0, 1.0])
-    with db1:
-        if st.button("변경 저장", type="primary", key=f"dlg_save_ref_{rd_id}", use_container_width=True):
-            _final_content = d_body
-            _final_fname = d_replace_name or d_fname.strip() or live_rd["filename"]
-            if not d_title.strip():
-                st.error("제목을 입력하세요.")
-            elif db.update_reference_doc_info(
-                crypto,
-                rd_id,
-                title=d_title.strip(),
-                doc_type=d_type,
-                filename=_final_fname,
-                content=_final_content,
-                media_outlet=d_outlet.strip(),
-                doc_date=d_date.strftime("%Y-%m-%d"),
-                reporter=d_reporter.strip(),
-                owner_team=d_owner_team.strip(),
-                owner_name=d_owner_name.strip(),
-                attachments=d_replace_atts,
-            ):
-                db.log_audit(
-                    event_type="REF_DOC_UPDATED",
-                    actor_role=current_role,
-                    success=True,
-                    detail=f"참고자료 #{rd_id} 수정: [{cur_doc_type}] {live_rd['title']} -> [{d_type}] {d_title.strip()} (매체: {d_outlet.strip() or '-'})",
-                )
-                sync_vault_after_mutation(f"update ref_doc #{rd_id} info")
-                st.rerun()
-    with db2:
-        if st.button(
-            "브리핑 재생성" if rd_brief else "브리핑 작성",
-            key=f"dlg_brief_ref_{rd_id}",
-            use_container_width=True,
-            disabled=cost_tracker.is_hard_capped() or not bool(secrets.gemini_api_key),
+    if rde_save_clicked:
+        _final_content = d_body
+        _final_fname = d_replace_name or d_fname.strip() or live_rd["filename"]
+        if not d_title.strip():
+            rde_err_slot.error("제목을 입력하세요.")
+        elif db.update_reference_doc_info(
+            crypto,
+            rd_id,
+            title=d_title.strip(),
+            doc_type=d_type,
+            filename=_final_fname,
+            content=_final_content,
+            media_outlet=d_outlet.strip(),
+            doc_date=d_date.strftime("%Y-%m-%d"),
+            reporter=d_reporter.strip(),
+            owner_team=d_owner_team.strip(),
+            owner_name=d_owner_name.strip(),
+            attachments=d_replace_atts,
         ):
-            try:
-                with st.spinner("업로드 자료 브리핑 및 예상 Q&A 작성 중..."):
-                    run_briefing_for_item(
-                        item_key=rd_key,
-                        report_nm=f"[업로드 자료] {d_title.strip() or rd['title']}",
-                        rcept_dt=rd["uploaded_at"][:10].replace("-", ""),
-                        pblntf_ty=d_type,
-                        watch_reason="업로드 참고자료 이슈 브리핑",
-                        dart_url="",
-                        excerpt_text=rd.get("content", "")[:7500],
-                    )
-                st.rerun()
-            except BudgetHardCapError as exc:
-                st.error(str(exc))
-            except Exception as exc:
-                st.error(f"브리핑 실패: {exc}")
+            db.log_audit(
+                event_type="REF_DOC_UPDATED",
+                actor_role=current_role,
+                success=True,
+                detail=f"참고자료 #{rd_id} 수정: [{cur_doc_type}] {live_rd['title']} -> [{d_type}] {d_title.strip()} (매체: {d_outlet.strip() or '-'})",
+            )
+            sync_vault_after_mutation(f"update ref_doc #{rd_id} info")
+            st.rerun()
+
+    if st.button(
+        "브리핑 재생성" if rd_brief else "브리핑 작성",
+        key=f"dlg_brief_ref_{rd_id}",
+        use_container_width=True,
+        disabled=cost_tracker.is_hard_capped() or not bool(secrets.gemini_api_key),
+    ):
+        try:
+            with st.spinner("업로드 자료 브리핑 및 예상 Q&A 작성 중..."):
+                run_briefing_for_item(
+                    item_key=rd_key,
+                    report_nm=f"[업로드 자료] {d_title.strip() or rd['title']}",
+                    rcept_dt=rd["uploaded_at"][:10].replace("-", ""),
+                    pblntf_ty=d_type,
+                    watch_reason="업로드 참고자료 이슈 브리핑",
+                    dart_url="",
+                    excerpt_text=rd.get("content", "")[:7500],
+                )
+            st.rerun()
+        except BudgetHardCapError as exc:
+            st.error(str(exc))
+        except Exception as exc:
+            st.error(f"브리핑 실패: {exc}")
 
     if rd_brief:
         st.divider()

@@ -1278,6 +1278,23 @@ div[data-testid="stTextArea"] textarea {
     white-space: nowrap !important;
 }
 
+/* 외부 대응 리스트 수정 팝업: 코멘트·정정문안 입력칸 고정 크기(초과 시 스크롤) 및 인용근거 절반 높이 */
+:is([class*="st-key-dlg_ce_basic_"], [class*="st-key-dlg_fce_corr_"]) textarea {
+    height: 264px !important;
+    min-height: 264px !important;
+    max-height: 264px !important;
+    overflow-y: auto !important;
+    resize: none !important;
+}
+
+:is([class*="st-key-dlg_ce_cite_"], [class*="st-key-dlg_fce_cite_"]) textarea {
+    height: 48px !important;
+    min-height: 48px !important;
+    max-height: 48px !important;
+    overflow-y: auto !important;
+    resize: none !important;
+}
+
 @media (min-width: 1180px) {
     [data-testid="stDialog"] {
         display: flex !important;

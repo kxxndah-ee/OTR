@@ -1033,17 +1033,17 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
         e_issue = st.text_area("이슈", value=init_issue, placeholder="이슈", height="content", key=f"dlg_ce_issue_{aid}", label_visibility="collapsed")
     else:
         e_issue = ""
-    e_basic = st.text_area("1. 기본형 코멘트", value=str(item.get("basic_comment") or ""), placeholder="코멘트", height="content", key=f"dlg_ce_basic_{aid}", label_visibility="collapsed")
+    e_basic = st.text_area("코멘트", value=str(item.get("basic_comment") or ""), placeholder="코멘트", height=264, key=f"dlg_ce_basic_{aid}", label_visibility="collapsed")
     _init_short = str(item.get("short_comment") or "")
-    e_short = st.text_area("2. 축약형 (단신·인용용)", value=_init_short, height="content", key=f"dlg_ce_short_{aid}") if _init_short.strip() else ""
+    e_short = st.text_area("2. 축약형 (단신·인용용)", value=_init_short, placeholder="축약형 (단신·인용용)", height="content", key=f"dlg_ce_short_{aid}", label_visibility="collapsed") if _init_short.strip() else ""
     _init_risk = str(item.get("risk_comment") or "")
-    e_risk = st.text_area("3. 리스크 방어형", value=_init_risk, height="content", key=f"dlg_ce_risk_{aid}") if _init_risk.strip() else ""
+    e_risk = st.text_area("3. 리스크 방어형", value=_init_risk, placeholder="리스크 방어형", height="content", key=f"dlg_ce_risk_{aid}", label_visibility="collapsed") if _init_risk.strip() else ""
     _init_check = str(item.get("checkpoints") or "")
-    e_check = st.text_area("4. 체크포인트", value=_init_check, height="content", key=f"dlg_ce_chk_{aid}") if _init_check.strip() else ""
+    e_check = st.text_area("4. 체크포인트", value=_init_check, placeholder="체크포인트", height="content", key=f"dlg_ce_chk_{aid}", label_visibility="collapsed") if _init_check.strip() else ""
     _init_cite = str(item.get("citations") or "")
-    e_cite = st.text_area("5. 인용 근거 및 출처", value=_init_cite, height="content", key=f"dlg_ce_cite_{aid}") if _init_cite.strip() else ""
+    e_cite = st.text_area("인용 근거 및 출처", value=_init_cite, placeholder="인용 근거 및 출처", height=68, key=f"dlg_ce_cite_{aid}", label_visibility="collapsed")
     _init_memo = str(item.get("memo") or "")
-    e_memo = st.text_input("내부 메모", value=_init_memo, key=f"dlg_ce_memo_{aid}") if _init_memo.strip() else ""
+    e_memo = st.text_input("메모", value=_init_memo, placeholder="메모", key=f"dlg_ce_memo_{aid}", label_visibility="collapsed")
     e_pin = st.checkbox("상단 고정", value=bool(item.get("is_pinned")), key=f"dlg_ce_pin_{aid}")
 
     if ce_save_clicked:
@@ -1165,7 +1165,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
             sync_vault_after_mutation(f"delete factcheck #{fid}")
             st.rerun()
     fce_err_slot = st.empty()
-    fe_title = st.text_input("기사 제목", value=raw_title, key=f"dlg_fce_title_{fid}")
+    fe_title = st.text_input("기사 제목", value=raw_title, placeholder="기사 제목", key=f"dlg_fce_title_{fid}", label_visibility="collapsed")
     _fce_init_outlet = str(item.get("media_outlet") or "").strip()
     if not _fce_init_outlet:
         _m_fce_med = _re_mod.search(r"매체:\s*([^|]+)", str(item.get("memo") or ""))
@@ -1178,11 +1178,11 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
             _fce_date_val = datetime.strptime(_fce_dt_raw[:10], "%Y-%m-%d").date()
         except ValueError:
             _fce_date_val = datetime.now(KST).date()
-        fe_date = st.date_input("날짜", value=_fce_date_val, key=f"dlg_fce_date_{fid}")
+        fe_date = st.date_input("날짜", value=_fce_date_val, key=f"dlg_fce_date_{fid}", label_visibility="collapsed")
     with fm2:
-        fe_outlet = st.text_input("매체명", value=_fce_init_outlet, placeholder="매체명", key=f"dlg_fce_outlet_{fid}")
+        fe_outlet = st.text_input("매체명", value=_fce_init_outlet, placeholder="매체명", key=f"dlg_fce_outlet_{fid}", label_visibility="collapsed")
     with fm3:
-        fe_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_fce_reporter_{fid}")
+        fe_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_fce_reporter_{fid}", label_visibility="collapsed")
     fc1, fc2, fc3 = st.columns(3)
     with fc1:
         cur_fce_tag = str(item.get("issue_tag") or "사건/사고/민원")
@@ -1213,13 +1213,14 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
         )
     fo1, fo2 = st.columns(2)
     with fo1:
-        fe_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_fce_owner_team_{fid}")
+        fe_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_fce_owner_team_{fid}", label_visibility="collapsed")
     with fo2:
-        fe_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_fce_owner_name_{fid}")
-    fe_summary = st.text_area("팩트체크 총평", value=str(item.get("short_comment") or ""), height="content", key=f"dlg_fce_sum_{fid}")
-    fe_chk = st.text_area("항목별 대조 내역", value=str(item.get("checkpoints") or ""), height="content", key=f"dlg_fce_chk_{fid}")
-    fe_corr = st.text_area("정정 및 사실 보완 요청 문안", value=str(item.get("basic_comment") or ""), height="content", key=f"dlg_fce_corr_{fid}")
-    fe_cite = st.text_input("출처", value=str(item.get("citations") or ""), key=f"dlg_fce_cite_{fid}")
+        fe_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_fce_owner_name_{fid}", label_visibility="collapsed")
+    fe_summary = st.text_area("팩트체크 총평", value=str(item.get("short_comment") or ""), placeholder="팩트체크 총평", height="content", key=f"dlg_fce_sum_{fid}", label_visibility="collapsed")
+    fe_chk = st.text_area("항목별 대조 내역", value=str(item.get("checkpoints") or ""), placeholder="항목별 대조 내역", height="content", key=f"dlg_fce_chk_{fid}", label_visibility="collapsed")
+    fe_corr = st.text_area("정정 및 사실 보완 요청 문안", value=str(item.get("basic_comment") or ""), placeholder="코멘트 / 정정 요청 문안", height=264, key=f"dlg_fce_corr_{fid}", label_visibility="collapsed")
+    fe_cite = st.text_area("인용 근거 및 출처", value=str(item.get("citations") or ""), placeholder="인용 근거 및 출처", height=68, key=f"dlg_fce_cite_{fid}", label_visibility="collapsed")
+    fe_memo = st.text_input("메모", value=str(item.get("memo") or ""), placeholder="메모", key=f"dlg_fce_memo_{fid}", label_visibility="collapsed")
 
     if fce_save_clicked:
         if not fe_title.strip():
@@ -1240,7 +1241,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
                 checkpoints=fe_chk.strip(),
                 citations=fe_cite.strip(),
                 followup_qa=str(item.get("followup_qa") or ""),
-                memo=str(item.get("memo") or "").strip(),
+                memo=fe_memo.strip(),
                 is_pinned=bool(item.get("is_pinned")),
                 created_at=_fce_new_created,
                 media_outlet=fe_outlet.strip(),

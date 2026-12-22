@@ -993,15 +993,6 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
         e_outlet = st.text_input("매체명", value=str(item.get("media_outlet") or ""), placeholder="매체명", key=f"dlg_ce_outlet_{aid}", label_visibility="collapsed")
     with em3:
         e_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_ce_reporter_{aid}", label_visibility="collapsed")
-    eo1, eo2 = st.columns(2)
-    with eo1:
-        e_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_ce_owner_team_{aid}", label_visibility="collapsed")
-    with eo2:
-        e_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_ce_owner_name_{aid}", label_visibility="collapsed")
-    if init_issue.strip():
-        e_issue = st.text_area("이슈", value=init_issue, placeholder="이슈", height="content", key=f"dlg_ce_issue_{aid}", label_visibility="collapsed")
-    else:
-        e_issue = ""
     ec1, ec2, ec3 = st.columns(3)
     with ec1:
         cur_tag = str(item.get("issue_tag") or ISSUE_TAGS[0])
@@ -1030,6 +1021,15 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             key=f"dlg_ce_status_{aid}",
             label_visibility="collapsed",
         )
+    eo1, eo2 = st.columns(2)
+    with eo1:
+        e_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_ce_owner_team_{aid}", label_visibility="collapsed")
+    with eo2:
+        e_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_ce_owner_name_{aid}", label_visibility="collapsed")
+    if init_issue.strip():
+        e_issue = st.text_area("이슈", value=init_issue, placeholder="이슈", height="content", key=f"dlg_ce_issue_{aid}", label_visibility="collapsed")
+    else:
+        e_issue = ""
     e_basic = st.text_area("1. 기본형 코멘트", value=str(item.get("basic_comment") or ""), placeholder="코멘트", height="content", key=f"dlg_ce_basic_{aid}", label_visibility="collapsed")
     _init_short = str(item.get("short_comment") or "")
     e_short = st.text_area("2. 축약형 (단신·인용용)", value=_init_short, height="content", key=f"dlg_ce_short_{aid}") if _init_short.strip() else ""
@@ -1177,6 +1177,34 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
         fe_outlet = st.text_input("매체명", value=_fce_init_outlet, placeholder="매체명", key=f"dlg_fce_outlet_{fid}")
     with fm3:
         fe_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_fce_reporter_{fid}")
+    fc1, fc2, fc3 = st.columns(3)
+    with fc1:
+        cur_fce_tag = str(item.get("issue_tag") or "사건/사고/민원")
+        fe_tag = st.selectbox(
+            "분류",
+            ISSUE_TAGS,
+            index=ISSUE_TAGS.index(cur_fce_tag) if cur_fce_tag in ISSUE_TAGS else 0,
+            key=f"dlg_fce_tag_{fid}",
+            label_visibility="collapsed",
+        )
+    with fc2:
+        cur_fce_tone = str(item.get("tone") or "부정")
+        fe_tone = st.selectbox(
+            "기사 성향",
+            TONE_OPTIONS,
+            index=TONE_OPTIONS.index(cur_fce_tone) if cur_fce_tone in TONE_OPTIONS else 0,
+            key=f"dlg_fce_tone_{fid}",
+            label_visibility="collapsed",
+        )
+    with fc3:
+        cur_fce_status = str(item.get("status") or "검토 초안")
+        fe_status = st.selectbox(
+            "상태",
+            ARCHIVE_STATUSES,
+            index=ARCHIVE_STATUSES.index(cur_fce_status) if cur_fce_status in ARCHIVE_STATUSES else 0,
+            key=f"dlg_fce_status_{fid}",
+            label_visibility="collapsed",
+        )
     fo1, fo2 = st.columns(2)
     with fo1:
         fe_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_fce_owner_team_{fid}")
@@ -1197,9 +1225,9 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
                 fid,
                 crypto,
                 query=f"[팩트체크] {fe_title.strip()}",
-                issue_tag=str(item.get("issue_tag") or "사건/사고/민원"),
-                tone=str(item.get("tone") or "부정"),
-                status=str(item.get("status") or "검토 초안"),
+                issue_tag=fe_tag,
+                tone=fe_tone,
+                status=fe_status,
                 basic_comment=fe_corr.strip(),
                 short_comment=fe_summary.strip(),
                 risk_comment=fe_chk.strip(),

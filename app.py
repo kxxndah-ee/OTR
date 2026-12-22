@@ -1458,23 +1458,38 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
             sync_vault_after_mutation(f"update ref_doc #{rd_id} info")
             st.rerun()
 
-    if st.button(
+    _brief_btn_slot = st.empty()
+    if _brief_btn_slot.button(
         "브리핑 재생성" if rd_brief else "브리핑 작성",
         key=f"dlg_brief_ref_{rd_id}",
         use_container_width=True,
         disabled=cost_tracker.is_hard_capped() or not bool(secrets.gemini_api_key),
     ):
+        _br_prog_seq = [0]
+
+        def _set_brief_progress(pct: int) -> None:
+            _br_prog_seq[0] += 1
+            clamped = max(0, min(100, int(pct)))
+            _brief_btn_slot.button(
+                f"브리핑 작성중...({clamped}%)",
+                key=f"dlg_brief_ref_busy_{rd_id}_{_br_prog_seq[0]}_{clamped}",
+                use_container_width=True,
+                disabled=True,
+            )
+
         try:
-            with st.spinner("업로드 자료 브리핑 및 예상 Q&A 작성 중..."):
-                run_briefing_for_item(
-                    item_key=rd_key,
-                    report_nm=f"[업로드 자료] {d_title.strip() or rd['title']}",
-                    rcept_dt=rd["uploaded_at"][:10].replace("-", ""),
-                    pblntf_ty=d_type,
-                    watch_reason="업로드 참고자료 이슈 브리핑",
-                    dart_url="",
-                    excerpt_text=rd.get("content", "")[:7500],
-                )
+            _set_brief_progress(0)
+            run_briefing_for_item(
+                item_key=rd_key,
+                report_nm=f"[업로드 자료] {d_title.strip() or rd['title']}",
+                rcept_dt=rd["uploaded_at"][:10].replace("-", ""),
+                pblntf_ty=d_type,
+                watch_reason="업로드 참고자료 이슈 브리핑",
+                dart_url="",
+                excerpt_text=rd.get("content", "")[:7500],
+                progress_cb=_set_brief_progress,
+            )
+            _set_brief_progress(100)
             st.rerun()
         except BudgetHardCapError as exc:
             st.error(str(exc))
@@ -1784,6 +1799,7 @@ def run_briefing_for_item(
     watch_reason: str,
     dart_url: str,
     excerpt_text: str,
+    progress_cb: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     보도자료·공시자료·IR자료 업로드 및 신규 공시에서
@@ -1791,11 +1807,16 @@ def run_briefing_for_item(
     2) 더벨·딜사이트·한국경제·매일경제 타사 유사 이슈를 비교해
     이슈 브리핑과 예상 Q&A를 생성·암호화 저장합니다.
     """
+    def _emit_prog(pct: int) -> None:
+        if callable(progress_cb):
+            progress_cb(pct)
+
     media_articles = db.list_media_articles(stock_code, limit=MAX_PAGE_SIZE)
     media_summary = db.get_media_study_summary(crypto)
     media_ctx = build_media_study_context(media_articles, media_summary)
     fin_rows = db.get_financials(stock_code)
     guidelines = db.get_guidelines(crypto)
+    _emit_prog(15)
 
     def _run_peer() -> tuple[list[dict[str, Any]], list[str]]:
         try:
@@ -1827,6 +1848,7 @@ def run_briefing_for_item(
         fut_naver = pool.submit(_run_naver)
         peer_articles, peer_topics = fut_peer.result()
         naver_articles, naver_keywords, naver_source_label = fut_naver.result()
+    _emit_prog(40)
 
     br_result, br_meta = pr_engine.generate_disclosure_briefing_and_qa(
         disclosure={
@@ -1848,6 +1870,7 @@ def run_briefing_for_item(
         naver_source_label=naver_source_label,
         actor_role=current_role,
     )
+    _emit_prog(80)
 
     combined_issues: list[str] = list(br_result.get("key_issues", []))
     if naver_keywords:
@@ -1886,6 +1909,7 @@ def run_briefing_for_item(
         issues_list=combined_issues,
         qa_items=br_result.get("expected_qa", []),
     )
+    _emit_prog(95)
     sync_vault_after_mutation(f"briefing {item_key}")
     br_meta["peer_count"] = len(peer_articles)
     br_meta["peer_topics"] = peer_topics
@@ -7105,16 +7129,15 @@ with tab_search:
                 up_slice = docs_subset[up_start : up_start + up_page_size]
 
                 with st.container(border=True, key=f"otr_file_tbl_{scope_prefix}_{tab_slug}"):
-                    _up_col_spec = [0.50, 0.92, 0.78, 0.98, 3.42, 0.50, 0.50]
+                    _up_col_spec = [0.50, 0.92, 0.78, 0.98, 3.92, 0.50]
                     with st.container(key=f"otr_file_hdr_{scope_prefix}_{tab_slug}"):
-                        th1, th2, th3, th4, th5, th6, th7 = st.columns(_up_col_spec, vertical_alignment="center")
+                        th1, th2, th3, th4, th5, th6 = st.columns(_up_col_spec, vertical_alignment="center")
                         th1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                         th2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                         th3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
                         th4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
                         th5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
                         th6.markdown("", unsafe_allow_html=True)
-                        th7.markdown("", unsafe_allow_html=True)
                     for idx_u, rd in enumerate(up_slice):
                         row_no_u = up_total - (up_start + idx_u)
                         rd_date_disp = _ref_doc_display_date(rd) or "-"
@@ -7125,7 +7148,7 @@ with tab_search:
                         rd_title_clean = str(rd.get("title") or "").strip()
                         _fl_stripe = "even" if idx_u % 2 == 0 else "odd"
                         with st.container(key=f"otr_file_row_{_fl_stripe}_{scope_prefix}_{tab_slug}_{up_cur_page}_{idx_u}"):
-                            r1, r2, r3, r4, r5, r6, r7 = st.columns(_up_col_spec, vertical_alignment="center")
+                            r1, r2, r3, r4, r5, r6 = st.columns(_up_col_spec, vertical_alignment="center")
                             r1.markdown(
                                 f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no_u}</div>",
                                 unsafe_allow_html=True,
@@ -7151,7 +7174,7 @@ with tab_search:
                                 key=f"tab5_open_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
                                 use_container_width=True,
                             ):
-                                open_ref_doc_dialog(rd, highlight_kw=ds_kw)
+                                open_ref_doc_edit_dialog(rd)
                             dl_stem = _re_mod.sub(r'[\\/:*?"<>|]+', "_", str(rd.get("title") or rd.get("filename") or "document")).strip() or "document"
                             dl_bytes = ("\ufeff" + str(rd.get("content", ""))).encode("utf-8")
                             r6.download_button(
@@ -7164,14 +7187,6 @@ with tab_search:
                                 key=f"tab5_dl_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
                                 use_container_width=True,
                             )
-                            if r7.button(
-                                "",
-                                icon=":material/edit:",
-                                help="제목·분류 수정 / 삭제",
-                                key=f"tab5_edit_ref_{scope_prefix}_{tab_slug}_{rd['id']}_{up_cur_page}",
-                                use_container_width=True,
-                            ):
-                                open_ref_doc_edit_dialog(rd)
 
                 if up_total > 0:
                     render_table_pagination(

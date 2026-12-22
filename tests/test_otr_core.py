@@ -968,6 +968,76 @@ def run_all_tests() -> None:
         restored_full = v_db2.get_reference_doc(crypto, restored_docs[0]["id"])
         assert restored_full is not None and len(restored_full["attachments"]) == 1
 
+        # 9-8. 담당팀(owner_team)·담당자(owner_name) 저장·수정·볼트 백업/복원 및 UI CSS 규칙 검증
+        owner_aid = db.add_qa_archive(
+            crypto,
+            query="담당자 테스트 코멘트",
+            issue_tag="기타",
+            tone="중립",
+            status="팀 공식 확정",
+            basic_comment="테스트 답변입니다.",
+            short_comment="",
+            risk_comment="",
+            owner_team="홍보팀",
+            owner_name="홍길동",
+        )
+        owner_row = next(r for r in db.get_all_archive_for_memory_matching(crypto) if r["id"] == owner_aid)
+        assert owner_row["owner_team"] == "홍보팀" and owner_row["owner_name"] == "홍길동"
+        db.update_qa_archive(
+            owner_aid,
+            crypto,
+            query="담당자 테스트 코멘트",
+            issue_tag="기타",
+            tone="중립",
+            status="팀 공식 확정",
+            basic_comment="테스트 답변입니다.",
+            short_comment="",
+            risk_comment="",
+            checkpoints="",
+            citations="",
+            followup_qa="",
+            memo="",
+            is_pinned=False,
+            owner_team="커뮤니케이션팀",
+            owner_name="김철수",
+        )
+        owner_row2 = next(r for r in db.get_all_archive_for_memory_matching(crypto) if r["id"] == owner_aid)
+        assert owner_row2["owner_team"] == "커뮤니케이션팀" and owner_row2["owner_name"] == "김철수"
+
+        owner_doc_id = db.add_reference_doc(
+            crypto,
+            title="담당자 테스트 업로드",
+            doc_type="보도자료",
+            filename="owner_test.txt",
+            content="본문입니다.",
+            owner_team="홍보팀",
+            owner_name="이영희",
+        )
+        owner_doc = db.get_reference_doc(crypto, owner_doc_id)
+        assert owner_doc is not None and owner_doc["owner_team"] == "홍보팀" and owner_doc["owner_name"] == "이영희"
+        assert db.update_reference_doc_info(
+            crypto,
+            owner_doc_id,
+            title="담당자 테스트 업로드",
+            doc_type="보도자료",
+            owner_team="IR팀",
+            owner_name="박민수",
+        )
+        owner_doc2 = db.get_reference_doc(crypto, owner_doc_id)
+        assert owner_doc2 is not None and owner_doc2["owner_team"] == "IR팀" and owner_doc2["owner_name"] == "박민수"
+
+        v_owner_payload = db.export_vault_payload(crypto)
+        v_owner_db = OTRDatabase(Path(tmpdir) / "vault_owner_check.db")
+        v_owner_db.import_vault_payload(v_owner_payload, crypto, replace_existing=True)
+        restored_owner_qa = [r for r in v_owner_db.get_all_archive_for_memory_matching(crypto) if r["query"] == "담당자 테스트 코멘트"]
+        assert len(restored_owner_qa) == 1 and restored_owner_qa[0]["owner_team"] == "커뮤니케이션팀" and restored_owner_qa[0]["owner_name"] == "김철수"
+        restored_owner_doc = [d for d in v_owner_db.list_reference_docs(crypto) if d["title"] == "담당자 테스트 업로드"]
+        assert len(restored_owner_doc) == 1 and restored_owner_doc[0]["owner_team"] == "IR팀" and restored_owner_doc[0]["owner_name"] == "박민수"
+
+        css_txt = (Path(__file__).resolve().parent.parent / "assets" / "style.css").read_text(encoding="utf-8")
+        assert "> :not(button[aria-label=\"Close\"]):not(:last-child):not(:has(button[aria-label=\"Close\"]))" in css_txt
+        assert '[data-testid="stDateInputCalendar"] button[aria-haspopup="listbox"] svg' in css_txt
+
         # 10. 전 앱 소스 파일 이모지·이모티콘 제로 검증
         import re as _re
 

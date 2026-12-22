@@ -1232,11 +1232,11 @@ div[data-testid="stTextArea"] textarea {
     box-sizing: border-box !important;
 }
 
-[data-testid="stDialog"] [role="dialog"]:has(.otr-no-title-dialog) > div:first-child:not(:has(button[aria-label="Close"])) {
+[data-testid="stDialog"] [role="dialog"]:has(.otr-no-title-dialog) > :not(button[aria-label="Close"]):not(:last-child):not(:has(button[aria-label="Close"])) {
     display: none !important;
 }
 
-[data-testid="stDialog"] [role="dialog"]:has(.otr-no-title-dialog) > div:first-child:has(button[aria-label="Close"]) {
+[data-testid="stDialog"] [role="dialog"]:has(.otr-no-title-dialog) > :not(button[aria-label="Close"]):not(:last-child):has(button[aria-label="Close"]) {
     height: 0 !important;
     min-height: 0 !important;
     padding: 0 !important;
@@ -1245,7 +1245,23 @@ div[data-testid="stTextArea"] textarea {
 }
 
 [data-testid="stDialog"] [role="dialog"]:has(.otr-no-title-dialog) > div:last-child {
-    padding-top: 0.65rem !important;
+    padding-top: 0.7rem !important;
+}
+
+/* 날짜 선택 달력 헤더의 월·년 아래화살표 아이콘만 숨기고 월·년 클릭 드롭다운 기능은 유지 */
+[data-testid="stDateInputCalendar"] .react-aria-Select button > div,
+[data-testid="stDateInputCalendar"] .react-aria-Select button svg,
+[data-testid="stDateInputCalendar"] button[aria-haspopup="listbox"] > div,
+[data-testid="stDateInputCalendar"] button[aria-haspopup="listbox"] svg {
+    display: none !important;
+}
+
+[data-testid="stDateInputCalendar"] .react-aria-Select button,
+[data-testid="stDateInputCalendar"] button[aria-haspopup="listbox"] {
+    gap: 0 !important;
+    padding-left: 0.35rem !important;
+    padding-right: 0.35rem !important;
+    cursor: pointer !important;
 }
 
 .otr-dlg-top-title {

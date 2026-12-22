@@ -184,7 +184,9 @@ class OTRDatabase:
                     memo_enc TEXT NOT NULL DEFAULT '',
                     author_role TEXT NOT NULL DEFAULT 'member',
                     media_outlet TEXT NOT NULL DEFAULT '',
-                    reporter TEXT NOT NULL DEFAULT ''
+                    reporter TEXT NOT NULL DEFAULT '',
+                    owner_team TEXT NOT NULL DEFAULT '',
+                    owner_name TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_qa_archive_meta
                     ON qa_archive (is_pinned DESC, updated_at DESC);
@@ -208,6 +210,8 @@ class OTRDatabase:
                     media_outlet TEXT NOT NULL DEFAULT '',
                     doc_date TEXT NOT NULL DEFAULT '',
                     reporter TEXT NOT NULL DEFAULT '',
+                    owner_team TEXT NOT NULL DEFAULT '',
+                    owner_name TEXT NOT NULL DEFAULT '',
                     attachments_enc TEXT NOT NULL DEFAULT ''
                 );
 
@@ -280,6 +284,10 @@ class OTRDatabase:
                 conn.execute("ALTER TABLE reference_docs ADD COLUMN doc_date TEXT NOT NULL DEFAULT ''")
             if "reporter" not in ref_cols:
                 conn.execute("ALTER TABLE reference_docs ADD COLUMN reporter TEXT NOT NULL DEFAULT ''")
+            if "owner_team" not in ref_cols:
+                conn.execute("ALTER TABLE reference_docs ADD COLUMN owner_team TEXT NOT NULL DEFAULT ''")
+            if "owner_name" not in ref_cols:
+                conn.execute("ALTER TABLE reference_docs ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''")
             if "attachments_enc" not in ref_cols:
                 conn.execute("ALTER TABLE reference_docs ADD COLUMN attachments_enc TEXT NOT NULL DEFAULT ''")
             memo_cols = {
@@ -296,6 +304,10 @@ class OTRDatabase:
                 conn.execute("ALTER TABLE qa_archive ADD COLUMN media_outlet TEXT NOT NULL DEFAULT ''")
             if "reporter" not in qa_cols:
                 conn.execute("ALTER TABLE qa_archive ADD COLUMN reporter TEXT NOT NULL DEFAULT ''")
+            if "owner_team" not in qa_cols:
+                conn.execute("ALTER TABLE qa_archive ADD COLUMN owner_team TEXT NOT NULL DEFAULT ''")
+            if "owner_name" not in qa_cols:
+                conn.execute("ALTER TABLE qa_archive ADD COLUMN owner_name TEXT NOT NULL DEFAULT ''")
 
     def _ensure_default_settings(self) -> None:
         defaults = {
@@ -1210,6 +1222,8 @@ class OTRDatabase:
             "author_role": str(row["author_role"]),
             "media_outlet": str(row["media_outlet"] or "") if "media_outlet" in row.keys() else "",
             "reporter": str(row["reporter"] or "") if "reporter" in row.keys() else "",
+            "owner_team": str(row["owner_team"] or "") if "owner_team" in row.keys() else "",
+            "owner_name": str(row["owner_name"] or "") if "owner_name" in row.keys() else "",
         }
 
     def add_qa_archive(
@@ -1229,6 +1243,10 @@ class OTRDatabase:
         memo: str = "",
         is_pinned: bool = False,
         author_role: str = "member",
+        media_outlet: str = "",
+        reporter: str = "",
+        owner_team: str = "",
+        owner_name: str = "",
     ) -> int:
         now = now_kst_str()
         with self._connect() as conn:
@@ -1237,8 +1255,9 @@ class OTRDatabase:
                 INSERT INTO qa_archive (
                     created_at, updated_at, issue_tag, tone, status, is_pinned, view_count,
                     query_enc, basic_comment_enc, short_comment_enc, risk_comment_enc,
-                    checkpoints_enc, citations_enc, followup_qa_enc, memo_enc, author_role
-                ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    checkpoints_enc, citations_enc, followup_qa_enc, memo_enc, author_role,
+                    media_outlet, reporter, owner_team, owner_name
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     now,
@@ -1256,6 +1275,10 @@ class OTRDatabase:
                     crypto.encrypt_str(followup_qa),
                     crypto.encrypt_str(memo),
                     author_role,
+                    str(media_outlet or "").strip(),
+                    str(reporter or "").strip(),
+                    str(owner_team or "").strip(),
+                    str(owner_name or "").strip(),
                 ),
             )
             return int(cur.lastrowid)
@@ -1280,6 +1303,8 @@ class OTRDatabase:
         created_at: Optional[str] = None,
         media_outlet: Optional[str] = None,
         reporter: Optional[str] = None,
+        owner_team: Optional[str] = None,
+        owner_name: Optional[str] = None,
     ) -> None:
         now = now_kst_str()
         sets = [
@@ -1321,6 +1346,12 @@ class OTRDatabase:
         if reporter is not None:
             sets.append("reporter = ?")
             params.append(str(reporter).strip())
+        if owner_team is not None:
+            sets.append("owner_team = ?")
+            params.append(str(owner_team).strip())
+        if owner_name is not None:
+            sets.append("owner_name = ?")
+            params.append(str(owner_name).strip())
         params.append(int(archive_id))
         with self._connect() as conn:
             conn.execute(
@@ -1512,6 +1543,8 @@ class OTRDatabase:
         media_outlet: str = "",
         doc_date: str = "",
         reporter: str = "",
+        owner_team: str = "",
+        owner_name: str = "",
         attachments: Optional[list[dict[str, Any]]] = None,
     ) -> int:
         now = now_kst_str()
@@ -1525,8 +1558,8 @@ class OTRDatabase:
                 """
                 INSERT INTO reference_docs (
                     title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by,
-                    media_outlet, doc_date, reporter, attachments_enc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    media_outlet, doc_date, reporter, owner_team, owner_name, attachments_enc
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     title.strip(),
@@ -1539,6 +1572,8 @@ class OTRDatabase:
                     str(media_outlet or "").strip(),
                     str(doc_date or "").strip()[:10],
                     str(reporter or "").strip(),
+                    str(owner_team or "").strip(),
+                    str(owner_name or "").strip(),
                     att_enc,
                 ),
             )
@@ -1550,7 +1585,7 @@ class OTRDatabase:
             r = conn.execute(
                 """
                 SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by,
-                       media_outlet, doc_date, reporter, attachments_enc
+                       media_outlet, doc_date, reporter, owner_team, owner_name, attachments_enc
                 FROM reference_docs
                 WHERE id = ?
                 """,
@@ -1570,6 +1605,8 @@ class OTRDatabase:
             "media_outlet": str(r["media_outlet"] or ""),
             "doc_date": str(r["doc_date"] or ""),
             "reporter": str(r["reporter"] or ""),
+            "owner_team": str(r["owner_team"] or "") if "owner_team" in r.keys() else "",
+            "owner_name": str(r["owner_name"] or "") if "owner_name" in r.keys() else "",
             "attachments": self._decrypt_attachments_json(str(r["attachments_enc"] or ""), crypto),
         }
 
@@ -1583,7 +1620,8 @@ class OTRDatabase:
             if limit is not None and int(limit) > 0:
                 rows = conn.execute(
                     """
-                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet, doc_date, reporter
+                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by,
+                           media_outlet, doc_date, reporter, owner_team, owner_name
                     FROM reference_docs
                     ORDER BY uploaded_at DESC, id DESC
                     LIMIT ?
@@ -1593,7 +1631,8 @@ class OTRDatabase:
             else:
                 rows = conn.execute(
                     """
-                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by, media_outlet, doc_date, reporter
+                    SELECT id, title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by,
+                           media_outlet, doc_date, reporter, owner_team, owner_name
                     FROM reference_docs
                     ORDER BY uploaded_at DESC, id DESC
                     """
@@ -1611,6 +1650,8 @@ class OTRDatabase:
                 "media_outlet": str(r["media_outlet"] or ""),
                 "doc_date": str(r["doc_date"] or ""),
                 "reporter": str(r["reporter"] or ""),
+                "owner_team": str(r["owner_team"] or "") if "owner_team" in r.keys() else "",
+                "owner_name": str(r["owner_name"] or "") if "owner_name" in r.keys() else "",
             }
             if include_content:
                 item["content"] = crypto.decrypt_str(r["content_enc"])
@@ -1641,9 +1682,11 @@ class OTRDatabase:
         media_outlet: Optional[str] = None,
         doc_date: Optional[str] = None,
         reporter: Optional[str] = None,
+        owner_team: Optional[str] = None,
+        owner_name: Optional[str] = None,
         attachments: Optional[list[dict[str, Any]]] = None,
     ) -> bool:
-        """업로드된 참고자료의 제목·분류(유형)·날짜·매체·기자·파일명·본문 내용·첨부파일을 수정합니다."""
+        """업로드된 참고자료의 제목·분류(유형)·날짜·매체·기자·담당팀·담당자·파일명·본문 내용·첨부파일을 수정합니다."""
         clean_title = str(title or "").strip()
         clean_type = str(doc_type or "").strip()
         if not clean_title or not clean_type:
@@ -1662,6 +1705,12 @@ class OTRDatabase:
         if reporter is not None:
             sets.append("reporter = ?")
             params.append(str(reporter).strip())
+        if owner_team is not None:
+            sets.append("owner_team = ?")
+            params.append(str(owner_team).strip())
+        if owner_name is not None:
+            sets.append("owner_name = ?")
+            params.append(str(owner_name).strip())
         if attachments is not None:
             sets.append("attachments_enc = ?")
             params.append(
@@ -2302,6 +2351,8 @@ class OTRDatabase:
                     "media_outlet": str(r["media_outlet"] or ""),
                     "doc_date": str(r["doc_date"] or "") if "doc_date" in r.keys() else "",
                     "reporter": str(r["reporter"] or "") if "reporter" in r.keys() else "",
+                    "owner_team": str(r["owner_team"] or "") if "owner_team" in r.keys() else "",
+                    "owner_name": str(r["owner_name"] or "") if "owner_name" in r.keys() else "",
                     "attachments": self._decrypt_attachments_json(
                         str(r["attachments_enc"] or "") if "attachments_enc" in r.keys() else "",
                         crypto,
@@ -2353,8 +2404,8 @@ class OTRDatabase:
                         created_at, updated_at, issue_tag, tone, status, is_pinned, view_count,
                         query_enc, basic_comment_enc, short_comment_enc, risk_comment_enc,
                         checkpoints_enc, citations_enc, followup_qa_enc, memo_enc, author_role,
-                        media_outlet, reporter
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        media_outlet, reporter, owner_team, owner_name
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(item.get("created_at", now_kst_str())),
@@ -2375,6 +2426,8 @@ class OTRDatabase:
                         str(item.get("author_role", "member")),
                         str(item.get("media_outlet", "")),
                         str(item.get("reporter", "")),
+                        str(item.get("owner_team", "")),
+                        str(item.get("owner_name", "")),
                     ),
                 )
                 counts["qa_archive"] += 1
@@ -2410,8 +2463,8 @@ class OTRDatabase:
                     """
                     INSERT INTO reference_docs (
                         title, doc_type, filename, content_enc, char_count, uploaded_at, uploaded_by,
-                        media_outlet, doc_date, reporter, attachments_enc
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        media_outlet, doc_date, reporter, owner_team, owner_name, attachments_enc
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(doc.get("title", "참고자료")),
@@ -2424,6 +2477,8 @@ class OTRDatabase:
                         str(doc.get("media_outlet", "")),
                         str(doc.get("doc_date", "")),
                         str(doc.get("reporter", "")),
+                        str(doc.get("owner_team", "")),
+                        str(doc.get("owner_name", "")),
                         d_att_enc,
                     ),
                 )

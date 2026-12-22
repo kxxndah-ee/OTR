@@ -565,6 +565,8 @@ def _upsert_comment_ref_doc(
     author_role: str = "member",
     media_outlet: str = "",
     reporter: str = "",
+    owner_team: str = "",
+    owner_name: str = "",
 ) -> None:
     """코멘트(아카이브/외부대응리스트) 저장·수정 시 [파일 리스트 -> 코멘트]와 1:1 동기화합니다."""
     fname_tag = f"comment_archive_{aid}.txt"
@@ -592,6 +594,8 @@ def _upsert_comment_ref_doc(
             media_outlet=media_outlet.strip(),
             doc_date=(created_date or today_kst_iso)[:10],
             reporter=reporter.strip(),
+            owner_team=owner_team.strip(),
+            owner_name=owner_name.strip(),
         )
     else:
         db.add_reference_doc(
@@ -604,6 +608,8 @@ def _upsert_comment_ref_doc(
             media_outlet=media_outlet.strip(),
             doc_date=(created_date or today_kst_iso)[:10],
             reporter=reporter.strip(),
+            owner_team=owner_team.strip(),
+            owner_name=owner_name.strip(),
         )
 
 
@@ -898,9 +904,16 @@ def open_comment_view_dialog(item: dict[str, Any]) -> None:
         f'<h3 class="otr-dlg-top-title">{_html_mod.escape(c_title or "(제목 없음)")}</h3>',
         unsafe_allow_html=True,
     )
+    _cv_meta: list[str] = []
     _cv_date = str(item.get("created_at") or item.get("updated_at") or "")[:10]
     if _cv_date:
-        st.caption(_cv_date)
+        _cv_meta.append(_cv_date)
+    if str(item.get("owner_team") or "").strip():
+        _cv_meta.append(f"담당팀: {str(item.get('owner_team')).strip()}")
+    if str(item.get("owner_name") or "").strip():
+        _cv_meta.append(f"담당자: {str(item.get('owner_name')).strip()}")
+    if _cv_meta:
+        st.caption(" · ".join(_cv_meta))
     if c_issue:
         with st.container(border=True):
             st.markdown("**이슈**")
@@ -944,11 +957,29 @@ def open_comment_view_dialog(item: dict[str, Any]) -> None:
         st.caption(f"내부 메모: {item['memo']}")
 
 
-@st.dialog("코멘트 수정", width="large")
+@st.dialog("\u200b", width="large")
 def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     """외부 대응 리스트(코멘트) [수정] 버튼 클릭 시 제목·이슈를 분리해 수정 및 삭제를 제공합니다."""
     aid = int(item["id"])
     init_title, init_issue = _split_comment_title_and_issue(str(item.get("query") or ""))
+    ce_h1, ce_h2 = st.columns([3.6, 1.0], vertical_alignment="center")
+    with ce_h1:
+        st.markdown(
+            '<div class="otr-no-title-dialog"></div>'
+            '<h3 class="otr-dlg-top-title">코멘트 수정</h3>',
+            unsafe_allow_html=True,
+        )
+    with ce_h2:
+        if st.button("삭제", use_container_width=True, key=f"dlg_ce_del_{aid}"):
+            _delete_comment_everywhere(aid)
+            db.log_audit(
+                event_type="ARCHIVE_DELETED",
+                actor_role=current_role,
+                success=True,
+                detail=f"코멘트 #{aid} 삭제 (분류: {item.get('issue_tag')})",
+            )
+            sync_vault_after_mutation(f"delete comment #{aid}")
+            st.rerun()
     e_title = st.text_input("제목", value=init_title, placeholder="제목", key=f"dlg_ce_title_{aid}", label_visibility="collapsed")
     em1, em2, em3 = st.columns(3)
     with em1:
@@ -962,6 +993,11 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
         e_outlet = st.text_input("매체명", value=str(item.get("media_outlet") or ""), placeholder="매체명", key=f"dlg_ce_outlet_{aid}", label_visibility="collapsed")
     with em3:
         e_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_ce_reporter_{aid}", label_visibility="collapsed")
+    eo1, eo2 = st.columns(2)
+    with eo1:
+        e_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_ce_owner_team_{aid}", label_visibility="collapsed")
+    with eo2:
+        e_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_ce_owner_name_{aid}", label_visibility="collapsed")
     if init_issue.strip():
         e_issue = st.text_area("이슈", value=init_issue, placeholder="이슈", height="content", key=f"dlg_ce_issue_{aid}", label_visibility="collapsed")
     else:
@@ -1007,80 +1043,78 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     e_memo = st.text_input("내부 메모", value=_init_memo, key=f"dlg_ce_memo_{aid}") if _init_memo.strip() else ""
     e_pin = st.checkbox("상단 고정", value=bool(item.get("is_pinned")), key=f"dlg_ce_pin_{aid}")
 
-    eb1, eb2 = st.columns([2.0, 1.0])
-    with eb1:
-        if st.button("변경 저장", type="primary", use_container_width=True, key=f"dlg_ce_save_{aid}"):
-            combined_query = (
-                f"[제목] {e_title.strip()}\n\n{e_issue.strip()}"
-                if e_title.strip() and e_issue.strip()
-                else (e_title.strip() or e_issue.strip())
+    if st.button("변경 저장", type="primary", use_container_width=True, key=f"dlg_ce_save_{aid}"):
+        combined_query = (
+            f"[제목] {e_title.strip()}\n\n{e_issue.strip()}"
+            if e_title.strip() and e_issue.strip()
+            else (e_title.strip() or e_issue.strip())
+        )
+        if not combined_query or not e_basic.strip():
+            st.error("제목(또는 이슈)과 1. 기본형 코멘트는 필수입니다.")
+        else:
+            _ce_old_time = str(item.get("created_at") or "")[11:19] or "00:00:00"
+            _ce_new_created = f"{e_date.strftime('%Y-%m-%d')} {_ce_old_time}"
+            db.update_qa_archive(
+                aid,
+                crypto,
+                query=combined_query,
+                issue_tag=e_tag,
+                tone=e_tone,
+                status=e_status,
+                basic_comment=e_basic.strip(),
+                short_comment=e_short.strip(),
+                risk_comment=e_risk.strip(),
+                checkpoints=e_check.strip(),
+                citations=e_cite.strip(),
+                followup_qa=str(item.get("followup_qa") or ""),
+                memo=e_memo.strip(),
+                is_pinned=e_pin,
+                created_at=_ce_new_created,
+                media_outlet=e_outlet.strip(),
+                reporter=e_reporter.strip(),
+                owner_team=e_owner_team.strip(),
+                owner_name=e_owner_name.strip(),
             )
-            if not combined_query or not e_basic.strip():
-                st.error("제목(또는 이슈)과 1. 기본형 코멘트는 필수입니다.")
-            else:
-                _ce_old_time = str(item.get("created_at") or "")[11:19] or "00:00:00"
-                _ce_new_created = f"{e_date.strftime('%Y-%m-%d')} {_ce_old_time}"
-                db.update_qa_archive(
-                    aid,
-                    crypto,
-                    query=combined_query,
-                    issue_tag=e_tag,
-                    tone=e_tone,
-                    status=e_status,
-                    basic_comment=e_basic.strip(),
-                    short_comment=e_short.strip(),
-                    risk_comment=e_risk.strip(),
-                    checkpoints=e_check.strip(),
-                    citations=e_cite.strip(),
-                    followup_qa=str(item.get("followup_qa") or ""),
-                    memo=e_memo.strip(),
-                    is_pinned=e_pin,
-                    created_at=_ce_new_created,
-                    media_outlet=e_outlet.strip(),
-                    reporter=e_reporter.strip(),
-                )
-                _upsert_comment_ref_doc(
-                    aid,
-                    query_text=combined_query,
-                    issue_tag=e_tag,
-                    tone=e_tone,
-                    basic_comment=e_basic.strip(),
-                    short_comment=e_short.strip(),
-                    risk_comment=e_risk.strip(),
-                    checkpoints=e_check.strip(),
-                    citations=e_cite.strip(),
-                    created_date=e_date.strftime("%Y-%m-%d"),
-                    author_role=current_role,
-                    media_outlet=e_outlet.strip(),
-                    reporter=e_reporter.strip(),
-                )
-                sync_vault_after_mutation(f"update comment #{aid}")
-                st.rerun()
-    with eb2:
-        if st.button("삭제", use_container_width=True, key=f"dlg_ce_del_{aid}"):
-            _delete_comment_everywhere(aid)
-            db.log_audit(
-                event_type="ARCHIVE_DELETED",
-                actor_role=current_role,
-                success=True,
-                detail=f"코멘트 #{aid} 삭제 (분류: {item.get('issue_tag')})",
+            _upsert_comment_ref_doc(
+                aid,
+                query_text=combined_query,
+                issue_tag=e_tag,
+                tone=e_tone,
+                basic_comment=e_basic.strip(),
+                short_comment=e_short.strip(),
+                risk_comment=e_risk.strip(),
+                checkpoints=e_check.strip(),
+                citations=e_cite.strip(),
+                created_date=e_date.strftime("%Y-%m-%d"),
+                author_role=current_role,
+                media_outlet=e_outlet.strip(),
+                reporter=e_reporter.strip(),
+                owner_team=e_owner_team.strip(),
+                owner_name=e_owner_name.strip(),
             )
-            sync_vault_after_mutation(f"delete comment #{aid}")
+            sync_vault_after_mutation(f"update comment #{aid}")
             st.rerun()
 
 
-@st.dialog("팩트체크 상세 보기", width="large")
+@st.dialog("\u200b", width="large")
 def open_factcheck_view_dialog(item: dict[str, Any]) -> None:
     """팩트체크 외부 대응 리스트 [열기] 클릭 시 상세 대조 내역과 정정 요청 문안을 표시합니다."""
-    st.markdown('<div class="otr-wide-viewer-marker"></div>', unsafe_allow_html=True)
     fid = int(item["id"])
     raw_title = str(item.get("query") or "").replace("[팩트체크]", "").strip()
-    st.markdown(f"### {raw_title or '(제목 없음)'}")
+    st.markdown(
+        f'<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>'
+        f'<h3 class="otr-dlg-top-title">{_html_mod.escape(raw_title or "(제목 없음)")}</h3>',
+        unsafe_allow_html=True,
+    )
     _fcv_meta = [f"일시: {str(item.get('created_at') or item.get('updated_at') or '')[:16]}"]
     if str(item.get("media_outlet") or "").strip():
         _fcv_meta.append(f"매체: {str(item.get('media_outlet')).strip()}")
     if str(item.get("reporter") or "").strip():
         _fcv_meta.append(f"기자: {str(item.get('reporter')).strip()}")
+    if str(item.get("owner_team") or "").strip():
+        _fcv_meta.append(f"담당팀: {str(item.get('owner_team')).strip()}")
+    if str(item.get("owner_name") or "").strip():
+        _fcv_meta.append(f"담당자: {str(item.get('owner_name')).strip()}")
     if item.get("memo"):
         _fcv_meta.append(str(item.get("memo")))
     if item.get("citations"):
@@ -1143,6 +1177,11 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
         fe_outlet = st.text_input("매체명", value=_fce_init_outlet, placeholder="매체명", key=f"dlg_fce_outlet_{fid}")
     with fm3:
         fe_reporter = st.text_input("기자명", value=str(item.get("reporter") or ""), placeholder="기자명", key=f"dlg_fce_reporter_{fid}")
+    fo1, fo2 = st.columns(2)
+    with fo1:
+        fe_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_fce_owner_team_{fid}")
+    with fo2:
+        fe_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_fce_owner_name_{fid}")
     fe_summary = st.text_area("팩트체크 총평", value=str(item.get("short_comment") or ""), height="content", key=f"dlg_fce_sum_{fid}")
     fe_chk = st.text_area("항목별 대조 내역", value=str(item.get("checkpoints") or ""), height="content", key=f"dlg_fce_chk_{fid}")
     fe_corr = st.text_area("정정 및 사실 보완 요청 문안", value=str(item.get("basic_comment") or ""), height="content", key=f"dlg_fce_corr_{fid}")
@@ -1172,6 +1211,8 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
                 created_at=_fce_new_created,
                 media_outlet=fe_outlet.strip(),
                 reporter=fe_reporter.strip(),
+                owner_team=fe_owner_team.strip(),
+                owner_name=fe_owner_name.strip(),
             )
             sync_vault_after_mutation(f"update factcheck #{fid}")
             st.rerun()
@@ -1212,8 +1253,13 @@ def open_ref_doc_dialog(rd: dict[str, Any], highlight_kw: str = "") -> None:
     )
     rd_meta_l, rd_meta_r = st.columns([5.1, 0.6], vertical_alignment="center")
     with rd_meta_l:
-        if rd_rel:
-            st.caption(rd_rel)
+        _rd_meta_parts = [p for p in [
+            rd_rel,
+            f"담당팀: {str(live_rd.get('owner_team')).strip()}" if str(live_rd.get("owner_team") or "").strip() else "",
+            f"담당자: {str(live_rd.get('owner_name')).strip()}" if str(live_rd.get("owner_name") or "").strip() else "",
+        ] if p]
+        if _rd_meta_parts:
+            st.caption(" · ".join(_rd_meta_parts))
     with rd_meta_r:
         st.download_button(
             "",
@@ -1307,6 +1353,11 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
         d_outlet = st.text_input("매체명", value=cur_outlet, placeholder="매체명", key=f"dlg_edit_outlet_{rd_id}", label_visibility="collapsed")
     with dm3:
         d_reporter = st.text_input("기자명", value=str(live_rd.get("reporter") or ""), placeholder="기자명", key=f"dlg_edit_reporter_{rd_id}", label_visibility="collapsed")
+    do1, do2 = st.columns(2)
+    with do1:
+        d_owner_team = st.text_input("담당팀", value=str(live_rd.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_edit_owner_team_{rd_id}", label_visibility="collapsed")
+    with do2:
+        d_owner_name = st.text_input("담당자", value=str(live_rd.get("owner_name") or ""), placeholder="담당자", key=f"dlg_edit_owner_name_{rd_id}", label_visibility="collapsed")
     d_fname = st.text_input(
         "파일명 (날짜 자동 인식에 활용)",
         value=str(live_rd.get("filename") or ""),
@@ -1358,6 +1409,8 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
                 media_outlet=d_outlet.strip(),
                 doc_date=d_date.strftime("%Y-%m-%d"),
                 reporter=d_reporter.strip(),
+                owner_team=d_owner_team.strip(),
+                owner_name=d_owner_name.strip(),
                 attachments=d_replace_atts,
             ):
                 db.log_audit(
@@ -2585,12 +2638,16 @@ _PERSIST_WIDGET_KEYS = (
     "tab6_du_date",
     "tab6_du_media",
     "tab6_du_reporter",
+    "tab6_du_owner_team",
+    "tab6_du_owner_name",
     "tab6_du_pasted",
     "tab6_du_auto_brief",
     "tab5_mc_query",
     "m_tag",
     "m_tone",
     "m_status",
+    "tab5_mc_owner_team",
+    "tab5_mc_owner_name",
     "tab5_mc_basic",
     "tab5_mc_pin",
     "tab7_kgc_period",
@@ -7509,6 +7566,8 @@ with tab_db:
                 "tab6_du_date",
                 "tab6_du_media",
                 "tab6_du_reporter",
+                "tab6_du_owner_team",
+                "tab6_du_owner_name",
                 "tab6_du_pasted",
                 "tab6_du_auto_brief",
             )
@@ -7517,6 +7576,8 @@ with tab_db:
             st.session_state["tab6_du_date"] = datetime.now(KST).date()
             st.session_state["tab6_du_media"] = ""
             st.session_state["tab6_du_reporter"] = ""
+            st.session_state["tab6_du_owner_team"] = ""
+            st.session_state["tab6_du_owner_name"] = ""
             st.session_state["tab6_du_pasted"] = ""
             st.session_state["tab6_du_auto_brief"] = False
             st.session_state["tab5_du_staged_files"] = []
@@ -7530,6 +7591,8 @@ with tab_db:
                 "m_tag",
                 "m_tone",
                 "m_status",
+                "tab5_mc_owner_team",
+                "tab5_mc_owner_name",
                 "tab5_mc_basic",
                 "tab5_mc_pin",
             )
@@ -7537,6 +7600,8 @@ with tab_db:
             st.session_state["m_tag"] = ISSUE_TAGS[0]
             st.session_state["m_tone"] = "부정" if "부정" in TONE_OPTIONS else TONE_OPTIONS[0]
             st.session_state["m_status"] = "팀 공식 확정" if "팀 공식 확정" in ARCHIVE_STATUSES else ARCHIVE_STATUSES[0]
+            st.session_state["tab5_mc_owner_team"] = ""
+            st.session_state["tab5_mc_owner_name"] = ""
             st.session_state["tab5_mc_basic"] = ""
             st.session_state["tab5_mc_pin"] = False
 
@@ -7605,6 +7670,21 @@ with tab_db:
                     "기자명",
                     placeholder="기자명",
                     key="tab6_du_reporter",
+                    label_visibility="collapsed",
+                )
+            du_o1, du_o2 = st.columns(2)
+            with du_o1:
+                du_owner_team = st.text_input(
+                    "담당팀",
+                    placeholder="담당팀",
+                    key="tab6_du_owner_team",
+                    label_visibility="collapsed",
+                )
+            with du_o2:
+                du_owner_name = st.text_input(
+                    "담당자",
+                    placeholder="담당자",
+                    key="tab6_du_owner_name",
                     label_visibility="collapsed",
                 )
 
@@ -7755,6 +7835,10 @@ with tab_db:
                             followup_qa="",
                             memo="데이터 업로드(코멘트)로 등록",
                             author_role=current_role,
+                            media_outlet=du_media.strip(),
+                            reporter=du_reporter.strip(),
+                            owner_team=du_owner_team.strip(),
+                            owner_name=du_owner_name.strip(),
                         )
                         doc_id = db.add_reference_doc(
                             crypto,
@@ -7766,6 +7850,8 @@ with tab_db:
                             media_outlet=du_media.strip(),
                             doc_date=du_date.strftime("%Y-%m-%d"),
                             reporter=du_reporter.strip(),
+                            owner_team=du_owner_team.strip(),
+                            owner_name=du_owner_name.strip(),
                             attachments=doc_atts or None,
                         )
                     else:
@@ -7779,6 +7865,8 @@ with tab_db:
                             media_outlet=du_media.strip(),
                             doc_date=du_date.strftime("%Y-%m-%d"),
                             reporter=du_reporter.strip(),
+                            owner_team=du_owner_team.strip(),
+                            owner_name=du_owner_name.strip(),
                             attachments=doc_atts or None,
                         )
                     _set_upload_progress(60)
@@ -7860,6 +7948,21 @@ with tab_db:
                     key="m_status",
                     label_visibility="collapsed",
                 )
+            mo1, mo2 = st.columns(2)
+            with mo1:
+                m_owner_team = st.text_input(
+                    "담당팀",
+                    placeholder="담당팀",
+                    key="tab5_mc_owner_team",
+                    label_visibility="collapsed",
+                )
+            with mo2:
+                m_owner_name = st.text_input(
+                    "담당자",
+                    placeholder="담당자",
+                    key="tab5_mc_owner_name",
+                    label_visibility="collapsed",
+                )
             m_basic = st.text_area(
                 "코멘트",
                 placeholder="코멘트",
@@ -7889,6 +7992,8 @@ with tab_db:
                     memo="",
                     is_pinned=m_pin,
                     author_role=current_role,
+                    owner_team=m_owner_team.strip(),
+                    owner_name=m_owner_name.strip(),
                 )
                 _upsert_comment_ref_doc(
                     aid,
@@ -7902,6 +8007,8 @@ with tab_db:
                     citations="",
                     created_date=today_kst_iso,
                     author_role=current_role,
+                    owner_team=m_owner_team.strip(),
+                    owner_name=m_owner_name.strip(),
                 )
                 sync_vault_after_mutation(f"manual add comment #{aid}")
                 st.success(f"코멘트(#{aid})가 통합 DB(외부 대응 리스트 · 파일 리스트)에 등록되었습니다.")

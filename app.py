@@ -965,7 +965,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     ce_h1, ce_h2, ce_h3 = st.columns([2.8, 0.9, 0.9], vertical_alignment="center")
     with ce_h1:
         st.markdown(
-            '<div class="otr-no-title-dialog"></div>'
+            '<div class="otr-no-title-dialog otr-ext-edit-dialog"></div>'
             '<h3 class="otr-dlg-top-title">코멘트 수정</h3>',
             unsafe_allow_html=True,
         )
@@ -983,7 +983,11 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             sync_vault_after_mutation(f"delete comment #{aid}")
             st.rerun()
     ce_err_slot = st.empty()
-    e_title = st.text_input("제목", value=init_title, placeholder="제목", key=f"dlg_ce_title_{aid}", label_visibility="collapsed")
+    et1, et2 = st.columns([3.6, 1.2], vertical_alignment="center")
+    with et1:
+        e_title = st.text_input("제목", value=init_title, placeholder="제목", key=f"dlg_ce_title_{aid}", label_visibility="collapsed")
+    with et2:
+        e_pin = st.checkbox("상단 고정", value=bool(item.get("is_pinned")), key=f"dlg_ce_pin_{aid}")
     em1, em2, em3 = st.columns(3)
     with em1:
         _ce_dt_raw = str(item.get("created_at") or item.get("updated_at") or "")
@@ -1030,10 +1034,10 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     with eo2:
         e_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_ce_owner_name_{aid}", label_visibility="collapsed")
     if init_issue.strip():
-        e_issue = st.text_area("이슈", value=init_issue, placeholder="이슈", height="content", key=f"dlg_ce_issue_{aid}", label_visibility="collapsed")
+        e_issue = st.text_area("이슈", value=init_issue, placeholder="이슈", height=120, key=f"dlg_ce_issue_{aid}", label_visibility="collapsed")
     else:
         e_issue = ""
-    e_basic = st.text_area("코멘트", value=str(item.get("basic_comment") or ""), placeholder="코멘트", height=264, key=f"dlg_ce_basic_{aid}", label_visibility="collapsed")
+    e_basic = st.text_area("코멘트", value=str(item.get("basic_comment") or ""), placeholder="코멘트", height=240, key=f"dlg_ce_basic_{aid}", label_visibility="collapsed")
     _init_short = str(item.get("short_comment") or "")
     e_short = st.text_area("2. 축약형 (단신·인용용)", value=_init_short, placeholder="축약형 (단신·인용용)", height="content", key=f"dlg_ce_short_{aid}", label_visibility="collapsed") if _init_short.strip() else ""
     _init_risk = str(item.get("risk_comment") or "")
@@ -1042,9 +1046,6 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     e_check = st.text_area("4. 체크포인트", value=_init_check, placeholder="체크포인트", height="content", key=f"dlg_ce_chk_{aid}", label_visibility="collapsed") if _init_check.strip() else ""
     _init_cite = str(item.get("citations") or "")
     e_cite = st.text_area("인용 근거 및 출처", value=_init_cite, placeholder="인용 근거 및 출처", height=68, key=f"dlg_ce_cite_{aid}", label_visibility="collapsed")
-    _init_memo = str(item.get("memo") or "")
-    e_memo = st.text_input("메모", value=_init_memo, placeholder="메모", key=f"dlg_ce_memo_{aid}", label_visibility="collapsed")
-    e_pin = st.checkbox("상단 고정", value=bool(item.get("is_pinned")), key=f"dlg_ce_pin_{aid}")
 
     if ce_save_clicked:
         combined_query = (
@@ -1070,7 +1071,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
                 checkpoints=e_check.strip(),
                 citations=e_cite.strip(),
                 followup_qa=str(item.get("followup_qa") or ""),
-                memo=e_memo.strip(),
+                memo=str(item.get("memo") or "").strip(),
                 is_pinned=e_pin,
                 created_at=_ce_new_created,
                 media_outlet=e_outlet.strip(),
@@ -1147,7 +1148,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
     fce_h1, fce_h2, fce_h3 = st.columns([2.8, 0.9, 0.9], vertical_alignment="center")
     with fce_h1:
         st.markdown(
-            '<div class="otr-no-title-dialog"></div>'
+            '<div class="otr-no-title-dialog otr-ext-edit-dialog"></div>'
             '<h3 class="otr-dlg-top-title">팩트체크 수정</h3>',
             unsafe_allow_html=True,
         )
@@ -1165,7 +1166,11 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
             sync_vault_after_mutation(f"delete factcheck #{fid}")
             st.rerun()
     fce_err_slot = st.empty()
-    fe_title = st.text_input("기사 제목", value=raw_title, placeholder="기사 제목", key=f"dlg_fce_title_{fid}", label_visibility="collapsed")
+    ft1, ft2 = st.columns([3.6, 1.2], vertical_alignment="center")
+    with ft1:
+        fe_title = st.text_input("기사 제목", value=raw_title, placeholder="기사 제목", key=f"dlg_fce_title_{fid}", label_visibility="collapsed")
+    with ft2:
+        fe_pin = st.checkbox("상단 고정", value=bool(item.get("is_pinned")), key=f"dlg_fce_pin_{fid}")
     _fce_init_outlet = str(item.get("media_outlet") or "").strip()
     if not _fce_init_outlet:
         _m_fce_med = _re_mod.search(r"매체:\s*([^|]+)", str(item.get("memo") or ""))
@@ -1216,11 +1221,10 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
         fe_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_fce_owner_team_{fid}", label_visibility="collapsed")
     with fo2:
         fe_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_fce_owner_name_{fid}", label_visibility="collapsed")
-    fe_summary = st.text_area("팩트체크 총평", value=str(item.get("short_comment") or ""), placeholder="팩트체크 총평", height="content", key=f"dlg_fce_sum_{fid}", label_visibility="collapsed")
-    fe_chk = st.text_area("항목별 대조 내역", value=str(item.get("checkpoints") or ""), placeholder="항목별 대조 내역", height="content", key=f"dlg_fce_chk_{fid}", label_visibility="collapsed")
-    fe_corr = st.text_area("정정 및 사실 보완 요청 문안", value=str(item.get("basic_comment") or ""), placeholder="코멘트 / 정정 요청 문안", height=264, key=f"dlg_fce_corr_{fid}", label_visibility="collapsed")
+    fe_summary = st.text_area("팩트체크 총평", value=str(item.get("short_comment") or ""), placeholder="팩트체크 총평", height=120, key=f"dlg_fce_sum_{fid}", label_visibility="collapsed")
+    fe_chk = st.text_area("항목별 대조 내역", value=str(item.get("checkpoints") or ""), placeholder="항목별 대조 내역", height=120, key=f"dlg_fce_chk_{fid}", label_visibility="collapsed")
+    fe_corr = st.text_area("정정 및 사실 보완 요청 문안", value=str(item.get("basic_comment") or ""), placeholder="코멘트 / 정정 요청 문안", height=240, key=f"dlg_fce_corr_{fid}", label_visibility="collapsed")
     fe_cite = st.text_area("인용 근거 및 출처", value=str(item.get("citations") or ""), placeholder="인용 근거 및 출처", height=68, key=f"dlg_fce_cite_{fid}", label_visibility="collapsed")
-    fe_memo = st.text_input("메모", value=str(item.get("memo") or ""), placeholder="메모", key=f"dlg_fce_memo_{fid}", label_visibility="collapsed")
 
     if fce_save_clicked:
         if not fe_title.strip():
@@ -1241,8 +1245,8 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
                 checkpoints=fe_chk.strip(),
                 citations=fe_cite.strip(),
                 followup_qa=str(item.get("followup_qa") or ""),
-                memo=fe_memo.strip(),
-                is_pinned=bool(item.get("is_pinned")),
+                memo=str(item.get("memo") or "").strip(),
+                is_pinned=fe_pin,
                 created_at=_fce_new_created,
                 media_outlet=fe_outlet.strip(),
                 reporter=fe_reporter.strip(),
@@ -3800,11 +3804,7 @@ with tab_comment:
                             + (f"\n\n{auto_checkpoints_md}" if auto_checkpoints_md else "")
                         )
                     auto_citations_md = format_citations_text(gen_result.get("citations", []))
-                    auto_memo = (
-                        f"코멘트 생성 시 자동 저장 (첨부 참고자료: {', '.join(tab1_ref_labels)})"
-                        if tab1_ref_labels
-                        else "코멘트 생성 시 자동 저장"
-                    )
+                    auto_memo = ""
                     saved_aid = db.add_qa_archive(
                         crypto,
                         query=effective_query_text,
@@ -3973,7 +3973,7 @@ with tab_comment:
                             checkpoints=checkpoints_md,
                             citations=citations_md,
                             followup_qa=format_followup_qa_text(fq_items),
-                            memo="코멘트·후속 Q&A 자동 저장",
+                            memo="",
                             is_pinned=False,
                         )
                         sync_vault_after_mutation(f"update archive #{saved_aid} with followup qa")
@@ -4285,7 +4285,7 @@ with tab_comment:
                         checkpoints=ov_chk_md,
                         citations=ov_cite_md,
                         followup_qa=ov_qa_text,
-                        memo="원보이스 이슈 분석 시 자동 저장",
+                        memo="",
                         is_pinned=False,
                         author_role=current_role,
                     )
@@ -5523,7 +5523,7 @@ with tab_press:
                             checkpoints=_pb_auto_chk,
                             citations=_pb_auto_f,
                             followup_qa=_pb_auto_qa,
-                            memo=f"밀어내기 작성 시 자동 저장 · 타깃: {pb_media}",
+                            memo="",
                             author_role=current_role,
                         )
                         _pb_ref_t, _pb_ref_b = _build_comment_ref_doc_entry(
@@ -7863,7 +7863,7 @@ with tab_db:
                             checkpoints="",
                             citations=f"- 업로드 파일: {fname}",
                             followup_qa="",
-                            memo="데이터 업로드(코멘트)로 등록",
+                            memo="",
                             author_role=current_role,
                             media_outlet=du_media.strip(),
                             reporter=du_reporter.strip(),

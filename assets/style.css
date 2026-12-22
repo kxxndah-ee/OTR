@@ -1278,11 +1278,31 @@ div[data-testid="stTextArea"] textarea {
     white-space: nowrap !important;
 }
 
-/* 외부 대응 리스트 수정 팝업: 코멘트·정정문안 입력칸 고정 크기(초과 시 스크롤) 및 인용근거 절반 높이 */
+/* 외부 대응 리스트 수정 팝업: 콤팩트 간격 · 상단고정 줄바꿈 방지 · 질의/코멘트/인용근거 고정 크기(초과 시 스크롤) */
+[data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) > div:last-child {
+    padding-bottom: 0.75rem !important;
+}
+
+[data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stVerticalBlock"] {
+    gap: 0.45rem !important;
+}
+
+[data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stCheckbox"] label p {
+    white-space: nowrap !important;
+}
+
+:is([class*="st-key-dlg_ce_issue_"], [class*="st-key-dlg_fce_sum_"], [class*="st-key-dlg_fce_chk_"]) textarea {
+    height: 120px !important;
+    min-height: 120px !important;
+    max-height: 120px !important;
+    overflow-y: auto !important;
+    resize: none !important;
+}
+
 :is([class*="st-key-dlg_ce_basic_"], [class*="st-key-dlg_fce_corr_"]) textarea {
-    height: 264px !important;
-    min-height: 264px !important;
-    max-height: 264px !important;
+    height: 240px !important;
+    min-height: 240px !important;
+    max-height: 240px !important;
     overflow-y: auto !important;
     resize: none !important;
 }

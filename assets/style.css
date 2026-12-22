@@ -1197,7 +1197,8 @@ div[data-testid="stTextArea"] textarea {
 }
 
 /* 모든 팝업창(상세·수정·기사목록 등)을 화면 중앙의 통일된 적정 폭·높이로 배치 */
-.otr-wide-viewer-marker {
+.otr-wide-viewer-marker,
+.otr-no-title-dialog {
     display: none !important;
 }
 
@@ -1273,8 +1274,24 @@ div[data-testid="stTextArea"] textarea {
     color: #0F2942 !important;
 }
 
+[data-testid="stDialog"] [role="dialog"] [data-testid="stHorizontalBlock"]:has(.otr-dlg-top-title) {
+    align-items: center !important;
+}
+
+[data-testid="stDialog"] [role="dialog"] [data-testid="stHorizontalBlock"]:has(.otr-dlg-top-title) [data-testid="stElementContainer"],
+[data-testid="stDialog"] [role="dialog"] [data-testid="stHorizontalBlock"]:has(.otr-dlg-top-title) [data-testid="stMarkdown"],
+[data-testid="stDialog"] [role="dialog"] [data-testid="stHorizontalBlock"]:has(.otr-dlg-top-title) [data-testid="stMarkdownContainer"] {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
 [data-testid="stHorizontalBlock"] .otr-dlg-top-title {
-    padding-right: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 38px !important;
+    display: flex !important;
+    align-items: center !important;
+    line-height: 1.2 !important;
     white-space: nowrap !important;
 }
 
@@ -1285,6 +1302,10 @@ div[data-testid="stTextArea"] textarea {
 
 [data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stVerticalBlock"] {
     gap: 0.45rem !important;
+}
+
+[data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stElementContainer"]:has([data-testid="stCheckbox"]) {
+    width: 100% !important;
 }
 
 [data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stCheckbox"] {

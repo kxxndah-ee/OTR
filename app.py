@@ -966,7 +966,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     with ce_h1:
         st.markdown(
             '<div class="otr-no-title-dialog otr-ext-edit-dialog"></div>'
-            '<h3 class="otr-dlg-top-title">코멘트 수정</h3>',
+            '<div class="otr-dlg-top-title">코멘트 수정</div>',
             unsafe_allow_html=True,
         )
     with ce_h2:
@@ -1149,7 +1149,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
     with fce_h1:
         st.markdown(
             '<div class="otr-no-title-dialog otr-ext-edit-dialog"></div>'
-            '<h3 class="otr-dlg-top-title">팩트체크 수정</h3>',
+            '<div class="otr-dlg-top-title">팩트체크 수정</div>',
             unsafe_allow_html=True,
         )
     with fce_h2:
@@ -1357,7 +1357,7 @@ def open_ref_doc_edit_dialog(rd: dict[str, Any]) -> None:
     with rde_h1:
         st.markdown(
             '<div class="otr-wide-viewer-marker otr-no-title-dialog"></div>'
-            '<h3 class="otr-dlg-top-title">업로드 자료 수정</h3>',
+            '<div class="otr-dlg-top-title">업로드 자료 수정</div>',
             unsafe_allow_html=True,
         )
     with rde_h2:

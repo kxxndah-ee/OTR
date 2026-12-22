@@ -1287,6 +1287,19 @@ div[data-testid="stTextArea"] textarea {
     gap: 0.45rem !important;
 }
 
+[data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stCheckbox"] {
+    display: flex !important;
+    justify-content: flex-end !important;
+    width: 100% !important;
+}
+
+[data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stCheckbox"] > label {
+    justify-content: flex-end !important;
+    margin-left: auto !important;
+    margin-right: 0 !important;
+    padding-right: 0 !important;
+}
+
 [data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stCheckbox"] label p {
     white-space: nowrap !important;
 }

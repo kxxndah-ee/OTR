@@ -983,7 +983,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             sync_vault_after_mutation(f"delete comment #{aid}")
             st.rerun()
     ce_err_slot = st.empty()
-    et1, et2 = st.columns([3.6, 1.2], vertical_alignment="center")
+    et1, et2 = st.columns([3.8, 1.0], vertical_alignment="center")
     with et1:
         e_title = st.text_input("제목", value=init_title, placeholder="제목", key=f"dlg_ce_title_{aid}", label_visibility="collapsed")
     with et2:
@@ -1166,7 +1166,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
             sync_vault_after_mutation(f"delete factcheck #{fid}")
             st.rerun()
     fce_err_slot = st.empty()
-    ft1, ft2 = st.columns([3.6, 1.2], vertical_alignment="center")
+    ft1, ft2 = st.columns([3.8, 1.0], vertical_alignment="center")
     with ft1:
         fe_title = st.text_input("기사 제목", value=raw_title, placeholder="기사 제목", key=f"dlg_fce_title_{fid}", label_visibility="collapsed")
     with ft2:

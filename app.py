@@ -2200,16 +2200,15 @@ def render_accumulated_history_table(
 
     if mode in ("comment", "unified"):
         with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
-            _cm_col_spec = [0.50, 0.92, 0.78, 0.98, 3.42, 0.50, 0.50]
+            _cm_col_spec = [0.50, 0.92, 0.78, 0.98, 3.92, 0.50]
             with st.container(key=f"otr_ext_hdr_{state_prefix}"):
-                ch1, ch2, ch3, ch4, ch5, ch6, ch7 = st.columns(_cm_col_spec, vertical_alignment="center")
+                ch1, ch2, ch3, ch4, ch5, ch6 = st.columns(_cm_col_spec, vertical_alignment="center")
                 ch1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
                 ch2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
                 ch3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
                 ch4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
                 ch5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
                 ch6.markdown("", unsafe_allow_html=True)
-                ch7.markdown("", unsafe_allow_html=True)
 
             _last_off = len(page_items) - 1
             for offset, it in enumerate(page_items):
@@ -2246,7 +2245,7 @@ def render_accumulated_history_table(
                 _row_stripe = "even" if offset % 2 == 0 else "odd"
                 _row_last = "_last" if offset == _last_off else ""
                 with st.container(key=f"otr_ext_row_{_row_stripe}{_row_last}_{state_prefix}_{cur_page}_{offset}"):
-                    r1, r2, r3, r4, r5, r6, r7 = st.columns(_cm_col_spec, vertical_alignment="center")
+                    r1, r2, r3, r4, r5, r6 = st.columns(_cm_col_spec, vertical_alignment="center")
                     r1.markdown(
                         f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                         unsafe_allow_html=True,
@@ -2271,9 +2270,9 @@ def render_accumulated_history_table(
                         use_container_width=True,
                     ):
                         if is_fc_row:
-                            open_factcheck_view_dialog(it)
+                            open_factcheck_edit_dialog(it)
                         else:
-                            open_comment_view_dialog(it)
+                            open_comment_edit_dialog(it)
                     if is_fc_row:
                         memo_raw = str(it.get("memo") or "").strip()
                         _dl_body = (
@@ -2311,17 +2310,6 @@ def render_accumulated_history_table(
                         key=f"{state_prefix}_dl_{cid}_{cur_page}",
                         use_container_width=True,
                     )
-                    if r7.button(
-                        "",
-                        icon=":material/edit:",
-                        help="수정 / 삭제",
-                        key=f"{state_prefix}_edit_{cid}_{cur_page}",
-                        use_container_width=True,
-                    ):
-                        if is_fc_row:
-                            open_factcheck_edit_dialog(it)
-                        else:
-                            open_comment_edit_dialog(it)
 
         if total > 0:
             render_table_pagination(
@@ -2334,16 +2322,15 @@ def render_accumulated_history_table(
 
     # 4번 탭 팩트체크 외부 대응 리스트도 코멘트 탭 리스트와 동일한 10줄 표·제목 클릭 원문 열기 형태
     with st.container(border=True, key=f"otr_ext_tbl_{state_prefix}"):
-        _fc_col_spec = [0.50, 0.92, 0.78, 0.98, 3.42, 0.50, 0.50]
+        _fc_col_spec = [0.50, 0.92, 0.78, 0.98, 3.92, 0.50]
         with st.container(key=f"otr_ext_hdr_{state_prefix}"):
-            fh1, fh2, fh3, fh4, fh5, fh6, fh7 = st.columns(_fc_col_spec, vertical_alignment="center")
+            fh1, fh2, fh3, fh4, fh5, fh6 = st.columns(_fc_col_spec, vertical_alignment="center")
             fh1.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>No</div>", unsafe_allow_html=True)
             fh2.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>날짜</div>", unsafe_allow_html=True)
             fh3.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>분류</div>", unsafe_allow_html=True)
             fh4.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>매체</div>", unsafe_allow_html=True)
             fh5.markdown("<div style='text-align:center;font-weight:700;white-space:nowrap;'>제목</div>", unsafe_allow_html=True)
             fh6.markdown("", unsafe_allow_html=True)
-            fh7.markdown("", unsafe_allow_html=True)
 
         _fc_last_off = len(page_items) - 1
         for offset, it in enumerate(page_items):
@@ -2363,7 +2350,7 @@ def render_accumulated_history_table(
             _fc_stripe = "even" if offset % 2 == 0 else "odd"
             _fc_last = "_last" if offset == _fc_last_off else ""
             with st.container(key=f"otr_ext_row_{_fc_stripe}{_fc_last}_{state_prefix}_{cur_page}_{offset}"):
-                fr1, fr2, fr3, fr4, fr5, fr6, fr7 = st.columns(_fc_col_spec, vertical_alignment="center")
+                fr1, fr2, fr3, fr4, fr5, fr6 = st.columns(_fc_col_spec, vertical_alignment="center")
                 fr1.markdown(
                     f"<div style='text-align:center;font-size:0.86rem;white-space:nowrap;'>{row_no}</div>",
                     unsafe_allow_html=True,
@@ -2387,7 +2374,7 @@ def render_accumulated_history_table(
                     key=f"{state_prefix}_open_{fid}_{cur_page}",
                     use_container_width=True,
                 ):
-                    open_factcheck_view_dialog(it)
+                    open_factcheck_edit_dialog(it)
                 fc_dl_body = (
                     f"[기사 제목] {raw_title}\n"
                     f"[일자] {dt_short}\n"
@@ -2408,14 +2395,6 @@ def render_accumulated_history_table(
                     key=f"{state_prefix}_dl_{fid}_{cur_page}",
                     use_container_width=True,
                 )
-                if fr7.button(
-                    "",
-                    icon=":material/edit:",
-                    help="팩트체크 수정 / 삭제",
-                    key=f"{state_prefix}_edit_{fid}_{cur_page}",
-                    use_container_width=True,
-                ):
-                    open_factcheck_edit_dialog(it)
 
     if total > 0:
         render_table_pagination(

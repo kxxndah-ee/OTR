@@ -2215,7 +2215,11 @@ def render_accumulated_history_table(
     10건 초과 시 화살표(< / >) 버튼으로 다음·이전 페이지 이동을 지원합니다.
     """
     st.divider()
-    sorted_items = sorted(items, key=lambda x: (str(x.get("created_at", "")), int(x.get("id", 0))), reverse=True)
+    sorted_items = sorted(
+        items,
+        key=lambda x: (1 if x.get("is_pinned") else 0, str(x.get("created_at", "")), int(x.get("id", 0))),
+        reverse=True,
+    )
     total = len(sorted_items)
     st.markdown(f"**{section_title} ({total}건)**")
 
@@ -2275,9 +2279,8 @@ def render_accumulated_history_table(
                 if not outlet_disp:
                     outlet_disp = "-"
                 reporter_disp = str(it.get("reporter") or "").strip()
-                _title_btn_lbl = _escape_btn_label(
-                    f"[고정] {title_line}" if it.get("is_pinned") else title_line
-                )
+                _title_btn_lbl = _escape_btn_label(title_line)
+                _pin_icon = ":material/push_pin:" if it.get("is_pinned") else None
                 _row_stripe = "even" if offset % 2 == 0 else "odd"
                 _row_last = "_last" if offset == _last_off else ""
                 with st.container(key=f"otr_ext_row_{_row_stripe}{_row_last}_{state_prefix}_{cur_page}_{offset}"):
@@ -2301,6 +2304,7 @@ def render_accumulated_history_table(
                     )
                     if r5.button(
                         _title_btn_lbl,
+                        icon=_pin_icon,
                         type="tertiary",
                         key=f"{state_prefix}_open_{cid}_{cur_page}",
                         use_container_width=True,
@@ -2406,6 +2410,7 @@ def render_accumulated_history_table(
                 )
                 if fr5.button(
                     _escape_btn_label(raw_title or "(제목 없음)"),
+                    icon=":material/push_pin:" if it.get("is_pinned") else None,
                     type="tertiary",
                     key=f"{state_prefix}_open_{fid}_{cur_page}",
                     use_container_width=True,

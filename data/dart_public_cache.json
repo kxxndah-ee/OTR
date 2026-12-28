@@ -1,9 +1,20 @@
 {
   "stock_code": "003070",
   "company_name": "코오롱글로벌",
-  "synced_at": "2026-12-28 14:17:18",
+  "synced_at": "2026-12-29 03:43:33",
   "full_history_loaded": true,
   "disclosures": [
+    {
+      "rcept_no": "20261228800742",
+      "stock_code": "003070",
+      "corp_name": "코오롱글로벌",
+      "report_nm": "[기재정정]유형자산처분결정",
+      "rcept_dt": "20261228",
+      "flr_nm": "코오롱글로벌",
+      "pblntf_ty": "기타공시",
+      "summary": "코오롱글로벌은 유형자산처분결정에 대한 기재정정 공시를 제출했습니다.",
+      "dart_url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261228800742"
+    },
     {
       "rcept_no": "20261223800822",
       "stock_code": "003070",
@@ -26647,7 +26658,7 @@
       "amount_krw": 52797906906.0,
       "amount_display": "528억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26659,7 +26670,7 @@
       "amount_krw": 2129552865232.0,
       "amount_display": "21,296억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26671,7 +26682,7 @@
       "amount_krw": 345.2,
       "amount_display": "345.2%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26683,7 +26694,7 @@
       "amount_krw": 2448207468101.0,
       "amount_display": "24,482억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26695,7 +26706,7 @@
       "amount_krw": 108461823510.0,
       "amount_display": "1,085억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26707,7 +26718,7 @@
       "amount_krw": 5.09,
       "amount_display": "5.09%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26719,7 +26730,7 @@
       "amount_krw": 709198867017.0,
       "amount_display": "7,092억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26731,7 +26742,7 @@
       "amount_krw": 3157406335118.0,
       "amount_display": "31,574억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26743,7 +26754,7 @@
       "amount_krw": -200362805739.0,
       "amount_display": "-2,004억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26755,7 +26766,7 @@
       "amount_krw": 2684430963154.0,
       "amount_display": "26,844억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26767,7 +26778,7 @@
       "amount_krw": 332.3,
       "amount_display": "332.3%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26779,7 +26790,7 @@
       "amount_krw": 2273914566054.0,
       "amount_display": "22,739억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26791,7 +26802,7 @@
       "amount_krw": 3650749780.0,
       "amount_display": "36.5억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26803,7 +26814,7 @@
       "amount_krw": 0.14,
       "amount_display": "0.14%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26815,7 +26826,7 @@
       "amount_krw": 684395536149.0,
       "amount_display": "6,844억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26827,7 +26838,7 @@
       "amount_krw": 2958310102203.0,
       "amount_display": "29,583억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26839,7 +26850,7 @@
       "amount_krw": 22516469837.0,
       "amount_display": "225억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26851,7 +26862,7 @@
       "amount_krw": 2911960747188.0,
       "amount_display": "29,120억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26863,7 +26874,7 @@
       "amount_krw": 356.4,
       "amount_display": "356.4%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26875,7 +26886,7 @@
       "amount_krw": 2123999589045.0,
       "amount_display": "21,240억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26887,7 +26898,7 @@
       "amount_krw": -56668787248.0,
       "amount_display": "-567억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26899,7 +26910,7 @@
       "amount_krw": -1.95,
       "amount_display": "-1.95%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26911,7 +26922,7 @@
       "amount_krw": 595946312862.0,
       "amount_display": "5,959억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26923,7 +26934,7 @@
       "amount_krw": 2719945901907.0,
       "amount_display": "27,199억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26935,7 +26946,7 @@
       "amount_krw": -117145427.0,
       "amount_display": "-1.2억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26947,7 +26958,7 @@
       "amount_krw": 2663480259991.0,
       "amount_display": "26,635억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26959,7 +26970,7 @@
       "amount_krw": 364.3,
       "amount_display": "364.3%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26971,7 +26982,7 @@
       "amount_krw": 2017469542758.0,
       "amount_display": "20,175억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26983,7 +26994,7 @@
       "amount_krw": 12788879964.0,
       "amount_display": "128억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -26995,7 +27006,7 @@
       "amount_krw": 0.48,
       "amount_display": "0.48%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27007,7 +27018,7 @@
       "amount_krw": 553830945167.0,
       "amount_display": "5,538억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27019,7 +27030,7 @@
       "amount_krw": 2571300487925.0,
       "amount_display": "25,713억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27031,7 +27042,7 @@
       "amount_krw": 142130138551.0,
       "amount_display": "1,421억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27043,7 +27054,7 @@
       "amount_krw": 2602076874673.0,
       "amount_display": "26,021억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27055,7 +27066,7 @@
       "amount_krw": 403.0,
       "amount_display": "403.0%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27067,7 +27078,7 @@
       "amount_krw": 2270737072633.0,
       "amount_display": "22,707억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27079,7 +27090,7 @@
       "amount_krw": 166687315258.0,
       "amount_display": "1,667억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27091,7 +27102,7 @@
       "amount_krw": 6.41,
       "amount_display": "6.41%",
       "unit": "%",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27103,7 +27114,7 @@
       "amount_krw": 563410513551.0,
       "amount_display": "5,634억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     },
     {
       "stock_code": "003070",
@@ -27115,12 +27126,23 @@
       "amount_krw": 2834147586184.0,
       "amount_display": "28,341억원",
       "unit": "억원",
-      "updated_at": "2026-12-28 14:17:07"
+      "updated_at": "2026-12-29 03:43:19"
     }
   ],
   "media_articles": [
     {
-      "id": 57,
+      "id": 61,
+      "stock_code": "003070",
+      "outlet": "매일경제",
+      "title": "'시공순위 16위' 태영건설, 부동산 PF 위기에 워크아웃 신청(종합)",
+      "snippet": "'시공순위 16위' 태영건설, 부동산 PF 위기에 워크아웃 신청(종합) 매일경제 마켓",
+      "url": "https://news.google.com/rss/articles/CBMiUEFVX3lxTE1zY05ybUU0RU9HUVMzaXd6dkttNkRPMl9xNVFlbG04UHlQYUQwSnl4QlN4VUJkLW5pOWhqNzhia3BOX0RmRzBJbl9uQ1BNWXBx?oc=5",
+      "published_at": "2026-12-28",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:33"
+    },
+    {
+      "id": 1,
       "stock_code": "003070",
       "outlet": "매일경제",
       "title": "[MK 골든크로스 돌파종목 : 코오롱(002020) & 풍산홀딩스(005810)]",
@@ -27128,10 +27150,21 @@
       "url": "https://news.google.com/rss/articles/CBMiUkFVX3lxTE5xLWNQSkdfMjRydnY0aDVkOGdIaXBzdXRyckxZejdfV2tuendTVXBJelZ0U2UzRXlrWGFHMHJzb3p5OWVxdVJNY3h6SjNHRFlHdXc?oc=5",
       "published_at": "2026-12-28",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:18"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
-      "id": 1,
+      "id": 39,
+      "stock_code": "003070",
+      "outlet": "딜사이트",
+      "title": "서울 정비사업 91% 수의계약…공정위, 건설사 담합 겨눈 칼끝",
+      "snippet": "서울 정비사업 91% 수의계약…공정위, 건설사 담합 겨눈 칼끝 딜사이트",
+      "url": "https://news.google.com/rss/articles/CBMiT0FVX3lxTFBzbE5sTXlHSW56dk0zdTFqV1dXbnd0aF9CX0I3V09VUkJaY3B6SF81aDBWQUdCRU1NYi1OLWVaM3BNbUFiaGFsSmZtWlBmcDg?oc=5",
+      "published_at": "2026-12-27",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:33"
+    },
+    {
+      "id": 2,
       "stock_code": "003070",
       "outlet": "한국경제",
       "title": "김정우 기자 - 한경매거진",
@@ -27139,10 +27172,10 @@
       "url": "https://news.google.com/rss/articles/CBMiY0FVX3lxTE82U1JyQXY1d2JhT2QzamhoNWRmZ0RGSXFON0p4bzlieGlvUG9SOEZZUUVuZk5OSk5Kb1ViWW9qM3kzRW5kdkNWLVBwV2kxTl9mN0QzU2gwc29kaWVlNGx3QWRMSQ?oc=5",
       "published_at": "2026-12-27",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
-      "id": 2,
+      "id": 3,
       "stock_code": "003070",
       "outlet": "더벨",
       "title": "[건설부동산 인사 풍향계] 신영그룹, '오너 2세' 정무경 계열사 대표로",
@@ -27150,18 +27183,29 @@
       "url": "https://news.google.com/rss/articles/CBMifkFVX3lxTE8yZWxKOGQ1NkRrYTFoaXpIWUJaN3l1UGVNSWZDWHk5Z2J4NkthY3FkUW5ZRVhhQVd5OWRnNG51TFBVRlh1SHN2LS1SZUhmYVVFdWxnc3ViMHNrN0lLdV9wcVZ3MkZybE5XYWx1WEwtM0oxbTBuQXVneFB2dWdlZw?oc=5",
       "published_at": "2026-12-24",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
-      "id": 13,
+      "id": 7,
       "stock_code": "003070",
-      "outlet": "한국경제",
-      "title": "한경유레카 - 한경유레카",
-      "snippet": "한경유레카 한경유레카",
-      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE8wQUZ6RTJ1RGx3UHlHYXpSWG5iLWdGQkhYc1hrUUJyelNwYUtyMkstVG5lNF9yYlVoUmNRN2lMUHNHR19zelF1YWQweEtTQ2tuN0NMWnlFTV9DQQ?oc=5",
+      "outlet": "매일경제",
+      "title": "고요한 독채에 노천탕 … 'K료칸'이 뜬다",
+      "snippet": "고요한 독채에 노천탕 … 'K료칸'이 뜬다 매일경제",
+      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTFAzTnRQcUctNUFMVGtxSkdKcXZ4bEhjVld5S1M3empOQkszNzE3VDd2UUlNd0xhX1NobEsxZ3ZjSnN6VzY5VnlUWTRERWxDekwtQzBUUXd3?oc=5",
       "published_at": "2026-12-23",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 6,
+      "stock_code": "003070",
+      "outlet": "한국경제",
+      "title": "코오롱글로벌 수주공시 - 서평택-팽성,팽성-고덕#3 전력구공사 876억원 (매출액대비 3.26 %)",
+      "snippet": "코오롱글로벌 수주공시 - 서평택-팽성,팽성-고덕#3 전력구공사 876억원 (매출액대비 3.26 %) 한국경제",
+      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE5ZbzIzQmp2dlNPb1FtTVhaS0ZlUkNINHZ1d2VUbXJiS2tCalRLZXFqclB0STMyS0dSRS1ETE1OdUxldDdTOTBEcVpsa0hSRmp1eWdKaDZZdlUwZw?oc=5",
+      "published_at": "2026-12-23",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
     },
     {
       "id": 5,
@@ -27172,51 +27216,62 @@
       "url": "https://news.google.com/rss/articles/CBMiXkFVX3lxTE5nNWtIeFVodV9OaV90MTNTYUl1QkYyeF9MVzVIZTZMVWRiclIxZ3hwTDdnX2l2YkpYQkVjeUFpSWdGV0ZWcWlzZXJQcnU2SVRSZDRBNWpBWW5wN0F0SGc?oc=5",
       "published_at": "2026-12-23",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
       "id": 4,
       "stock_code": "003070",
       "outlet": "한국경제",
-      "title": "코오롱글로벌 수주공시 - 서평택-팽성,팽성-고덕#3 전력구공사 876억원 (매출액대비 3.26 %)",
-      "snippet": "코오롱글로벌 수주공시 - 서평택-팽성,팽성-고덕#3 전력구공사 876억원 (매출액대비 3.26 %) 한국경제",
-      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE5ZbzIzQmp2dlNPb1FtTVhaS0ZlUkNINHZ1d2VUbXJiS2tCalRLZXFqclB0STMyS0dSRS1ETE1OdUxldDdTOTBEcVpsa0hSRmp1eWdKaDZZdlUwZw?oc=5",
+      "title": "한경유레카 - 한경유레카",
+      "snippet": "한경유레카 한경유레카",
+      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE8wQUZ6RTJ1RGx3UHlHYXpSWG5iLWdGQkhYc1hrUUJyelNwYUtyMkstVG5lNF9yYlVoUmNRN2lMUHNHR19zelF1YWQweEtTQ2tuN0NMWnlFTV9DQQ?oc=5",
       "published_at": "2026-12-23",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
-      "id": 3,
+      "id": 14,
       "stock_code": "003070",
       "outlet": "매일경제",
-      "title": "고요한 독채에 노천탕 … 'K료칸'이 뜬다",
-      "snippet": "고요한 독채에 노천탕 … 'K료칸'이 뜬다 매일경제",
-      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTFAzTnRQcUctNUFMVGtxSkdKcXZ4bEhjVld5S1M3empOQkszNzE3VDd2UUlNd0xhX1NobEsxZ3ZjSnN6VzY5VnlUWTRERWxDekwtQzBUUXd3?oc=5",
-      "published_at": "2026-12-23",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 60,
-      "stock_code": "003070",
-      "outlet": "매일경제",
-      "title": "코오롱그룹, 4세 경영 체제 개막…이규호 회장 선임",
-      "snippet": "코오롱그룹, 4세 경영 체제 개막…이규호 회장 선임 매일경제TV",
-      "url": "https://news.google.com/rss/articles/CBMiaEFVX3lxTFBlVE5GbWdKOHliMVNFaU1GY0dNWmhRcnFWMEpsdml2a054NVB5NXhKYmRNcVZ3VkFaSHZZYVZxMkhRSTlYTm1LY0h5cU5RXzEzVnRjVndGMFBsNFJIN2gwMy1VVzN6MVB3?oc=5",
+      "title": "(주)코오롱 (정정)단일판매ㆍ공급계약체결(자회사의 주요경영사항)",
+      "snippet": "(주)코오롱 (정정)단일판매ㆍ공급계약체결(자회사의 주요경영사항) 매일경제",
+      "url": "https://news.google.com/rss/articles/CBMiXkFVX3lxTFA0RjZ1SkJObWp4TU5nd3NqRkFuY2FTRERHbkwwcWttYXZLbFVmdDlHTGRFNTJ2d09ZNVFWVFY5OVplQVJFVi1oU1Y1SHFTTWdwY3BuYzBST2VuR3c3ekE?oc=5",
       "published_at": "2026-12-21",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:18"
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 13,
+      "stock_code": "003070",
+      "outlet": "매일경제",
+      "title": "코오롱글로벌(주) (정정)단일판매ㆍ공급계약체결",
+      "snippet": "코오롱글로벌(주) (정정)단일판매ㆍ공급계약체결 매일경제",
+      "url": "https://news.google.com/rss/articles/CBMiXkFVX3lxTE9JdXVBaWtWWUdhU2lyYzRnVi1lWldpbWJmMEZXd3JHVzBpYllCS09LYVJJdFRyUE9VMXozU1N2dzVMNW1YSVJ5YW4tQmFtNWExLVc3TVJfUExmQjRiUUE?oc=5",
+      "published_at": "2026-12-21",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 12,
+      "stock_code": "003070",
+      "outlet": "한국경제",
+      "title": "코오롱그룹, 이규호 회장 체제 출범…AI·신사업 역량 강화",
+      "snippet": "코오롱그룹, 이규호 회장 체제 출범…AI·신사업 역량 강화 한국경제",
+      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE03UmJGT3p5U0V0TURldDhFakwyeU9QV01EVVdRVTFpMUJiNXJuVmV5c3A0N09EUzF1Z3puYVJlNkZGRzgxbWFxY3hSY0d5bGhHQnpJQ2NFRldwZw?oc=5",
+      "published_at": "2026-12-21",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
     },
     {
       "id": 11,
       "stock_code": "003070",
-      "outlet": "매일경제",
-      "title": "이웅렬 이어 이규호 시대 열렸다...코오롱그룹 ‘4세 경영’ 본격화",
-      "snippet": "이웅렬 이어 이규호 시대 열렸다...코오롱그룹 ‘4세 경영’ 본격화 매일경제",
-      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTE1nNS1zdVFaOVRPQVEzSUZoOV83MjFwZ05iaUVEMkgtR1NJZE9ZVGV4NENldXVZaExSeDFBM0VZVlNTRWRWVUN0a19BWjdQSXJhSE9BcG5B?oc=5",
+      "outlet": "한국경제",
+      "title": "'지주사 지분 0%' 코오롱 이규호 체제 출범…84년생 회장으로 4세 경영 본격화 - 한경매거진",
+      "snippet": "'지주사 지분 0%' 코오롱 이규호 체제 출범…84년생 회장으로 4세 경영 본격화 한경매거진",
+      "url": "https://news.google.com/rss/articles/CBMibEFVX3lxTFBTZ2dpUFMxa2JISjEwYkxtWThhbDdUQlFVRUVhdUFFYVRMbTJQQkZob1U1ZGtqSGoyRmhJZXlrcmEweHZudDJ3akVMd1pTR0hxZEEzaVB6Z3Z0cEhVOTVyWUtXUVFfYXVFRXJmMQ?oc=5",
       "published_at": "2026-12-21",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
       "id": 10,
@@ -27227,65 +27282,32 @@
       "url": "https://news.google.com/rss/articles/CBMiVEFVX3lxTE9USjhPeEVZTXR3S1JGSFR0LWVDQnVabkROWnk5T1NqVVNJZ3pCMUZIX1I3bGVsdHpSVkNzYXpfcDNoS29YZGJzSS16anJFMU5WTUt1bQ?oc=5",
       "published_at": "2026-12-21",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
       "id": 9,
       "stock_code": "003070",
-      "outlet": "한국경제",
-      "title": "'지주사 지분 0%' 코오롱 이규호 체제 출범…84년생 회장으로 4세 경영 본격화 - 한경매거진",
-      "snippet": "'지주사 지분 0%' 코오롱 이규호 체제 출범…84년생 회장으로 4세 경영 본격화 한경매거진",
-      "url": "https://news.google.com/rss/articles/CBMibEFVX3lxTFBTZ2dpUFMxa2JISjEwYkxtWThhbDdUQlFVRUVhdUFFYVRMbTJQQkZob1U1ZGtqSGoyRmhJZXlrcmEweHZudDJ3akVMd1pTR0hxZEEzaVB6Z3Z0cEhVOTVyWUtXUVFfYXVFRXJmMQ?oc=5",
+      "outlet": "매일경제",
+      "title": "이웅렬 이어 이규호 시대 열렸다...코오롱그룹 ‘4세 경영’ 본격화",
+      "snippet": "이웅렬 이어 이규호 시대 열렸다...코오롱그룹 ‘4세 경영’ 본격화 매일경제",
+      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTE1nNS1zdVFaOVRPQVEzSUZoOV83MjFwZ05iaUVEMkgtR1NJZE9ZVGV4NENldXVZaExSeDFBM0VZVlNTRWRWVUN0a19BWjdQSXJhSE9BcG5B?oc=5",
       "published_at": "2026-12-21",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
       "id": 8,
       "stock_code": "003070",
-      "outlet": "한국경제",
-      "title": "코오롱그룹, 이규호 회장 체제 출범…AI·신사업 역량 강화",
-      "snippet": "코오롱그룹, 이규호 회장 체제 출범…AI·신사업 역량 강화 한국경제",
-      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE03UmJGT3p5U0V0TURldDhFakwyeU9QV01EVVdRVTFpMUJiNXJuVmV5c3A0N09EUzF1Z3puYVJlNkZGRzgxbWFxY3hSY0d5bGhHQnpJQ2NFRldwZw?oc=5",
+      "outlet": "매일경제",
+      "title": "코오롱그룹, 4세 경영 체제 개막…이규호 회장 선임",
+      "snippet": "코오롱그룹, 4세 경영 체제 개막…이규호 회장 선임 매일경제TV",
+      "url": "https://news.google.com/rss/articles/CBMiaEFVX3lxTFBlVE5GbWdKOHliMVNFaU1GY0dNWmhRcnFWMEpsdml2a054NVB5NXhKYmRNcVZ3VkFaSHZZYVZxMkhRSTlYTm1LY0h5cU5RXzEzVnRjVndGMFBsNFJIN2gwMy1VVzN6MVB3?oc=5",
       "published_at": "2026-12-21",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
-      "id": 7,
-      "stock_code": "003070",
-      "outlet": "매일경제",
-      "title": "코오롱글로벌(주) (정정)단일판매ㆍ공급계약체결",
-      "snippet": "코오롱글로벌(주) (정정)단일판매ㆍ공급계약체결 매일경제",
-      "url": "https://news.google.com/rss/articles/CBMiXkFVX3lxTE9JdXVBaWtWWUdhU2lyYzRnVi1lWldpbWJmMEZXd3JHVzBpYllCS09LYVJJdFRyUE9VMXozU1N2dzVMNW1YSVJ5YW4tQmFtNWExLVc3TVJfUExmQjRiUUE?oc=5",
-      "published_at": "2026-12-21",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 6,
-      "stock_code": "003070",
-      "outlet": "매일경제",
-      "title": "(주)코오롱 (정정)단일판매ㆍ공급계약체결(자회사의 주요경영사항)",
-      "snippet": "(주)코오롱 (정정)단일판매ㆍ공급계약체결(자회사의 주요경영사항) 매일경제",
-      "url": "https://news.google.com/rss/articles/CBMiXkFVX3lxTFA0RjZ1SkJObWp4TU5nd3NqRkFuY2FTRERHbkwwcWttYXZLbFVmdDlHTGRFNTJ2d09ZNVFWVFY5OVplQVJFVi1oU1Y1SHFTTWdwY3BuYzBST2VuR3c3ekE?oc=5",
-      "published_at": "2026-12-21",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 14,
-      "stock_code": "003070",
-      "outlet": "매일경제",
-      "title": "현재가 - 종목속보",
-      "snippet": "현재가 - 종목속보 매일경제TV",
-      "url": "https://news.google.com/rss/articles/CBMif0FVX3lxTE12dVlQdjdlWm5HdHJVQ0hsc1dRV3YzUVpqV0NZS2NES0hHWTBJT2RjbDdJRlJ1TnpTSlY4OTl3TTNyV1BqVGF3MlFWWmZfbnI2MVlTMmRuNWZBTVlSbUhMUGVOSUEzdzF3V2V6UEh1d3J3a0NqbGU2UDlpdXM4LVk?oc=5",
-      "published_at": "2026-12-20",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 12,
+      "id": 16,
       "stock_code": "003070",
       "outlet": "한국경제",
       "title": "볼케이노 Today AI Pick! (06/11) QLC & 석유 - 한경유레카",
@@ -27293,21 +27315,21 @@
       "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE1sWkp1WXp4Sk0xLVBHYzJKdG9vUnZzR2pkaVN3eDVJS2stWHFVNC1xQXNRdW9GeGh4QkdON1R6ZUdTQVN4ZGVWa0pFMEhwQmtQN1FNcFUtTDhTUQ?oc=5",
       "published_at": "2026-12-20",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 16,
-      "stock_code": "003070",
-      "outlet": "매일경제",
-      "title": "코오롱글로벌(주) (정정)단일판매ㆍ공급계약 체결(자율공시)",
-      "snippet": "코오롱글로벌(주) (정정)단일판매ㆍ공급계약 체결(자율공시) 매일경제 마켓",
-      "url": "https://news.google.com/rss/articles/CBMiW0FVX3lxTE83dEJlTG1rT1ZsdWQxMkRXaTVHYnM0ay1EUUpDNlBRMGlTMjBGQ2RNdDVodzU5R3FBRi05Z3NXUHhrZ2doU2ZaMzZJSk12anh0dDctTkV5V1VpbzA?oc=5",
-      "published_at": "2026-12-18",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
       "id": 15,
+      "stock_code": "003070",
+      "outlet": "매일경제",
+      "title": "현재가 - 종목속보",
+      "snippet": "현재가 - 종목속보 매일경제TV",
+      "url": "https://news.google.com/rss/articles/CBMif0FVX3lxTE12dVlQdjdlWm5HdHJVQ0hsc1dRV3YzUVpqV0NZS2NES0hHWTBJT2RjbDdJRlJ1TnpTSlY4OTl3TTNyV1BqVGF3MlFWWmZfbnI2MVlTMmRuNWZBTVlSbUhMUGVOSUEzdzF3V2V6UEh1d3J3a0NqbGU2UDlpdXM4LVk?oc=5",
+      "published_at": "2026-12-20",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 18,
       "stock_code": "003070",
       "outlet": "매일경제",
       "title": "투자전략",
@@ -27315,7 +27337,40 @@
       "url": "https://news.google.com/rss/articles/CBMihwFBVV95cUxOWTlWZG5fZ1AxNzZWMEhKRjJMcVprM3ZwN1ozVHFBczdJY1VxdHphNzVfRjlORGZteXNTNEN6d3JDWm1kNnpwU0gzZGpYc2Rla0ZKVTZpa0ctRml2cnpWTGZ5N2UzdGd3TDF0Y29EcXBkQXVmNmxXSUpzYUJOQUFIYTNESndhVWM?oc=5",
       "published_at": "2026-12-18",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 17,
+      "stock_code": "003070",
+      "outlet": "매일경제",
+      "title": "코오롱글로벌(주) (정정)단일판매ㆍ공급계약 체결(자율공시)",
+      "snippet": "코오롱글로벌(주) (정정)단일판매ㆍ공급계약 체결(자율공시) 매일경제 마켓",
+      "url": "https://news.google.com/rss/articles/CBMiW0FVX3lxTE83dEJlTG1rT1ZsdWQxMkRXaTVHYnM0ay1EUUpDNlBRMGlTMjBGQ2RNdDVodzU5R3FBRi05Z3NXUHhrZ2doU2ZaMzZJSk12anh0dDctTkV5V1VpbzA?oc=5",
+      "published_at": "2026-12-18",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 21,
+      "stock_code": "003070",
+      "outlet": "딜사이트",
+      "title": "[공시모음] 코오롱글로벌, 벌교~주암 도로공사 10억 증액 外",
+      "snippet": "[공시모음] 코오롱글로벌, 벌교~주암 도로공사 10억 증액 外 딜사이트",
+      "url": "https://news.google.com/rss/articles/CBMiT0FVX3lxTE9hSk9pd0VOREE1b2ZIUGlES283RGZ0Q3hoWE16Ym5iQ3pnWFFpM3d1Y1dtZVNReTV0T2VqcWoyQldmUGJqYXBOdWVEUTh2SzA?oc=5",
+      "published_at": "2026-12-16",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 20,
+      "stock_code": "003070",
+      "outlet": "매일경제",
+      "title": "\"잠수함·전투기 소재로 쌓은 기술… 이젠 발사체·위성부품에 담을 것\"",
+      "snippet": "\"잠수함·전투기 소재로 쌓은 기술… 이젠 발사체·위성부품에 담을 것\" 매일경제",
+      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTE9GMk1oNm5ONDVNbXNLMnAyNUprSTN1SmhKNlFBbjJ3b2E0TXhJS3I1ZUdSVnBwQXVyaDk0bFdwdTVtYW44dkpJZ1EwV3hIdlpVTnRuOTdn?oc=5",
+      "published_at": "2026-12-16",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
     },
     {
       "id": 19,
@@ -27326,65 +27381,10 @@
       "url": "https://news.google.com/rss/articles/CBMiUkFVX3lxTE84UVlBMkt2OXNrTlcxLTBCSUlLNzRkaTVBOGxPUDRXdUk2SWF2ZHhrNFI2dk1tclJtaVcycWxSS1JpQWhIbVlnaE5HN1Bmc1ZkRGc?oc=5",
       "published_at": "2026-12-16",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
-      "id": 18,
-      "stock_code": "003070",
-      "outlet": "매일경제",
-      "title": "\"잠수함·전투기 소재로 쌓은 기술… 이젠 발사체·위성부품에 담을 것\"",
-      "snippet": "\"잠수함·전투기 소재로 쌓은 기술… 이젠 발사체·위성부품에 담을 것\" 매일경제",
-      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTE9GMk1oNm5ONDVNbXNLMnAyNUprSTN1SmhKNlFBbjJ3b2E0TXhJS3I1ZUdSVnBwQXVyaDk0bFdwdTVtYW44dkpJZ1EwV3hIdlpVTnRuOTdn?oc=5",
-      "published_at": "2026-12-16",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 17,
-      "stock_code": "003070",
-      "outlet": "딜사이트",
-      "title": "[공시모음] 코오롱글로벌, 벌교~주암 도로공사 10억 증액 外",
-      "snippet": "[공시모음] 코오롱글로벌, 벌교~주암 도로공사 10억 증액 外 딜사이트",
-      "url": "https://news.google.com/rss/articles/CBMiT0FVX3lxTE9hSk9pd0VOREE1b2ZIUGlES283RGZ0Q3hoWE16Ym5iQ3pnWFFpM3d1Y1dtZVNReTV0T2VqcWoyQldmUGJqYXBOdWVEUTh2SzA?oc=5",
-      "published_at": "2026-12-16",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 23,
-      "stock_code": "003070",
-      "outlet": "매일경제",
-      "title": "공정위, 대형 건설사 9곳 동시 조사…담합·리베이트 의혹",
-      "snippet": "공정위, 대형 건설사 9곳 동시 조사…담합·리베이트 의혹 매일경제 마켓",
-      "url": "https://news.google.com/rss/articles/CBMiUkFVX3lxTFB5eURYUHVtSVBkbC1PbWFjRFpQZ3JaZWJndmpqYlBabndMTGkzWHJEVGJidGVEdVFkMlk5SGxaMWxqb0tlb1h1YXBOMHQwT2paVHc?oc=5",
-      "published_at": "2026-12-14",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 22,
-      "stock_code": "003070",
-      "outlet": "한국경제",
-      "title": "공정위, 현대건설 등 대형 건설사 9곳 현장조사…재건축 입찰 담합 혐의",
-      "snippet": "공정위, 현대건설 등 대형 건설사 9곳 현장조사…재건축 입찰 담합 혐의 한국경제",
-      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE1Jd2R0SWtDTTBXS0ZMTjU1YnFXY01MTktXTVFtdHY4Q3dEc3JOU2l1amd3WnhBWEwtSFZuS181YkFZZF83Q3drZ2ZERVNvX1AwQkZjRWNNYnpOUQ?oc=5",
-      "published_at": "2026-12-14",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 21,
-      "stock_code": "003070",
-      "outlet": "한국경제",
-      "title": "재건축 수주전 실종에…공정위, 건설사 '담합' 현장조사",
-      "snippet": "재건축 수주전 실종에…공정위, 건설사 '담합' 현장조사 한국경제",
-      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE45MDN6VFl2YTVST1FJaVVmOUZwVmtpelVSVy14NUFhTGdJTUlmRmJ5dGhZTk9EcFh5NUttTW9kZ1NLb2hBV3NydUFVWlo2aFBibGY1NHdQZTM1UQ?oc=5",
-      "published_at": "2026-12-14",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 20,
+      "id": 25,
       "stock_code": "003070",
       "outlet": "한국경제",
       "title": "재건축 수주전 실종에…공정위, 건설사 담합 현장조사",
@@ -27392,21 +27392,43 @@
       "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE45MDN6VFl2YTVST1FJaVVmOUZwVmtpelVSVy14NUFhTGdJTUlmRmJ5dGhZTk9EcFh5NUttTW9kZ1NLb2hBV3NydUFVWlo2aFBibGY1NHdQZTM1UQ?oc=5",
       "published_at": "2026-12-14",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 25,
-      "stock_code": "003070",
-      "outlet": "매일경제",
-      "title": "강서구 등촌동 코오롱하늘채 84.96㎡ 11억원… 최근 3년 신고가 [MAI부동산]",
-      "snippet": "강서구 등촌동 코오롱하늘채 84.96㎡ 11억원… 최근 3년 신고가 [MAI부동산] 매일경제",
-      "url": "https://news.google.com/rss/articles/CBMiWEFVX3lxTE03a0M3MXIxUnhPbUhneVpGTFJZZFVpUmNSSlRvYXdCcjE2dkNVeFhKUWFyX0R5U0VueHk4NW1oRUJkVzJZVjd4WUR5M0dQZllYNUFVYjBEc3I?oc=5",
-      "published_at": "2026-12-11",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
       "id": 24,
+      "stock_code": "003070",
+      "outlet": "한국경제",
+      "title": "재건축 수주전 실종에…공정위, 건설사 '담합' 현장조사",
+      "snippet": "재건축 수주전 실종에…공정위, 건설사 '담합' 현장조사 한국경제",
+      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE45MDN6VFl2YTVST1FJaVVmOUZwVmtpelVSVy14NUFhTGdJTUlmRmJ5dGhZTk9EcFh5NUttTW9kZ1NLb2hBV3NydUFVWlo2aFBibGY1NHdQZTM1UQ?oc=5",
+      "published_at": "2026-12-14",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 23,
+      "stock_code": "003070",
+      "outlet": "한국경제",
+      "title": "공정위, 현대건설 등 대형 건설사 9곳 현장조사…재건축 입찰 담합 혐의",
+      "snippet": "공정위, 현대건설 등 대형 건설사 9곳 현장조사…재건축 입찰 담합 혐의 한국경제",
+      "url": "https://news.google.com/rss/articles/CBMiWkFVX3lxTE1Jd2R0SWtDTTBXS0ZMTjU1YnFXY01MTktXTVFtdHY4Q3dEc3JOU2l1amd3WnhBWEwtSFZuS181YkFZZF83Q3drZ2ZERVNvX1AwQkZjRWNNYnpOUQ?oc=5",
+      "published_at": "2026-12-14",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 22,
+      "stock_code": "003070",
+      "outlet": "매일경제",
+      "title": "공정위, 대형 건설사 9곳 동시 조사…담합·리베이트 의혹",
+      "snippet": "공정위, 대형 건설사 9곳 동시 조사…담합·리베이트 의혹 매일경제 마켓",
+      "url": "https://news.google.com/rss/articles/CBMiUkFVX3lxTFB5eURYUHVtSVBkbC1PbWFjRFpQZ3JaZWJndmpqYlBabndMTGkzWHJEVGJidGVEdVFkMlk5SGxaMWxqb0tlb1h1YXBOMHQwT2paVHc?oc=5",
+      "published_at": "2026-12-14",
+      "source_type": "rss",
+      "created_at": "2026-12-29 03:43:19"
+    },
+    {
+      "id": 27,
       "stock_code": "003070",
       "outlet": "매일경제",
       "title": "“4690가구 고정수요 품어”…‘선화3차 하늘채 그라운드’ 상업시설 공급",
@@ -27414,32 +27436,21 @@
       "url": "https://news.google.com/rss/articles/CBMiWEFVX3lxTFBiOC1ZWUgxRW9NWngtSzdQb1dKRlVwT2lVb3JlMmRSbjR6alhsam5mMEdUb0VGV184cHdSYTVaQmJ6ZURXWHNaTUJaNlZlOS1ic1R4cEh6eUE?oc=5",
       "published_at": "2026-12-11",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
-      "id": 29,
+      "id": 26,
       "stock_code": "003070",
-      "outlet": "더벨",
-      "title": "[재무전략 분석] 코오롱, 티슈진 지분으로 두 번째 EB…달라진 조달 조건",
-      "snippet": "[재무전략 분석] 코오롱, 티슈진 지분으로 두 번째 EB…달라진 조달 조건 더벨",
-      "url": "https://news.google.com/rss/articles/CBMiiwFBVV95cUxPcElDclRHaXB5Q2gtWGNqSE00U2JPLWhpdC12WDhPczRhVlNLY3lxQW9TR19VUnp6VFZyQnlMZl9Kbl82YlA0SHVLaUt3MUt6aTEzQkFoZDFoVTBGQTZoX3hubmdPTUdBZEZfNEJVcnN0SkM5TUJMR0Q2eDdhZ3pScHF4cm1lb19USlpV?oc=5",
-      "published_at": "2026-12-10",
+      "outlet": "매일경제",
+      "title": "강서구 등촌동 코오롱하늘채 84.96㎡ 11억원… 최근 3년 신고가 [MAI부동산]",
+      "snippet": "강서구 등촌동 코오롱하늘채 84.96㎡ 11억원… 최근 3년 신고가 [MAI부동산] 매일경제",
+      "url": "https://news.google.com/rss/articles/CBMiWEFVX3lxTE03a0M3MXIxUnhPbUhneVpGTFJZZFVpUmNSSlRvYXdCcjE2dkNVeFhKUWFyX0R5U0VueHk4NW1oRUJkVzJZVjd4WUR5M0dQZllYNUFVYjBEc3I?oc=5",
+      "published_at": "2026-12-11",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     },
     {
-      "id": 28,
-      "stock_code": "003070",
-      "outlet": "한국경제",
-      "title": "어린이 인구 3.4배 늘어난 대전 선화동...새 상가에 교육·돌봄시설 입점 - 한경매거진",
-      "snippet": "어린이 인구 3.4배 늘어난 대전 선화동...새 상가에 교육·돌봄시설 입점 한경매거진",
-      "url": "https://news.google.com/rss/articles/CBMiaEFVX3lxTE1meTJMMjh2d3BIbnRiQWNvNHAtbkFOUWVOaE1sVkR1dDl5M2xZNlk4S3dDMkhkNExhX1ZFZUR0Y2xRMnAzOWNhSVZDY0ZWRDRRelNWU3dfWUY3cTNibTVtZTVkMHJISTdD?oc=5",
-      "published_at": "2026-12-10",
-      "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
-    },
-    {
-      "id": 27,
+      "id": 30,
       "stock_code": "003070",
       "outlet": "더벨",
       "title": "[IB 풍향계] 티슈진 부담 커진 코오롱그룹, 내년 차환 '첩첩산중'",
@@ -27447,7 +27458,7 @@
       "url": "https://news.google.com/rss/articles/CBMiiAFBVV95cUxNNzl4Nlp0YTFGU21GRTAtc21oME83dGhQOUpSRTItZ0dEY3QzLWRCQWpQZmR6bFc1dUZLNDZWZnV6SkVzaW5Tek52OE9OQ2xvRFl1NmZGaWc3NS1VZHdRV3VmTjQ0NDdtcVFPNm1YSEdla2hxWDhTUHBuTW5XajE2bF9DdG51RFdT?oc=5",
       "published_at": "2026-12-10",
       "source_type": "rss",
-      "created_at": "2026-12-28 14:17:07"
+      "created_at": "2026-12-29 03:43:19"
     }
   ],
   "disclosure_notes": [

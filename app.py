@@ -1156,11 +1156,6 @@ def open_factcheck_view_dialog(item: dict[str, Any]) -> None:
     if item.get("citations"):
         _fcv_meta.append(str(item.get("citations")))
     st.caption(" · ".join(_fcv_meta))
-    if item.get("short_comment"):
-        st.info(item["short_comment"])
-    if item.get("checkpoints"):
-        st.markdown("**항목별 대조 내역**")
-        st.markdown(item["checkpoints"])
     if item.get("basic_comment"):
         render_comment_card(
             title="정정 및 사실 보완 요청 문안",
@@ -1170,6 +1165,11 @@ def open_factcheck_view_dialog(item: dict[str, Any]) -> None:
             copy_label="정정 요청 문안 복사",
             copy_key=f"dlg_fc_copy_{fid}",
         )
+    if item.get("short_comment"):
+        st.info(item["short_comment"])
+    if item.get("checkpoints"):
+        st.markdown("**항목별 대조 내역**")
+        st.markdown(item["checkpoints"])
 
 
 @st.dialog("\u200b", width="large")
@@ -1253,9 +1253,9 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
         fe_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_fce_owner_team_{fid}", label_visibility="collapsed")
     with fo2:
         fe_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_fce_owner_name_{fid}", label_visibility="collapsed")
+    fe_corr = st.text_area("답변", value=str(item.get("basic_comment") or ""), placeholder="정정 및 사실 보완 요청 문안", height=240, key=f"dlg_fce_corr_{fid}", label_visibility="visible")
     fe_summary = st.text_area("총평", value=str(item.get("short_comment") or ""), placeholder="팩트체크 총평", height=120, key=f"dlg_fce_sum_{fid}", label_visibility="visible")
     fe_chk = st.text_area("항목별 대조", value=str(item.get("checkpoints") or ""), placeholder="항목별 대조 내역", height=120, key=f"dlg_fce_chk_{fid}", label_visibility="visible")
-    fe_corr = st.text_area("답변", value=str(item.get("basic_comment") or ""), placeholder="정정 및 사실 보완 요청 문안", height=240, key=f"dlg_fce_corr_{fid}", label_visibility="visible")
     fe_cite = st.text_area("출처", value=str(item.get("citations") or ""), placeholder="인용 근거 및 출처", height=68, key=f"dlg_fce_cite_{fid}", label_visibility="visible")
 
     if fce_save_clicked:

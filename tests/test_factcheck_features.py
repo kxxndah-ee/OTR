@@ -348,7 +348,7 @@ def main() -> None:
         )
         assert corrupt_meta["pages"] == 1 and "54.3" in corrupt_txt
 
-        # 4-5) 질의응답 기본형 1./→ 문답형 포맷 옵션 및 단락 보존 검증
+        # 4-5) 질의응답 기본형 Q1./A1. 문답형 포맷 옵션 및 질문 볼드·단락 보존 검증
         captured_prompts: list[tuple[str, str, dict]] = []
 
         class _CaptureCommentProvider(BaseAIProvider):
@@ -361,7 +361,7 @@ def main() -> None:
                 captured_prompts.append((system_instruction, user_prompt, json_schema))
                 resp = AIResponse(text="{}", input_tokens=20, output_tokens=20, model_id=model, provider=self.provider_name)
                 resp.parsed_json = {
-                    "basic_comment": "1. 질문입니다.\n→ 답변입니다.",
+                    "basic_comment": "**Q1. 질문입니다.**\nA1. 답변입니다.",
                     "short_comment": "축약형입니다.",
                     "risk_comment": "리스크 방어형입니다.",
                     "risk_checkpoints": ["점검 1"],
@@ -387,21 +387,24 @@ def main() -> None:
             qa_format_basic=False,
         )
         assert "[기본형 코멘트(basic_comment) 문답형 출력 형식" in captured_prompts[0][0]
-        assert "1. 질문" in captured_prompts[0][1] and "→ 답변" in captured_prompts[0][1]
-        assert "1. 질문" in captured_prompts[0][2]["properties"]["basic_comment"]["description"]
-        assert "[기본형 코멘트(basic_comment) 문답형 출력 형식" not in captured_prompts[1][0] and "→ 답변" not in captured_prompts[1][1]
+        assert "Q1. 질문" in captured_prompts[0][1] and "A1. 답변" in captured_prompts[0][1]
+        assert "Q1. 질문" in captured_prompts[0][2]["properties"]["basic_comment"]["description"]
+        assert "[기본형 코멘트(basic_comment) 문답형 출력 형식" not in captured_prompts[1][0] and "A1. 답변" not in captured_prompts[1][1]
 
         from ui_components import _render_paragraphs_html, format_body_paragraphs
 
-        qa_sample = "1. 질문1\n→ 답변1\n\n2. 질문2\n→ 답변2"
+        qa_sample = "Q1. 질문1\nA1. 답변1\n\nQ2. 질문2\nA2. 답변2"
         assert format_body_paragraphs(qa_sample) == qa_sample
-        qa_bold_sample = "**1. 질문1**\n→ 답변1\n\n**2. 질문2**\n→ 답변2"
+        qa_bold_sample = "**Q1. 질문1**\nA1. 답변1\n\n**Q2. 질문2**\nA2. 답변2"
         assert format_body_paragraphs(qa_bold_sample) == qa_bold_sample
         for _sample in (qa_sample, qa_bold_sample):
             _rendered = _render_paragraphs_html(_sample)
-            assert '<strong class="otr-card-subhead">1. 질문1</strong><br>→ 답변1' in _rendered
-            assert '<strong class="otr-card-subhead">2. 질문2</strong><br>→ 답변2' in _rendered
+            assert '<strong class="otr-card-subhead">Q1. 질문1</strong><br>A1. 답변1' in _rendered
+            assert '<strong class="otr-card-subhead">Q2. 질문2</strong><br>A2. 답변2' in _rendered
             assert "otr-card-subhead-line" not in _rendered and "**" not in _rendered
+
+        legacy_rendered = _render_paragraphs_html("1. 질문1\n→ 답변1\n\n2. 질문2\n→ 답변2")
+        assert '<strong class="otr-card-subhead">1. 질문1</strong><br>→ 답변1' in legacy_rendered
 
         # 4-6) 재무제표 원 단위 반올림·차액 계산 추론 및 오류 수치 주변창 탐지 + 코멘트 질의 전제 검증
         cf_doc = (

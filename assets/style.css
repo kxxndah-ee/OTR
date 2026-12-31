@@ -1295,13 +1295,32 @@ div[data-testid="stTextArea"] textarea {
     white-space: nowrap !important;
 }
 
-/* 외부 대응 리스트 수정 팝업: 콤팩트 간격 · 상단고정 줄바꿈 방지 · 질의/코멘트/인용근거 고정 크기(초과 시 스크롤) */
+/* 외부 대응 리스트 수정 팝업: 콤팩트 간격 · 상단고정 줄바꿈 방지 · 디바이스 높이별 무스크롤 최적화 */
 [data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) > div:last-child {
-    padding-bottom: 0.75rem !important;
+    padding-top: 0.65rem !important;
+    padding-bottom: 0.55rem !important;
 }
 
 [data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stVerticalBlock"] {
-    gap: 0.45rem !important;
+    gap: 0.35rem !important;
+}
+
+[data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) div[data-testid="stTextArea"] [data-baseweb="textarea"] {
+    padding: 6px 0 !important;
+}
+
+[data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stTextArea"] [data-testid="stWidgetLabel"] {
+    min-height: 0 !important;
+    margin-bottom: 2px !important;
+    padding: 0 !important;
+}
+
+[data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stTextArea"] [data-testid="stWidgetLabel"] p {
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+    color: #334155 !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
 }
 
 [data-testid="stDialog"] [role="dialog"]:has(.otr-ext-edit-dialog) [data-testid="stElementContainer"]:has([data-testid="stCheckbox"]) {
@@ -1325,28 +1344,99 @@ div[data-testid="stTextArea"] textarea {
     white-space: nowrap !important;
 }
 
-:is([class*="st-key-dlg_ce_issue_"], [class*="st-key-dlg_fce_sum_"], [class*="st-key-dlg_fce_chk_"]) textarea {
-    height: 120px !important;
-    min-height: 120px !important;
-    max-height: 120px !important;
+[class*="st-key-dlg_ce_issue_"] textarea {
+    height: clamp(64px, calc((100vh - 445px) * 0.30), 120px) !important;
+    min-height: clamp(64px, calc((100vh - 445px) * 0.30), 120px) !important;
+    max-height: clamp(64px, calc((100vh - 445px) * 0.30), 120px) !important;
     overflow-y: auto !important;
     resize: none !important;
 }
 
-:is([class*="st-key-dlg_ce_basic_"], [class*="st-key-dlg_fce_corr_"]) textarea {
-    height: 240px !important;
-    min-height: 240px !important;
-    max-height: 240px !important;
+[class*="st-key-dlg_ce_basic_"] textarea {
+    height: clamp(110px, calc((100vh - 445px) * 0.56), 240px) !important;
+    min-height: clamp(110px, calc((100vh - 445px) * 0.56), 240px) !important;
+    max-height: clamp(110px, calc((100vh - 445px) * 0.56), 240px) !important;
     overflow-y: auto !important;
     resize: none !important;
 }
 
-:is([class*="st-key-dlg_ce_cite_"], [class*="st-key-dlg_fce_cite_"]) textarea {
-    height: 48px !important;
-    min-height: 48px !important;
-    max-height: 48px !important;
+[class*="st-key-dlg_ce_cite_"] textarea {
+    height: clamp(36px, calc((100vh - 445px) * 0.14), 52px) !important;
+    min-height: clamp(36px, calc((100vh - 445px) * 0.14), 52px) !important;
+    max-height: clamp(36px, calc((100vh - 445px) * 0.14), 52px) !important;
     overflow-y: auto !important;
     resize: none !important;
+}
+
+[class*="st-key-dlg_fce_sum_"] textarea {
+    height: clamp(50px, calc((100vh - 505px) * 0.22), 112px) !important;
+    min-height: clamp(50px, calc((100vh - 505px) * 0.22), 112px) !important;
+    max-height: clamp(50px, calc((100vh - 505px) * 0.22), 112px) !important;
+    overflow-y: auto !important;
+    resize: none !important;
+}
+
+[class*="st-key-dlg_fce_chk_"] textarea {
+    height: clamp(50px, calc((100vh - 505px) * 0.24), 116px) !important;
+    min-height: clamp(50px, calc((100vh - 505px) * 0.24), 116px) !important;
+    max-height: clamp(50px, calc((100vh - 505px) * 0.24), 116px) !important;
+    overflow-y: auto !important;
+    resize: none !important;
+}
+
+[class*="st-key-dlg_fce_corr_"] textarea {
+    height: clamp(82px, calc((100vh - 505px) * 0.42), 200px) !important;
+    min-height: clamp(82px, calc((100vh - 505px) * 0.42), 200px) !important;
+    max-height: clamp(82px, calc((100vh - 505px) * 0.42), 200px) !important;
+    overflow-y: auto !important;
+    resize: none !important;
+}
+
+[class*="st-key-dlg_fce_cite_"] textarea {
+    height: clamp(32px, calc((100vh - 505px) * 0.12), 48px) !important;
+    min-height: clamp(32px, calc((100vh - 505px) * 0.12), 48px) !important;
+    max-height: clamp(32px, calc((100vh - 505px) * 0.12), 48px) !important;
+    overflow-y: auto !important;
+    resize: none !important;
+}
+
+@media (max-width: 1179px) {
+    [class*="st-key-dlg_ce_issue_"] textarea {
+        height: clamp(56px, calc((100dvh - 380px) * 0.28), 110px) !important;
+        min-height: clamp(56px, calc((100dvh - 380px) * 0.28), 110px) !important;
+        max-height: clamp(56px, calc((100dvh - 380px) * 0.28), 110px) !important;
+    }
+
+    [class*="st-key-dlg_ce_basic_"] textarea {
+        height: clamp(96px, calc((100dvh - 380px) * 0.56), 210px) !important;
+        min-height: clamp(96px, calc((100dvh - 380px) * 0.56), 210px) !important;
+        max-height: clamp(96px, calc((100dvh - 380px) * 0.56), 210px) !important;
+    }
+
+    [class*="st-key-dlg_ce_cite_"] textarea {
+        height: clamp(34px, calc((100dvh - 380px) * 0.14), 48px) !important;
+        min-height: clamp(34px, calc((100dvh - 380px) * 0.14), 48px) !important;
+        max-height: clamp(34px, calc((100dvh - 380px) * 0.14), 48px) !important;
+    }
+
+    [class*="st-key-dlg_fce_sum_"] textarea,
+    [class*="st-key-dlg_fce_chk_"] textarea {
+        height: clamp(46px, calc((100dvh - 440px) * 0.22), 96px) !important;
+        min-height: clamp(46px, calc((100dvh - 440px) * 0.22), 96px) !important;
+        max-height: clamp(46px, calc((100dvh - 440px) * 0.22), 96px) !important;
+    }
+
+    [class*="st-key-dlg_fce_corr_"] textarea {
+        height: clamp(76px, calc((100dvh - 440px) * 0.42), 180px) !important;
+        min-height: clamp(76px, calc((100dvh - 440px) * 0.42), 180px) !important;
+        max-height: clamp(76px, calc((100dvh - 440px) * 0.42), 180px) !important;
+    }
+
+    [class*="st-key-dlg_fce_cite_"] textarea {
+        height: clamp(32px, calc((100dvh - 440px) * 0.12), 44px) !important;
+        min-height: clamp(32px, calc((100dvh - 440px) * 0.12), 44px) !important;
+        max-height: clamp(32px, calc((100dvh - 440px) * 0.12), 44px) !important;
+    }
 }
 
 @media (min-width: 1180px) {
@@ -1360,9 +1450,25 @@ div[data-testid="stTextArea"] textarea {
     }
 
     [data-testid="stDialog"] > div {
-        width: clamp(380px, 30.5vw, 580px) !important;
-        max-width: clamp(380px, 30.5vw, 580px) !important;
+        width: clamp(430px, 33vw, 580px) !important;
+        max-width: clamp(430px, 33vw, 580px) !important;
         height: calc(100vh - 7.5rem) !important;
+        max-height: calc(100vh - 7.5rem) !important;
+        margin: 0 0 0 auto !important;
+    }
+
+@media (min-width: 1180px) and (max-height: 900px) {
+    [data-testid="stDialog"] {
+        padding: 3.5rem 0.9rem 1.0rem 0.9rem !important;
+    }
+
+    [data-testid="stDialog"] > div {
+        height: calc(100vh - 4.5rem) !important;
+        max-height: calc(100vh - 4.5rem) !important;
+        height: calc(100dvh - 4.5rem) !important;
+        max-height: calc(100dvh - 4.5rem) !important;
+    }
+}
         max-height: calc(100vh - 7.5rem) !important;
         margin: 0 0 0 auto !important;
     }

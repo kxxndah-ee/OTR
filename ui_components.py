@@ -256,9 +256,10 @@ def render_copy_button(text: str, label: str = "원터치 복사", key: str = "c
 _LIST_LINE_RE = re.compile(r"^(?:[-·•*]|\d+[\.\)]|부제\s*\d+\s*:|\[.+?\])$")
 _SUBHEAD_LINE_RE = re.compile(r"^\*\*([^*\n]{2,60})\*\*$")
 _INLINE_BOLD_RE = re.compile(r"\*\*([^*\n]+)\*\*")
-_QA_BOLD_NUM_RE = re.compile(r"^\*\*\d+[\.\)]\s")
-_QA_NUM_LINE_RE = re.compile(r"^(?:\*\*)?(\d+[\.\)]\s+.+?)(?:\*\*)?$")
-_QA_ARROW_LINE_RE = re.compile(r"^(?:→|->)\s*")
+_QA_BOLD_NUM_RE = re.compile(r"^\*\*(?:Q\d+|\d+)[\.\):]\s", re.I)
+_QA_NUM_LINE_RE = re.compile(r"^(?:\*\*)?((?:Q\d+|\d+)[\.\):]\s+.+?)(?:\*\*)?$", re.I)
+_QA_ARROW_LINE_RE = re.compile(r"^(?:→|->|A\d+[\.\):]\s*)", re.I)
+_QA_Q_ONLY_LINE_RE = re.compile(r"^(?:\*\*)?(Q\d+[\.\):]\s+.+?)(?:\*\*)?$", re.I)
 
 
 def _is_list_or_label_line(line: str) -> bool:
@@ -266,7 +267,7 @@ def _is_list_or_label_line(line: str) -> bool:
     if not s:
         return False
     return bool(
-        re.match(r"^(?:[-·•]\s|(?:\*\*)?\d+[\.\)]\s|(?:→|->)\s*|[QA]\d+[\.\):]\s|부제\s*\d+\s*:|\[(?:메인 제목|헤드라인|부제|기획 각도|팩트 근거|추천 배포))", s)
+        re.match(r"^(?:[-·•]\s|(?:\*\*)?\d+[\.\)]\s|(?:→|->)\s*|(?:\*\*)?[QA]\d+[\.\):]\s|부제\s*\d+\s*:|\[(?:메인 제목|헤드라인|부제|기획 각도|팩트 근거|추천 배포))", s, re.I)
     )
 
 
@@ -375,9 +376,13 @@ def _render_paragraphs_html(body: str) -> str:
         blk_lines = blk.split("\n")
         rendered_lines: list[str] = []
         for idx, raw_ln in enumerate(blk_lines):
-            m_q = _QA_NUM_LINE_RE.match(raw_ln.strip())
+            stripped_ln = raw_ln.strip()
+            m_q_only = _QA_Q_ONLY_LINE_RE.match(stripped_ln)
+            m_q = _QA_NUM_LINE_RE.match(stripped_ln)
             has_next_arrow = (idx + 1 < len(blk_lines)) and bool(_QA_ARROW_LINE_RE.match(blk_lines[idx + 1].strip()))
-            if m_q and has_next_arrow:
+            if m_q_only:
+                rendered_lines.append(f'<strong class="otr-card-subhead">{html.escape(m_q_only.group(1).strip())}</strong>')
+            elif m_q and has_next_arrow:
                 rendered_lines.append(f'<strong class="otr-card-subhead">{html.escape(m_q.group(1).strip())}</strong>')
             else:
                 esc_ln = html.escape(raw_ln)

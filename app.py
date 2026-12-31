@@ -894,6 +894,38 @@ def _split_comment_title_and_issue(query_text: str) -> tuple[str, str]:
     return first_line, rest
 
 
+def _format_query_as_q_items(query_text: str) -> str:
+    """질의응답 저장 시 질의 본문을 Q1. / Q2. 형식으로 정리합니다(제목 라인 유지)."""
+    raw = str(query_text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not raw:
+        return ""
+    title_part, issue_part = _split_comment_title_and_issue(raw)
+    body_src = issue_part.strip() if issue_part.strip() else raw
+    raw_lines = [ln.strip() for ln in body_src.splitlines() if ln.strip()]
+    if not raw_lines:
+        return raw
+    q_lines: list[str] = []
+    q_idx = 0
+    for ln in raw_lines:
+        if _re_mod.match(r"^Q\d+[\.\):]\s*", ln, flags=_re_mod.I):
+            q_lines.append(ln)
+            m_qn = _re_mod.match(r"^Q(\d+)", ln, flags=_re_mod.I)
+            if m_qn:
+                q_idx = max(q_idx, int(m_qn.group(1)))
+            continue
+        cleaned = _re_mod.sub(r"^(?:[-·•*]+|\d+[\.\)])\s*", "", ln).strip()
+        if not cleaned:
+            continue
+        q_idx += 1
+        q_lines.append(f"Q{q_idx}. {cleaned}")
+    formatted_body = "\n".join(q_lines) if q_lines else body_src
+    if issue_part.strip() and title_part.strip():
+        has_title_tag = raw.splitlines()[0].strip().startswith(("[제목]", "[기사 제목]"))
+        prefix = f"[제목] {title_part.strip()}" if has_title_tag else title_part.strip()
+        return f"{prefix}\n\n{formatted_body}"
+    return formatted_body
+
+
 @st.dialog("\u200b", width="large")
 def open_comment_view_dialog(item: dict[str, Any]) -> None:
     """외부 대응 리스트(코멘트) [열기] 버튼 클릭 시 제목과 이슈를 분리하고 상세 코멘트 전체를 표시합니다."""
@@ -983,7 +1015,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
             sync_vault_after_mutation(f"delete comment #{aid}")
             st.rerun()
     ce_err_slot = st.empty()
-    et1, et2 = st.columns([3.8, 1.0], vertical_alignment="center")
+    et1, et2 = st.columns([3.3, 1.3], vertical_alignment="center")
     with et1:
         e_title = st.text_input("제목", value=init_title, placeholder="제목", key=f"dlg_ce_title_{aid}", label_visibility="collapsed")
     with et2:
@@ -1034,10 +1066,10 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     with eo2:
         e_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_ce_owner_name_{aid}", label_visibility="collapsed")
     if init_issue.strip():
-        e_issue = st.text_area("이슈", value=init_issue, placeholder="이슈", height=120, key=f"dlg_ce_issue_{aid}", label_visibility="collapsed")
+        e_issue = st.text_area("질의", value=init_issue, placeholder="Q1. 질의 내용을 입력하세요", height=120, key=f"dlg_ce_issue_{aid}", label_visibility="visible")
     else:
         e_issue = ""
-    e_basic = st.text_area("코멘트", value=str(item.get("basic_comment") or ""), placeholder="코멘트", height=240, key=f"dlg_ce_basic_{aid}", label_visibility="collapsed")
+    e_basic = st.text_area("답변", value=str(item.get("basic_comment") or ""), placeholder="A1. 답변 내용을 입력하세요", height=240, key=f"dlg_ce_basic_{aid}", label_visibility="visible")
     _init_short = str(item.get("short_comment") or "")
     e_short = st.text_area("2. 축약형 (단신·인용용)", value=_init_short, placeholder="축약형 (단신·인용용)", height="content", key=f"dlg_ce_short_{aid}", label_visibility="collapsed") if _init_short.strip() else ""
     _init_risk = str(item.get("risk_comment") or "")
@@ -1045,7 +1077,7 @@ def open_comment_edit_dialog(item: dict[str, Any]) -> None:
     _init_check = str(item.get("checkpoints") or "")
     e_check = st.text_area("4. 체크포인트", value=_init_check, placeholder="체크포인트", height="content", key=f"dlg_ce_chk_{aid}", label_visibility="collapsed") if _init_check.strip() else ""
     _init_cite = str(item.get("citations") or "")
-    e_cite = st.text_area("인용 근거 및 출처", value=_init_cite, placeholder="인용 근거 및 출처", height=68, key=f"dlg_ce_cite_{aid}", label_visibility="collapsed")
+    e_cite = st.text_area("출처", value=_init_cite, placeholder="인용 근거 및 출처", height=68, key=f"dlg_ce_cite_{aid}", label_visibility="visible")
 
     if ce_save_clicked:
         combined_query = (
@@ -1166,7 +1198,7 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
             sync_vault_after_mutation(f"delete factcheck #{fid}")
             st.rerun()
     fce_err_slot = st.empty()
-    ft1, ft2 = st.columns([3.8, 1.0], vertical_alignment="center")
+    ft1, ft2 = st.columns([3.3, 1.3], vertical_alignment="center")
     with ft1:
         fe_title = st.text_input("기사 제목", value=raw_title, placeholder="기사 제목", key=f"dlg_fce_title_{fid}", label_visibility="collapsed")
     with ft2:
@@ -1221,10 +1253,10 @@ def open_factcheck_edit_dialog(item: dict[str, Any]) -> None:
         fe_owner_team = st.text_input("담당팀", value=str(item.get("owner_team") or ""), placeholder="담당팀", key=f"dlg_fce_owner_team_{fid}", label_visibility="collapsed")
     with fo2:
         fe_owner_name = st.text_input("담당자", value=str(item.get("owner_name") or ""), placeholder="담당자", key=f"dlg_fce_owner_name_{fid}", label_visibility="collapsed")
-    fe_summary = st.text_area("팩트체크 총평", value=str(item.get("short_comment") or ""), placeholder="팩트체크 총평", height=120, key=f"dlg_fce_sum_{fid}", label_visibility="collapsed")
-    fe_chk = st.text_area("항목별 대조 내역", value=str(item.get("checkpoints") or ""), placeholder="항목별 대조 내역", height=120, key=f"dlg_fce_chk_{fid}", label_visibility="collapsed")
-    fe_corr = st.text_area("정정 및 사실 보완 요청 문안", value=str(item.get("basic_comment") or ""), placeholder="코멘트 / 정정 요청 문안", height=240, key=f"dlg_fce_corr_{fid}", label_visibility="collapsed")
-    fe_cite = st.text_area("인용 근거 및 출처", value=str(item.get("citations") or ""), placeholder="인용 근거 및 출처", height=68, key=f"dlg_fce_cite_{fid}", label_visibility="collapsed")
+    fe_summary = st.text_area("총평", value=str(item.get("short_comment") or ""), placeholder="팩트체크 총평", height=120, key=f"dlg_fce_sum_{fid}", label_visibility="visible")
+    fe_chk = st.text_area("항목별 대조", value=str(item.get("checkpoints") or ""), placeholder="항목별 대조 내역", height=120, key=f"dlg_fce_chk_{fid}", label_visibility="visible")
+    fe_corr = st.text_area("답변", value=str(item.get("basic_comment") or ""), placeholder="정정 및 사실 보완 요청 문안", height=240, key=f"dlg_fce_corr_{fid}", label_visibility="visible")
+    fe_cite = st.text_area("출처", value=str(item.get("citations") or ""), placeholder="인용 근거 및 출처", height=68, key=f"dlg_fce_cite_{fid}", label_visibility="visible")
 
     if fce_save_clicked:
         if not fe_title.strip():
@@ -3810,9 +3842,10 @@ with tab_comment:
                         )
                     auto_citations_md = format_citations_text(gen_result.get("citations", []))
                     auto_memo = ""
+                    saved_query_q = _format_query_as_q_items(effective_query_text)
                     saved_aid = db.add_qa_archive(
                         crypto,
-                        query=effective_query_text,
+                        query=saved_query_q,
                         issue_tag=selected_tag,
                         tone=selected_tone,
                         status="검토 초안",
@@ -3828,7 +3861,7 @@ with tab_comment:
                     )
                     # [5. 데이터 검색 -> 파일 리스트 -> 코멘트] 탭에도 자동 등록
                     _c_ref_title, _c_ref_body = _build_comment_ref_doc_entry(
-                        query_text=effective_query_text,
+                        query_text=saved_query_q,
                         issue_tag=selected_tag,
                         tone=selected_tone,
                         basic_comment=gen_result.get("basic_comment", ""),
